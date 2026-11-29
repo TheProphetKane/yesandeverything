@@ -6,26 +6,26 @@
     "pct": 55,
     "anchored": "2026-10-08"
   },
-  "version": "0.3.881",
+  "version": "0.3.882",
   "lastCommit": {
-    "message": "Three new questions with proposals: the parted ferry rope at Longferry, a second copy of the Countermark mother roll kept by Orvash Kethren, and whether Waukeen coin-houses take deposits",
-    "at": "2026-11-28T18:05:55-06:00",
-    "sha": "d14562aa"
+    "message": "Four more pages whose openings held loose answer paragraphs now read in order: House Aubrel, Ashford, Panshallow and Quenchwater each keep a short lead, with the rest under headed sections.",
+    "at": "2026-11-29T00:18:02-06:00",
+    "sha": "92d1fb9e"
   },
   "liveUrl": "https://gnosis.yesandeverything.com",
   "repoUrl": "https://github.com/TheProphetKane/yesandgnosis",
-  "lastReleaseAt": "2026-11-28T18:05:55-06:00",
-  "lastReleaseMessage": "Three new questions with proposals: the parted ferry rope at Longferry, a second copy of the Countermark mother roll kept by Orvash Kethren, and whether Waukeen coin-houses take deposits",
+  "lastReleaseAt": "2026-11-29T00:18:02-06:00",
+  "lastReleaseMessage": "Four more pages whose openings held loose answer paragraphs now read in order: House Aubrel, Ashford, Panshallow and Quenchwater each keep a short lead, with the rest under headed sections.",
   "workTreeClean": false,
   "stale": false,
-  "updatedAt": "2026-11-28T18:07:04-06:00",
+  "updatedAt": "2026-11-29T00:20:31-06:00",
   "backlog": {
     "count": 0,
     "items": []
   },
   "itemsLeft": {
-    "open": 4,
-    "queue": 0,
+    "open": 8,
+    "queue": 4,
     "backlog": 0,
     "gates": 4,
     "items": [
@@ -50,14 +50,14 @@
     },
     {
       "k": "changelog entries",
-      "v": "881"
+      "v": "882"
     },
     {
       "k": "build.mjs lines",
       "v": "7174"
     }
   ],
-  "workQueueDepth": 0,
+  "workQueueDepth": 4,
   "tags": [
     "worker",
     "cloud-edge",
@@ -65,76 +65,148 @@
     "release-pipeline"
   ],
   "barRaise": {
-    "latestReportPath": "docs/audits/markdown files/BAR_RAISE-2026-11-21.md",
-    "latestReportAt": "2026-11-22T00:37:00Z",
+    "latestReportPath": "docs/audits/markdown files/BAR_RAISE-2026-11-28.md",
+    "latestReportAt": "2026-11-29T00:36:58Z",
     "verdict": "working",
-    "topFinding": "Working and shipping: 45 releases in the week (v0.3.768 to v0.3.813, 114 commits), health 89 against 90. The release script's whole-tree staging medium from last week is closed in code. The new medium that matters most is scripts/notify-once.ps1: it writes the notified mark after the notifier returns, but scripts/discord-notify.ps1 exits 3 on a failed post without throwing, so a failed post is recorded as sent and a resumed release never retries. web/worker.js has not moved off 1,203 lines (budget 600) while web/build.mjs fell 1,548 lines to 7,503.",
-    "actionsOpen": 0,
+    "topFinding": "Gnosis is working at health 89, level with 2026-11-21, after 129 commits and 69 releases (v0.3.813 to v0.3.881). All four mediums from last week closed in code, and three were re-verified this run: the notifier writes its mark only on a clean post, worker.js fell to 1,135 lines and build.mjs to 7,174. The new medium that matters most is in the release gate: a DM page, hook fragment or catalog asset that stops answering 401 makes release.ps1 throw and leave the ungated deploy live, while only the /api/answers leak rolls back (scripts/release.ps1:474-495 against :612-630). The other three are a missing shape check on the sheet save and the two file-size budgets.",
+    "actionsOpen": 4,
     "actionsClosed": 102,
     "health": 89,
     "lensScores": {
-      "architecture": 85,
-      "reliability": 91,
-      "security": 92,
+      "architecture": 87,
+      "reliability": 89,
+      "security": 94,
       "performance": 90,
-      "data-integrity": 88,
-      "maintainability": 85,
-      "solo-tool-ux": 83,
-      "cost-economics": 91,
+      "data-integrity": 84,
+      "maintainability": 80,
+      "solo-tool-ux": 86,
+      "cost-economics": 88,
       "dependency": 94,
-      "observability": 88,
-      "strategic-kill-this": 87,
-      "compliance-data-steward": 92,
-      "cloud-edge-worker-cpu-budget": 90,
-      "cloud-edge-kv-data-shape": 90,
-      "cloud-edge-auth-token-hygiene": 91,
-      "release-pipeline-ps1-stack": 90,
-      "release-pipeline-discord-notify": 84,
-      "release-pipeline-version-pill-drift": 93,
-      "release-pipeline-gate-page-publish": 95
+      "observability": 90,
+      "strategic-kill-this": 88,
+      "compliance-data-steward": 94,
+      "cloud-edge-worker-cpu-budget": 88,
+      "cloud-edge-kv-data-shape": 86,
+      "cloud-edge-auth-token-hygiene": 90,
+      "release-pipeline-ps1-stack": 88,
+      "release-pipeline-discord-notify": 92,
+      "release-pipeline-version-pill-drift": 94,
+      "release-pipeline-gate-page-publish": 88
     },
-    "actions": [],
+    "actions": [
+      {
+        "id": "release-pipeline-gate-page-publish-01",
+        "severity": "MED",
+        "title": "Factor the rollback block at release.ps1:618-629 into a function and call it from the three GATE DOWN throws and the preview, search-index and home-page LEAK throws.",
+        "lens": "release-pipeline-gate-page-publish",
+        "priority": 12
+      },
+      {
+        "id": "data-integrity-01",
+        "severity": "MED",
+        "title": "Add a shape check to /api/pc POST (backpack and attuned arrays; currency, equipped, sheet and chips objects; currency values numbers) and return 400 on a mismatch.",
+        "lens": "data-integrity",
+        "priority": 12
+      },
+      {
+        "id": "maintainability-01",
+        "severity": "MED",
+        "title": "Extract the next whole stage of web/build.mjs into a module with an entry function and a test, and enforce a line budget with a test the way route-families does for the worker.",
+        "lens": "maintainability",
+        "priority": 12
+      },
+      {
+        "id": "maintainability-02",
+        "severity": "MED",
+        "title": "Move the shop and purse helpers (worker.js:466-633) and the answer-snapshot helpers (worker.js:214-294) into their own modules, the shopApi and fogApi way.",
+        "lens": "maintainability",
+        "priority": 12
+      }
+    ],
     "deferred": [],
-    "openFindings": [],
+    "openFindings": [
+      {
+        "id": "release-pipeline-gate-page-publish-01",
+        "severity": "medium",
+        "priority": 12,
+        "runsOpen": 1,
+        "firstSeen": "2026-11-28"
+      },
+      {
+        "id": "data-integrity-01",
+        "severity": "medium",
+        "priority": 12,
+        "runsOpen": 1,
+        "firstSeen": "2026-11-28"
+      },
+      {
+        "id": "maintainability-01",
+        "severity": "medium",
+        "priority": 12,
+        "runsOpen": 1,
+        "firstSeen": "2026-11-28"
+      },
+      {
+        "id": "maintainability-02",
+        "severity": "medium",
+        "priority": 12,
+        "runsOpen": 1,
+        "firstSeen": "2026-11-28"
+      }
+    ],
     "tensionsOpen": [
       {
         "lenses": [
           "architecture",
           "maintainability"
         ],
-        "runsSeen": 8
+        "runsSeen": 9
       },
       {
         "lenses": [
           "performance",
           "reliability"
         ],
-        "runsSeen": 4
+        "runsSeen": 5
       },
       {
         "lenses": [
-          "strategic-kill-this",
-          "reliability"
-        ],
-        "runsSeen": 2
-      },
-      {
-        "lenses": [
-          "release-pipeline-ps1-stack",
+          "release-pipeline-gate-page-publish",
           "solo-tool-ux"
         ],
-        "runsSeen": 2
+        "runsSeen": 1
+      },
+      {
+        "lenses": [
+          "data-integrity",
+          "solo-tool-ux"
+        ],
+        "runsSeen": 1
       },
       {
         "lenses": [
           "observability",
           "solo-tool-ux"
         ],
-        "runsSeen": 2
+        "runsSeen": 3
       },
       {
         "lenses": [
-          "data-integrity",
+          "release-pipeline-ps1-stack",
+          "solo-tool-ux"
+        ],
+        "runsSeen": 3
+      },
+      {
+        "lenses": [
+          "reliability",
+          "strategic-kill-this"
+        ],
+        "runsSeen": 3
+      },
+      {
+        "lenses": [
+          "cloud-edge-kv-data-shape",
           "cost-economics"
         ],
         "runsSeen": 1
@@ -497,10 +569,8 @@
         "evidence": "verified in code: scripts/release.ps1:112-115 records the dirty paths and refuses before the version moves, :315 passes -PreDirty to push-to-github.ps1, scripts/sweep-guard.ps1:79-91 prints the worktree recipe; commits f03e7b14 and b98c2f96, 2026-11-17"
       }
     ],
-    "closedThisRun": [
-      "release-pipeline-ps1-stack-01"
-    ],
-    "reconcileNote": "2026-11-21 evening full pass (no report dated today; last was 2026-11-14). Close leg: release-pipeline-ps1-stack-01 (2026-11-14 MEDIUM) closed, verified in code by the ps1-stack lens; actionsClosed 97 to 98. The previous openFindings was empty, so nothing else to close by id. The 2026-11-14 architecture-01 and maintainability-01 queue rows completed as slices (budget locked in PROJECT_SPEC section 6 on 2026-11-17; web/build.mjs 9,051 to 7,503); both re-filed with fresh evidence under the same ids, runsOpen 1 because openFindings was empty last run. solo-tool-ux-02 stays deferred on its blocked-on-user row; the pile is now 33 extra worktrees. Enqueue leg: four MED findings with no live row, queued as gnosis-bar-raise-2026-11-21-<finding id>."
+    "closedThisRun": [],
+    "reconcileNote": "2026-11-28 18:30 evening full pass (no report dated today; last was 2026-11-21). Close leg: openFindings was empty, so nothing to close; the four 2026-11-21 mediums were already completed in the queue archive and counted (actionsClosed 102), and this run re-verified three in code: notify-once.ps1:33-39, worker.js 1,203 to 1,135, build.mjs 7,503 to 7,174, plus data-integrity-01 recorded at PROJECT_SPEC.md:481-492. Enqueue leg: four new mediums, none with a live queue row."
   },
   "audit": {
     "latestReportPath": "docs/audits/markdown files/CANONICAL_AUDIT-2026-11-28.md",
