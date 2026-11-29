@@ -69,8 +69,8 @@
     "latestReportAt": "2026-11-29T00:36:58Z",
     "verdict": "working",
     "topFinding": "Gnosis is working at health 89, level with 2026-11-21, after 129 commits and 69 releases (v0.3.813 to v0.3.881). All four mediums from last week closed in code, and three were re-verified this run: the notifier writes its mark only on a clean post, worker.js fell to 1,135 lines and build.mjs to 7,174. The new medium that matters most is in the release gate: a DM page, hook fragment or catalog asset that stops answering 401 makes release.ps1 throw and leave the ungated deploy live, while only the /api/answers leak rolls back (scripts/release.ps1:474-495 against :612-630). The other three are a missing shape check on the sheet save and the two file-size budgets.",
-    "actionsOpen": 3,
-    "actionsClosed": 103,
+    "actionsOpen": 2,
+    "actionsClosed": 104,
     "health": 89,
     "lensScores": {
       "architecture": 87,
@@ -95,13 +95,6 @@
     },
     "actions": [
       {
-        "id": "release-pipeline-gate-page-publish-01",
-        "severity": "MED",
-        "title": "Factor the rollback block at release.ps1:618-629 into a function and call it from the three GATE DOWN throws and the preview, search-index and home-page LEAK throws.",
-        "lens": "release-pipeline-gate-page-publish",
-        "priority": 12
-      },
-      {
         "id": "maintainability-01",
         "severity": "MED",
         "title": "Extract the next whole stage of web/build.mjs into a module with an entry function and a test, and enforce a line budget with a test the way route-families does for the worker.",
@@ -118,13 +111,6 @@
     ],
     "deferred": [],
     "openFindings": [
-      {
-        "id": "release-pipeline-gate-page-publish-01",
-        "severity": "medium",
-        "priority": 12,
-        "runsOpen": 1,
-        "firstSeen": "2026-11-28"
-      },
       {
         "id": "maintainability-01",
         "severity": "medium",
@@ -559,8 +545,8 @@
     "reconcileNote": "2026-11-28 18:30 evening full pass (no report dated today; last was 2026-11-21). Close leg: openFindings was empty, so nothing to close; the four 2026-11-21 mediums were already completed in the queue archive and counted (actionsClosed 102), and this run re-verified three in code: notify-once.ps1:33-39, worker.js 1,203 to 1,135, build.mjs 7,503 to 7,174, plus data-integrity-01 recorded at PROJECT_SPEC.md:481-492. Enqueue leg: four new mediums, none with a live queue row."
   },
   "audit": {
-    "latestReportPath": "docs/audits/markdown files/CANONICAL_AUDIT-2026-11-28.md",
-    "latestReportAt": "2026-11-28T19:10:30Z",
+    "latestReportPath": "docs/audits/markdown files/CANONICAL_AUDIT-2026-11-29.md",
+    "latestReportAt": "2026-11-29T19:10:17Z",
     "findings": {
       "critical": 0,
       "high": 0,
