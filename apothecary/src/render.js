@@ -72,7 +72,7 @@ function parchmentSvg(theme) {
 // v0.8.2: parchment background is a raster texture (data/textures/parchment-NN.*)
 // layered over the SVG gradient fallback. Each slot's manifest entry may carry
 // an opacity (slots 9-16 in the dark half use 0.80 -> 0.50 to keep text legible).
-// Missing-file onerror reveals the gradient.
+// A missing file is removed by handleImageError, which reveals the gradient.
 //
 // render() runs on every state.set, and
 // previewCardHtml/printCardHtml both call this unconditionally, so it used to
@@ -113,8 +113,8 @@ export function parchmentBg(state, theme, ctx, variant = 'print') {
     const styleAttr = styleParts.length ? ` style="${styleParts.join(';')}"` : '';
     const full = `data/textures/${slot.file}`;
     const img = variant === 'screen'
-      ? `<img class="parchment-bg parchment-bg--texture" src="data/textures/screen/${slot.file}" data-full="${full}" alt=""${styleAttr} onerror="if(this.dataset.full){this.src=this.dataset.full;this.dataset.full=''}else{this.remove()}"/>`
-      : `<img class="parchment-bg parchment-bg--texture" src="${full}" alt=""${styleAttr} onerror="this.remove()"/>`;
+      ? `<img class="parchment-bg parchment-bg--texture" src="data/textures/screen/${slot.file}" data-full="${full}" alt=""${styleAttr} data-fallback="full"/>`
+      : `<img class="parchment-bg parchment-bg--texture" src="${full}" alt=""${styleAttr} data-fallback="remove"/>`;
     html = svg + img;
   }
   _parchmentBgCache.set(variant, { key, html });
@@ -251,7 +251,7 @@ export const ITEM_RENDERERS = {
       ? `<div class="lbl-symbol-tint" style="--symbol-url:url('${url}');background-color:${customColor}"></div>`
       : '';
     return `<div class="lbl-symbol"${filterStyle}>
-      <img class="lbl-symbol-img" src="${url}" alt="" onerror="this.parentElement.style.display='none'"/>
+      <img class="lbl-symbol-img" src="${url}" alt="" data-fallback="hide-parent"/>
       ${tint}
     </div>`;
   },
@@ -269,7 +269,7 @@ export const ITEM_RENDERERS = {
     if (!keyword) return '';
     const glow = instanceGlow(inst);
     const style = glow ? ` style="filter:${imageGlow(glow)}"` : '';
-    return `<div class="lbl-botanical"${style}><img class="lbl-botanical-img" src="data/illustrations/${keyword}.png" alt="" width="44" height="50" onerror="this.parentElement.style.display='none'"/></div>`;
+    return `<div class="lbl-botanical"${style}><img class="lbl-botanical-img" src="data/illustrations/${keyword}.png" alt="" width="44" height="50" data-fallback="hide-parent"/></div>`;
   },
   shop: (s, ctx, inst) => {
     // The header's shopColor no longer reaches the label: it is tuned for
@@ -562,7 +562,37 @@ function zonesForSide(state, tmpl, side) {
   return [];
 }
 
+// A label image that fails to load falls back without an inline handler, so
+// the page's content security policy can refuse inline script. Each <img>
+// names its fallback in data-fallback: 'full' swaps the screen texture for its
+// source once and then removes it, 'remove' drops the image so the gradient
+// shows, 'hide-parent' hides the symbol or botanical slot. One capturing
+// error listener per mount reads it, since error events do not bubble.
+export function handleImageError(ev) {
+  const img = ev && ev.target;
+  if (!img || img.tagName !== 'IMG' || !img.dataset) return;
+  const mode = img.dataset.fallback;
+  if (mode === 'full' && img.dataset.full) {
+    const full = img.dataset.full;
+    img.dataset.full = '';
+    img.dataset.fallback = 'remove';
+    img.src = full;
+  } else if (mode === 'full' || mode === 'remove') {
+    img.remove();
+  } else if (mode === 'hide-parent' && img.parentElement) {
+    img.parentElement.style.display = 'none';
+  }
+}
+const _fallbackMounts = new WeakSet();
+function wireImageFallback(el) {
+  if (!el || typeof el.addEventListener !== 'function' || _fallbackMounts.has(el)) return;
+  el.addEventListener('error', handleImageError, true);
+  _fallbackMounts.add(el);
+}
+
 export function render(state, mounts, ctx) {
+  wireImageFallback(mounts.preview);
+  wireImageFallback(mounts.printStage);
   const tmpl = ctx.templates[state.templateId];
   if (!tmpl) {
     mounts.preview.innerHTML = `<div style="color:var(--warn)">Unknown template: ${esc(state.templateId)}</div>`;
