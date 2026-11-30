@@ -68,7 +68,7 @@ const [
   import("../data/swatches.js" + V),
 ]);
 
-const { createState, defaultState, defaultLayout, makeZone, ZONE_LAYOUT_MODES, ZONE_WIDTHS, DEFAULT_SECTION_TITLES } = stateMod;
+const { createState, defaultState, defaultLayout, templatePatch, makeZone, ZONE_LAYOUT_MODES, ZONE_WIDTHS, DEFAULT_SECTION_TITLES } = stateMod;
 const { render, flushPrintStage, ITEM_LABELS, ALL_ITEM_KEYS, BORDER_STYLES, BORDER_STYLE_LABELS } = renderMod;
 const { mountEditor } = editorMod;
 const { mountShopName } = shopMod;
@@ -176,7 +176,7 @@ async function main() {
     // v0.11.1: forwarded so editor.js doesn't need static imports of upstream
     // modules. Keeps the v0.8.0 cache-bust contract intact.
     ITEM_LABELS, ALL_ITEM_KEYS, BORDER_STYLES, BORDER_STYLE_LABELS,
-    makeZone, ZONE_LAYOUT_MODES, ZONE_WIDTHS, defaultLayout, DEFAULT_SECTION_TITLES,
+    makeZone, ZONE_LAYOUT_MODES, ZONE_WIDTHS, defaultLayout, templatePatch, DEFAULT_SECTION_TITLES,
     isWellFormedLayout: migrateMod.isWellFormedLayout,
     // v0.14: illustration library + auto-match table for the picker UI.
     illustrations, herbAutoMatch, herbCategoryFallback,

@@ -10,15 +10,23 @@
 export function mountPresets({ select, saveBtn, actions }, state, deps) {
   const { esc, FACTORY_PRESETS, DEFAULT_SECTION_TITLES, isWellFormedLayout } = deps;
   let lastPresets = null;
+  let lastTemplate = null;
+  // A preset carries the template its zones were cut for. Only the presets
+  // for the label's current template are offered; one with no templateId
+  // (the standard preset, or a user preset saved before templates were
+  // stamped) fits any.
   function allPresets() {
+    const tid = state.get().templateId;
+    const fits = p => !p.templateId || p.templateId === tid;
     return [
-      ...FACTORY_PRESETS.map(p => ({ ...p, kind: 'factory' })),
-      ...(state.get().layoutPresets ?? []).map(p => ({ ...p, kind: 'user' })),
+      ...FACTORY_PRESETS.filter(fits).map(p => ({ ...p, kind: 'factory' })),
+      ...(state.get().layoutPresets ?? []).filter(fits).map(p => ({ ...p, kind: 'user' })),
     ];
   }
 
   function paint() {
     lastPresets = state.get().layoutPresets;
+    lastTemplate = state.get().templateId;
     const presets = allPresets();
     select.innerHTML = '<option value="">Load a preset...</option>' +
       presets.map(p => `<option value="${esc(p.id)}">${esc(p.name)}${p.kind === 'user' ? ' (saved)' : ''}</option>`).join('');
@@ -89,18 +97,18 @@ export function mountPresets({ select, saveBtn, actions }, state, deps) {
     const id = 'user-' + Math.random().toString(36).slice(2, 9);
     const layout = structuredClone(state.get().layout);
     const sectionTitles = { ...(state.get().sectionTitles ?? {}) };
-    const next = [...(state.get().layoutPresets ?? []), { id, name, layout, sectionTitles }];
+    const templateId = state.get().templateId;
+    const next = [...(state.get().layoutPresets ?? []), { id, name, templateId, layout, sectionTitles }];
     state.set({ layoutPresets: next });
     select.value = id;
     paint();
   });
 
-  // The select lists presets, so only a change
-  // to the presets themselves repaints it.
+  // The select lists presets for the current template, so only a change to
+  // the presets or to the template repaints it.
   paint();
   state.subscribe(s => {
-    if (s.layoutPresets === lastPresets) return;
-    lastPresets = s.layoutPresets;
+    if (s.layoutPresets === lastPresets && s.templateId === lastTemplate) return;
     paint();
   });
 }

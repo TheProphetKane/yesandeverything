@@ -104,17 +104,16 @@ export function defaultLayout(templateId, templates, defaultTemplateId) {
   for (const side of ['front', 'back']) {
     layout[side].forEach(z => z.items.forEach(i => present.add(typeof i === 'string' ? i : i.key)));
   }
-  for (const c of ['compounds', 'cautions', 'notes']) {
-    if (!present.has(c)) layout.hidden.push(c);
+  for (const c of [...(tmpl.hiddenSeed ?? []), 'compounds', 'cautions', 'notes']) {
+    if (!present.has(c) && !layout.hidden.includes(c)) layout.hidden.push(c);
   }
   return layout;
 }
 
 // v1.0.4: template switch as a state patch. Re-seeds layout + size from the
 // target descriptor; returns null for an unknown id so callers can fall back.
-// This is the setter a template picker applies via state.set when the second
-// template ships (PROJECT_SPEC section 9, M3); covered by test-migration.mjs
-// TEST 7 until then. Not used during normalizeState on purpose: re-seeding
+// The template picker in editor.js applies it through state.set; covered by
+// test-migration.mjs TEST 7. Not used during normalizeState on purpose: re-seeding
 // layout there would clobber a pre-v0.9 migration signal.
 export function templatePatch(templateId, templates) {
   const tmpl = templates[templateId];

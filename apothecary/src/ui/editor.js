@@ -89,7 +89,7 @@ export function mountEditor(root, ctx) {
     state, lookupHerb, runes, symbolLabels, herbDB, aliasMap, templates, defaultTemplateId, parchmentTextures,
     // v0.11.1: forwarded from main.js's versioned dynamic imports.
     ITEM_LABELS, ALL_ITEM_KEYS, BORDER_STYLES, BORDER_STYLE_LABELS,
-    makeZone, ZONE_LAYOUT_MODES, ZONE_WIDTHS, defaultLayout, DEFAULT_SECTION_TITLES,
+    makeZone, ZONE_LAYOUT_MODES, ZONE_WIDTHS, defaultLayout, templatePatch, DEFAULT_SECTION_TITLES,
     isWellFormedLayout,
     // v0.14: illustration library + auto-match.
     illustrations = [], herbAutoMatch = {}, herbCategoryFallback = {},
@@ -109,15 +109,19 @@ export function mountEditor(root, ctx) {
   // FACTORY_PRESETS uses defaultLayout/makeZone/DEFAULT_SECTION_TITLES, so
   // it has to be built inside mountEditor where those are in scope.
   const FACTORY_PRESETS = [
+    // No templateId: the standard preset reseeds whichever template the
+    // label is on. The two below are cut for the jar label's zones, so the
+    // preset list offers them only on that template.
     {
       id: 'preset-standard',
       name: 'Standard (two-sided)',
-      layout: () => defaultLayout(undefined, templates, defaultTemplateId),
+      layout: () => defaultLayout(state.get().templateId, templates, defaultTemplateId),
       sectionTitles: { ...DEFAULT_SECTION_TITLES },
     },
     {
       id: 'preset-three-col',
       name: 'Three-column back',
+      templateId: defaultTemplateId,
       layout: () => {
         const l = defaultLayout(undefined, templates, defaultTemplateId);
         const bb = l.back.find(z => z.id === 'back-bottom');
@@ -134,6 +138,7 @@ export function mountEditor(root, ctx) {
     {
       id: 'preset-minimal-front',
       name: 'Front-only minimal',
+      templateId: defaultTemplateId,
       // Zone geometry (id/layoutMode/width/align) is derived from the
       // template descriptor via defaultLayout() instead of hand-written, so
       // it can't drift from data/label-templates.js the way preset-standard
@@ -311,6 +316,12 @@ export function mountEditor(root, ctx) {
 
     ${section('output', 'Output', `
       <div class="field">
+        <label class="field-label" for="fTemplate">Label Kind</label>
+        <select id="fTemplate" class="field-input"></select>
+        <div class="desc-hint">Changing the kind resets the layout to that kind's own.</div>
+      </div>
+
+      <div class="field">
         <label class="field-label" for="fSize">Label Size</label>
         <select id="fSize" class="field-input"></select>
         <div class="desc-hint">All sizes share the same proportions. Print scales the layout uniformly.</div>
@@ -332,6 +343,7 @@ export function mountEditor(root, ctx) {
   const parchPicker = $('parchmentPicker');
   const borderPicker = $('borderPicker');
   const sizeSel    = $('fSize');
+  const templateSel = $('fTemplate');
   const swatchBox  = $('swatches');
   const autofillBtn = $('btn-autofill');
   const statusMsg  = $('status-msg');
@@ -469,12 +481,27 @@ export function mountEditor(root, ctx) {
     opt.textContent = symbolLabels[id] ?? id;
     symbolSel.appendChild(opt);
   }
-  for (const sz of tmpl.sizes) {
+  for (const t of Object.values(templates)) {
     const opt = document.createElement('option');
-    opt.value = sz.id;
-    opt.textContent = sz.label;
-    sizeSel.appendChild(opt);
+    opt.value = t.id;
+    opt.textContent = t.name;
+    templateSel.appendChild(opt);
   }
+  // Each template has its own sizes, so the size list is rebuilt whenever
+  // the label changes kind.
+  let sizesFor = null;
+  function fillSizes(templateId) {
+    if (sizesFor === templateId) return;
+    sizesFor = templateId;
+    sizeSel.innerHTML = '';
+    for (const sz of (templates[templateId] ?? tmpl).sizes) {
+      const opt = document.createElement('option');
+      opt.value = sz.id;
+      opt.textContent = sz.label;
+      sizeSel.appendChild(opt);
+    }
+  }
+  fillSizes(state.get().templateId);
   // v1.0.4 perf: tiles reference the ~1 KB thumbs in data/textures/thumbs/
   // (scripts/make-texture-thumbs.py), not the 16.6 MB print-res sources that
   // used to attach here and fetch before the Style panel was ever opened.
@@ -598,6 +625,8 @@ export function mountEditor(root, ctx) {
       tile.classList.toggle('is-selected', tile.dataset.borderStyle === (s.borderStyle ?? 'celtic'));
       tile.setAttribute('aria-checked', tile.dataset.borderStyle === (s.borderStyle ?? 'celtic') ? 'true' : 'false');
     });
+    templateSel.value = s.templateId;
+    fillSizes(s.templateId);
     sizeSel.value    = s.sizeId;
     colorPicker.value = s.accent;
     // normalizeState pads runes to exactly 3, but guard anyway: a malformed
@@ -700,6 +729,11 @@ export function mountEditor(root, ctx) {
   });
   symbolSel.addEventListener('change', () => state.set({ symbol: symbolSel.value }));
   sizeSel.addEventListener('change', () => state.set({ sizeId: sizeSel.value }));
+  templateSel.addEventListener('change', () => {
+    if (templateSel.value === state.get().templateId) return;
+    const patch = templatePatch(templateSel.value, templates);
+    if (patch) state.set(patch);
+  });
 
   runeChar.forEach((sel, i) => {
     sel.addEventListener('change', () => {

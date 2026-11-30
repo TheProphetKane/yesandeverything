@@ -11,6 +11,20 @@
 // all sizes. To support a different aspect ratio (square, tall, wide), add a new
 // template with its own designSize and zone arrangement.
 
+// The Content accordion's character caps. Every template so far reads the
+// same herb record, so they share one set; a template whose fields differ
+// overrides a cap in its own entry.
+const FIELD_CAPS = {
+  descMaxChars: 120,
+  descLineHint: '~2 lines',
+
+  descFullMaxChars:    260,
+  historicMaxChars:    180,
+  compoundsMaxChars:   240,
+  cautionsMaxChars:    240,
+  pairingsMaxChars:    100,
+};
+
 export const TEMPLATES = {
   'apothecary-3x1.5': {
     id: 'apothecary-3x1.5',
@@ -68,14 +82,56 @@ export const TEMPLATES = {
     // rather than kept as an unread list a second template could mistake for
     // a real contract; a second template designer's own field markup can
     // reintroduce a per-template list once there's a consumer for it.
-    descMaxChars: 120,
-    descLineHint: '~2 lines',
+    ...FIELD_CAPS,
+  },
 
-    descFullMaxChars:    260,
-    historicMaxChars:    180,
-    compoundsMaxChars:   240,
-    cautionsMaxChars:    240,
-    pairingsMaxChars:    100,
+  // A square tin or pouch label. The design space is 3 by 3 inches, the same
+  // width as the jar label with twice the height, so the shared field caps
+  // fit and the type keeps its jar-label size. The front is one centred
+  // column; the runes and the symbol start on the hidden rail.
+  'tea-2x2': {
+    id: 'tea-2x2',
+    name: 'Square Tea Tin',
+
+    designSize: { wIn: 3, hIn: 3 },
+
+    sizes: [
+      { id: 'small',  wIn: 2,   hIn: 2,   label: 'Small (2x2in)' },
+      { id: 'medium', wIn: 2.5, hIn: 2.5, label: 'Medium (2.5x2.5in)' },
+      { id: 'large',  wIn: 3,   hIn: 3,   label: 'Large (3x3in)' },
+    ],
+    defaultSize: 'small',
+
+    theme: 'parchment-gold',
+
+    zones: [
+      { id: 'front-center', width: 100, layoutMode: 'stack', items: [
+        'shop',
+        'divider-top',
+        'botanical',
+        'herb-name',
+        'latin',
+        'props',
+        'divider-bot',
+        'description',
+      ]},
+    ],
+
+    backZones: [
+      { id: 'back-header',  width: 100, layoutMode: 'stack', items: ['back-name', 'back-latin'] },
+      { id: 'back-div-1',   width: 100, layoutMode: 'stack', items: ['back-divider'] },
+      { id: 'back-desc',    width: 100, layoutMode: 'stack', items: ['back-desc-full'] },
+      { id: 'back-div-2',   width: 100, layoutMode: 'stack', items: ['back-divider'] },
+      { id: 'back-historic',width: 100, layoutMode: 'stack', items: ['historic'] },
+      { id: 'back-div-3',   width: 100, layoutMode: 'stack', items: ['back-divider'] },
+      { id: 'back-bottom',  width: 100, layoutMode: 'row',   items: ['cautions', 'pairings'] },
+    ],
+
+    // Items this template leaves off the label but keeps on the Layout
+    // Designer's hidden rail, so they can be dragged back on.
+    hiddenSeed: ['symbol', 'rune-1', 'rune-2', 'rune-3'],
+
+    ...FIELD_CAPS,
   },
 };
 
