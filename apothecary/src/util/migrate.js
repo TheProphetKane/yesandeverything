@@ -111,6 +111,13 @@ export function normalizeLayoutPresets(presets, ctx) {
     if (typeof p.name !== 'string' || !p.name) continue;
     if (!isWellFormedLayout(p.layout)) continue;
     if (p.sectionTitles !== undefined && !isPlainObject(p.sectionTitles)) continue;
+    // A preset stamped with a template that no longer exists (or with a
+    // non-string stamp) would never be offered again, since the picker lists
+    // only presets that fit the current template. It moves to the default
+    // template, the same fallback the label itself takes.
+    if (p.templateId !== undefined && (typeof p.templateId !== 'string' || !ctx.templates?.[p.templateId])) {
+      p.templateId = ctx.defaultTemplateId;
+    }
     p.layout.hidden = (Array.isArray(p.layout.hidden) ? p.layout.hidden : []).filter(isItemEntry);
     repairZones(p.layout, ctx);
     out.push(p);
