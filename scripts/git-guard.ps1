@@ -24,7 +24,7 @@ function Assert-GitSafe {
     )
     $gitDir = Join-Path $RepoRoot ".git"
     # A crashed update-ref or push leaves refs\heads\<branch>.lock too, not just
-    # the index/HEAD/config locks (bar-raise 2026-08-06, found on Agents). Read
+    # the index/HEAD/config locks (found 2026-08-06 in another repository). Read
     # the branch from the HEAD file directly - no git spawn while possibly
     # waiting out a live one - and default to main if HEAD is unreadable.
     $branch = "main"
