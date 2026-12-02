@@ -273,9 +273,9 @@ export const ITEM_RENDERERS = {
   },
   shop: (s, ctx, inst) => {
     // The header's shopColor no longer reaches the label: it is tuned for
-    // a dark editor and gave 1.17 to 1 on parchment (palette-discipline-01,
-    // 2026-09-23). The label takes the theme's ink unless the shop chip in
-    // the layout designer carries its own colour.
+    // a dark editor and gave 1.17 to 1 on parchment (measured 2026-09-23).
+    // The label takes the theme's ink unless the shop chip in the layout
+    // designer carries its own colour.
     const color = (inst && inst.color) || ctx.theme.shopColor;
     const glow  = instanceGlow(inst);
     const shadow = glow ? textGlow(glow) : ctx.theme.shopShadow;
