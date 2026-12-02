@@ -435,7 +435,9 @@ function normalizeItem(it) {
   return it || { key: '' };
 }
 
-function zoneHtml(zone, state, fullCtx) {
+// Exported so the renderer tests can drive one zone's dispatch: custom items,
+// the old item-key alias, legacy string entries and unknown keys.
+export function zoneHtml(zone, state, fullCtx) {
   const items = (zone.items || []).map(raw => {
     const inst = normalizeItem(raw);
     const key  = inst.key;
