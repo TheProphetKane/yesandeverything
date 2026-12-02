@@ -1,0 +1,990 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<meta name="description" content="The D&amp;D room build: the drawing, every material with its price and source, the tools and the order of work.">
+<title>The D&amp;D room build</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,700;12..96,800&family=Atkinson+Hyperlegible:ital,wght@0,400;0,700;1,400&family=IBM+Plex+Mono:wght@500;700&display=swap">
+<style>
+:root {
+  color-scheme: dark;
+  --bg: #0b1622; --surface: #122233; --raise: #182c42; --ink: #e8f0f8; --muted: #9fb3c8;
+  --line: #24405a; --sea: #4cc3e0; --sea-soft: #12384a; --rose: #ff6f9c; --rose-soft: #3d1a2b;
+  --pass: #6fd68f; --pass-soft: #163a24; --violet: #b49cff; --violet-soft: #2a2347;
+  --font-display: "Bricolage Grotesque", "Segoe UI", system-ui, sans-serif;
+  --font-body: "Atkinson Hyperlegible", "Segoe UI", system-ui, sans-serif;
+  --font-data: "IBM Plex Mono", ui-monospace, Consolas, monospace;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html { -webkit-text-size-adjust: 100%; }
+body { margin: 0; background: var(--bg); color: var(--ink); font-family: var(--font-body); font-size: 1rem; line-height: 1.55; }
+.wrap { max-width: 1180px; margin: 0 auto; padding: 1.75rem max(16px, 2.5vw) 4rem; display: grid; gap: 1.4rem; }
+h1, h2, h3 { font-family: var(--font-display); margin: 0; line-height: 1.15; text-wrap: balance; }
+h1 { font-size: clamp(1.9rem, 5vw, 2.9rem); font-weight: 800; }
+h2 { font-size: 1.45rem; font-weight: 800; margin-top: 1.4rem; padding-bottom: 0.35rem; border-bottom: 2px solid var(--line); scroll-margin-top: 1rem; }
+h3 { font-size: 1.1rem; font-weight: 700; }
+p { margin: 0; max-width: 80ch; }
+a { color: var(--sea); text-underline-offset: 3px; }
+a:focus-visible, button:focus-visible { outline: 3px solid var(--rose); outline-offset: 2px; border-radius: 6px; }
+header { display: grid; gap: 0.55rem; }
+.site-nav { position: sticky; top: 0; z-index: 4; display: flex; flex-wrap: wrap; gap: 0.4rem; padding: 0.55rem 0; background: var(--bg); border-bottom: 1px solid var(--line); }
+.site-nav a { font-family: var(--font-data); font-size: 0.85rem; font-weight: 700; padding: 0.35rem 0.8rem; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); color: var(--ink); text-decoration: none; }
+.site-nav a:hover { border-color: var(--sea); color: var(--sea); }
+.site-nav a[aria-current="page"] { background: var(--sea-soft); border-color: var(--sea); color: var(--sea); }
+.crumb, .eyebrow { font-family: var(--font-data); font-size: 0.82rem; }
+.eyebrow { letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.status { background: var(--pass-soft); border-left: 6px solid var(--pass); border-radius: 0 12px 12px 0; padding: 0.8rem 1.1rem; max-width: none; }
+.gallery { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap: 1rem; }
+.plan-card { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; overflow: hidden; display: grid; }
+.plan-card a.shot { display: block; background: #fff; line-height: 0; cursor: zoom-in; }
+.plan-card img { width: 100%; height: 220px; object-fit: contain; background: #fff; }
+.plan-card .words { padding: 0.8rem 1rem 1rem; display: grid; gap: 0.35rem; }
+.plan-card b { font-family: var(--font-display); font-size: 1.05rem; }
+.plan-card small { color: var(--muted); font-size: 0.9rem; }
+.plan-card .links { display: flex; flex-wrap: wrap; gap: 0.4rem 1rem; font-family: var(--font-data); font-size: 0.82rem; }
+figure.layout { background: #fff; border-radius: 12px; overflow: hidden; border: 1px solid var(--line); }
+figure.layout a.shot { display: block; cursor: zoom-in; line-height: 0; }
+figure.layout img { width: 100%; max-width: 980px; height: auto; display: block; margin: 0 auto; }
+figure.layout figcaption { background: var(--surface); padding: 0.5rem 0.9rem; font-family: var(--font-data); font-size: 0.82rem; }
+.plan-card a.page-link { display: block; background: #fff; line-height: 0; }
+.table-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
+table { width: 100%; border-collapse: collapse; font-size: 0.95rem; }
+th { text-align: left; font-family: var(--font-data); font-size: 0.76rem; letter-spacing: 0.05em; text-transform: uppercase; color: var(--muted); background: var(--raise); padding: 0.6rem 0.75rem; border-bottom: 1px solid var(--line); vertical-align: bottom; }
+td { padding: 0.6rem 0.75rem; border-bottom: 1px solid var(--line); vertical-align: top; }
+tr:last-child td { border-bottom: 0; }
+tbody tr:nth-child(even) td { background: rgba(255, 255, 255, 0.025); }
+tr.total td { background: var(--raise) !important; border-top: 2px solid var(--sea); font-weight: 700; }
+td.c-item { font-weight: 700; }
+td.c-source { color: var(--muted); font-size: 0.88rem; min-width: 12rem; }
+table.t-facts td.c-fact { min-width: 24rem; }
+.tag { display: inline-block; font-family: var(--font-data); font-size: 0.7rem; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; border-radius: 999px; padding: 0.05rem 0.55rem; margin-right: 0.45rem; vertical-align: 0.15em; white-space: nowrap; }
+.tag.need { background: var(--rose-soft); color: var(--rose); }
+.tag.want { background: var(--violet-soft); color: var(--violet); }
+.tag.fail { background: var(--raise); color: var(--muted); border: 1px solid var(--line); }
+.tag.all { background: var(--sea-soft); color: var(--sea); }
+ul { margin: 0; padding-left: 1.2rem; max-width: 80ch; display: grid; gap: 0.35rem; }
+ul.notes { color: var(--muted); }
+.glance { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr)); gap: 0.8rem; }
+.tile { background: var(--surface); border: 1px solid var(--line); border-top: 5px solid var(--line); border-radius: 12px; padding: 0.8rem 1rem 0.9rem; display: grid; gap: 0.3rem; }
+.tile.need { border-top-color: var(--rose); }
+.tile.want { border-top-color: var(--violet); }
+.tile.all { border-top-color: var(--sea); background: var(--raise); }
+.tile .row { display: flex; justify-content: space-between; align-items: baseline; gap: 0.8rem; font-variant-numeric: tabular-nums; }
+.tile .row span { font-family: var(--font-data); font-size: 0.74rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); }
+.tile .row b { font-size: 1.08rem; }
+.tile .row.fam b { color: var(--pass); }
+.tile .row.hire b { color: var(--sea); }
+.glance-note { color: var(--muted); font-size: 0.92rem; }
+.jobs { display: grid; gap: 0.7rem; }
+.job { background: var(--surface); border: 1px solid var(--line); border-left: 6px solid var(--line); border-radius: 10px; padding: 0.8rem 1.05rem 0.9rem; display: grid; gap: 0.4rem; scroll-margin-top: 1rem; }
+.job.need { border-left-color: var(--rose); }
+.job.want { border-left-color: var(--violet); }
+.job:target { outline: 3px solid var(--sea); outline-offset: 2px; }
+.job-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: 0.5rem 1rem; }
+.prices { display: flex; flex-wrap: wrap; gap: 0.45rem; }
+.price { display: grid; border-radius: 8px; padding: 0.25rem 0.65rem; font-variant-numeric: tabular-nums; font-weight: 700; font-size: 0.95rem; min-width: 8.5rem; }
+.price small { font-family: var(--font-data); font-size: 0.66rem; font-weight: 500; text-transform: uppercase; letter-spacing: 0.06em; opacity: 0.85; }
+.price em { font-style: normal; font-weight: 400; font-size: 0.78rem; opacity: 0.85; }
+.price.fam { background: var(--pass-soft); color: var(--pass); }
+.price.hire { background: var(--sea-soft); color: var(--sea); }
+.price.aside { background: var(--raise); color: var(--muted); border: 1px dashed var(--line); }
+.when { font-family: var(--font-data); font-size: 0.84rem; color: var(--ink); }
+.when .meta { color: var(--muted); }
+.job .what { max-width: 90ch; }
+.job .detail { color: var(--muted); font-size: 0.9rem; max-width: 90ch; }
+.job .detail b { font-family: var(--font-data); font-size: 0.74rem; text-transform: uppercase; letter-spacing: 0.05em; }
+table.t-total, table.t-summary { font-variant-numeric: tabular-nums; }
+table.t-total td:not(:first-child), table.t-summary td:not(:first-child) { white-space: nowrap; }
+table.t-total td:nth-child(2), table.t-summary td:nth-child(2) { color: var(--pass); }
+table.t-total td:nth-child(3), table.t-summary td:nth-child(3) { color: var(--sea); }
+table.t-summary tr.group th { background: var(--bg); padding-top: 0.9rem; }
+table.t-summary td small { display: block; color: var(--muted); font-size: 0.76rem; font-weight: 400; }
+.section-note { color: var(--muted); font-size: 0.9rem; }
+.tag.done-tag { display: none; background: var(--pass-soft); color: var(--pass); }
+.job.done .tag.done-tag, tr.done .tag.done-tag { display: inline-block; }
+.job.done .name, tr.done td:first-child a { text-decoration: line-through; text-decoration-thickness: 2px; }
+.job.done { background: var(--bg); }
+.job.done .what, .job.done .detail, .job.done .when, .job.done .prices { opacity: 0.55; }
+tr.done td { color: var(--muted) !important; }
+.controls { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem; padding-top: 0.2rem; }
+.done-label { display: inline-flex; align-items: center; gap: 0.4rem; font-family: var(--font-data); font-size: 0.82rem; cursor: pointer; }
+input.done-box { width: 1.15rem; height: 1.15rem; accent-color: var(--pass); cursor: pointer; margin: 0; }
+.list-done { display: inline-flex; vertical-align: -0.2em; margin-right: 0.5rem; }
+button.switch { font: inherit; font-family: var(--font-data); font-size: 0.78rem; background: var(--raise); color: var(--ink); border: 1px solid var(--line); border-radius: 8px; padding: 0.3rem 0.7rem; cursor: pointer; }
+button.switch:hover { border-color: var(--sea); }
+.who-bar { color: var(--muted); font-size: 0.9rem; }
+button.linkish { font: inherit; background: none; border: 0; padding: 0; color: var(--sea); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.plan-note { position: fixed; left: 50%; bottom: 1rem; transform: translateX(-50%); width: min(92vw, 640px); background: var(--rose-soft); color: var(--ink); border: 1px solid var(--rose); border-radius: 10px; padding: 0.6rem 0.9rem; z-index: 5; max-width: none; }
+details.changes { color: var(--muted); }
+details.changes summary { cursor: pointer; color: var(--ink); }
+details.changes ol { margin: 0.6rem 0 0; padding-left: 1.2rem; display: grid; gap: 0.25rem; font-size: 0.9rem; }
+dialog { border: 0; padding: 0; background: var(--surface); color: var(--ink); border-radius: 12px; width: min(96vw, 1800px); max-height: 94vh; }
+dialog::backdrop { background: rgba(3, 8, 14, 0.82); }
+dialog .bar { display: flex; justify-content: space-between; align-items: center; gap: 1rem; padding: 0.6rem 0.9rem; border-bottom: 1px solid var(--line); font-family: var(--font-data); font-size: 0.85rem; }
+dialog .bar button { font: inherit; background: var(--raise); color: var(--ink); border: 1px solid var(--line); border-radius: 8px; padding: 0.35rem 0.8rem; cursor: pointer; }
+dialog .pic { overflow: auto; max-height: calc(94vh - 3.2rem); background: #fff; }
+dialog .pic img { display: block; width: 100%; height: auto; }
+dialog .pic.zoom img { width: auto; max-width: none; }
+table.t-close td.c-num { color: var(--muted); font-family: var(--font-data); font-size: 0.82rem; white-space: nowrap; }
+table.t-close tr.close-row { cursor: pointer; }
+table.t-close tr.close-row:hover td { background: var(--raise) !important; }
+table.t-close tr.close-group th { background: var(--bg); color: var(--ink); text-transform: none; letter-spacing: 0; font-family: var(--font-display); font-size: 1rem; padding: 1rem 0.75rem 0.5rem; border-top: 1px solid var(--line); }
+table.t-close tr.close-group th .sum { float: right; font-family: var(--font-data); font-size: 0.82rem; color: var(--muted); font-weight: 500; }
+table.t-close tr.close-group:first-child th { border-top: 0; padding-top: 0.8rem; }
+table.t-close td.c-cost { white-space: nowrap; font-variant-numeric: tabular-nums; font-weight: 700; }
+table.t-close td.c-who { white-space: nowrap; }
+table.t-close td.c-more { text-align: right; white-space: nowrap; }
+table.t-close button.more { font: inherit; font-family: var(--font-data); font-size: 0.76rem; background: var(--raise); color: var(--ink); border: 1px solid var(--line); border-radius: 8px; padding: 0.25rem 0.6rem; cursor: pointer; min-width: 3.6rem; }
+table.t-close button.more:hover, table.t-close tr.open button.more { border-color: var(--sea); color: var(--sea); }
+table.t-close tbody tr:nth-child(even) td { background: none; }
+table.t-close tr.close-row.alt td { background: rgba(255, 255, 255, 0.025); }
+table.t-close tr.open td, table.t-close tr.close-detail td { background: var(--raise) !important; }
+table.t-close tr.open td { border-bottom: 0; }
+table.t-close tr.close-detail td { padding: 0.1rem 0.75rem 0.9rem; }
+tr.close-detail[hidden] { display: none !important; }
+.close-dl { display: grid; gap: 0.45rem; margin: 0; max-width: 100ch; font-size: 0.92rem; }
+.close-dl div { display: grid; grid-template-columns: 8rem 1fr; gap: 0.6rem; }
+.close-dl dt { font-family: var(--font-data); font-size: 0.7rem; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); padding-top: 0.2rem; }
+.close-dl dd { margin: 0; }
+.close-bar { display: flex; justify-content: flex-end; margin: 0 0 0.5rem; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+@media (max-width: 860px) {
+  .table-wrap.cards { border: 0; background: none; overflow: visible; }
+  .cards table, .cards tbody, .cards tr, .cards td { display: block; width: 100%; }
+  .cards thead { display: none; }
+  .cards tbody tr { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; margin-bottom: 0.8rem; padding: 0.35rem 0; }
+  .cards tbody tr:nth-child(even) td { background: none; }
+  .cards td { display: grid; grid-template-columns: 5.8rem 1fr; gap: 0.6rem; border-bottom: 0; padding: 0.35rem 0.9rem; min-width: 0 !important; white-space: normal !important; }
+  .cards td::before { content: attr(data-label); font-family: var(--font-data); font-size: 0.7rem; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); padding-top: 0.2rem; }
+  .cards td:empty { display: none; }
+  table.t-total, table.t-summary { font-size: 0.86rem; }
+  table.t-total td, table.t-total th, table.t-summary td, table.t-summary th { padding: 0.5rem 0.5rem; }
+  table.t-total td:not(:first-child), table.t-summary td:not(:first-child) { white-space: normal; }
+  .cards table.t-close tr.close-detail { margin-top: -0.9rem; border-top: 0; border-radius: 0 0 12px 12px; padding-top: 0; }
+  .cards table.t-close td.c-more, .cards table.t-close tr.close-detail td { grid-template-columns: 1fr; }
+  .cards table.t-close td.c-more::before, .cards table.t-close tr.close-detail td::before { display: none; }
+  .cards table.t-close td.c-more { text-align: left; }
+  .cards table.t-close tr.close-group { background: none; border: 0; padding: 0.4rem 0 0; margin-bottom: 0.4rem; }
+  .cards table.t-close tr.close-group th { display: block; border-top: 0; padding: 0.6rem 0.2rem 0.2rem; }
+  .cards table.t-close tr.close-group th .sum { float: none; display: block; }
+  .cards table.t-close td { white-space: normal !important; }
+  .close-dl div { grid-template-columns: 1fr; gap: 0.1rem; }
+  .price { min-width: 0; flex: 1 1 8rem; }
+  .prices { width: 100%; }
+  .plan-card img { height: 200px; }
+}
+</style>
+</head>
+<body>
+<main class="wrap">
+<nav class="site-nav" aria-label="Every house page"><a href="/house-plan/">The plan</a><a href="/house-plan/floors/">Floor plans</a><a href="/house-plan/basement/">Basement</a><a href="/house-plan/dnd-room/" aria-current="page">D&amp;D room</a><a href="/house-plan/bins/">Bin shelves</a><a href="/house-plan/done/">Closed work</a></nav>
+<header>
+<p class="eyebrow">The D&amp;D room, built by the family</p>
+<h1>The D&amp;D room build</h1>
+</header>
+<p>The D&amp;D room is the first basement room the family builds, on its own permit, starting the week of December 2, 2026. It comes to about $6,460 to $8,490: $6,150 to $8,040 in materials, $220 to $360 in tools, and the permit at $85 to $90. Nobody is hired. Nick and Bill frame and finish it with the family. AJ, an electrician, wires it. Each line below says where its price came from: most were read at the O'Fallon Lowe's on December 2, a few come from the family's cost sheet of November 2, and the rest are estimates to check on the shelf.</p>
+<figure class="layout" style="margin:0"><a class="shot" href="dnd-room.svg?v=026a3b91e2" data-title="The D&D room and the office, closets back to back" target="_blank" rel="noopener"><img src="dnd-room.svg?v=026a3b91e2" alt="The D&D room and the office, closets back to back, drawn to a 1-foot grid"></a><figcaption><a href="dnd-room.svg?v=026a3b91e2" target="_blank" rel="noopener">Full size in a new tab</a></figcaption></figure>
+<h2 id="what-gets-built">What gets built</h2>
+<p>The studio is 11.4 by 15.9 feet in the front corner on the far side, through a sound wall from the office. The two rooms share a wall with a closet on each side. A short passage between the closets holds the connecting door, at the foundation end.</p>
+<ul>
+<li><strong>Foundation walls.</strong> The far wall, about 18.5 feet counting the passage, and the street wall, 11.4 feet with the small high window. Foam board glued to the concrete, a 2x4 wall in front of it, R-15 mineral wool in the bays.</li>
+<li><strong>Sound walls.</strong> The hall wall, about 16.4 feet with the 36-inch studio door, and the center of the shared wall, about 11.4 feet with the 32-inch door at the foundation end. Staggered 2x4 studs on 2x6 plates, mineral wool, 5/8-inch drywall on both faces.</li>
+<li><strong>Closets.</strong> Both 24 inches deep: about 7 feet of front in the studio, between the boxed post and the passage, for the minis; about 8 feet in the office.</li>
+<li><strong>Ceiling.</strong> A drop grid with sound-rated tiles and mineral wool between the joists above it. The south steel beam crosses the studio about 2 feet in from the shared wall, right over the closet front, so it gets boxed and the closet front stops under it.</li>
+<li><strong>Wiring, by AJ.</strong> A 20-amp circuit for the game computer, lights in the grid, outlets every 12 feet, a ceiling outlet over the table, speaker and network cable above the grid.</li>
+<li><strong>Air.</strong> One supply and one return. With seals on both doors the room loses the usual return path under the door, so the return is not optional.</li>
+<li><strong>Finish.</strong> Vinyl plank, paint, trim, closet shelves, acoustic panels. If the flooring order already covers this room, the plank comes off the list.</li>
+</ul>
+<p>The office itself is finished later, on the second permit. Its closet and the connecting door go in now, since they are half of the shared wall.</p>
+<h2 id="what-can-start-this-week">What can start this week</h2>
+<p>The permit comes first, and the city takes 5 to 7 business days to approve one, so framing starts about December 14. Before then:</p>
+<ul>
+<li>Clear the corner, and check the sump pit: a pump goes in now if the sellers did not fit one.</li>
+<li>Tape every wall line on the slab. Then walk the taped room together and check the table's clearances.</li>
+<li>Measure the ceiling height in three places. Every amount here assumes 8-foot walls.</li>
+<li>Tape a 2-foot square of plastic to the slab and another to the far wall for 48 hours. Beads of water under either one mean that surface gets sealed first.</li>
+<li>Check which of the sellers' studs sit on the taped lines and can stay.</li>
+<li>File the permit, declared at the materials cost, about $6,200 to $8,000. Wentzville Building answers questions at (636) 327-5101.</li>
+<li>Book AJ for the rough wiring, and ask the city whether he wires under Nick's homeowner permit or his own license.</li>
+</ul>
+<h2 id="takeoff">Takeoff</h2>
+<p>About 80 feet of wall in all, at 8 feet tall: about 360 square feet of 5/8-inch drywall, 410 of 1/2-inch, 600 of mineral wool and 260 of foam board.</p>
+<div class="table-wrap cards"><table class="t-long">
+<thead>
+<tr>
+<th>Part</th>
+<th>Length</th>
+<th>Build</th>
+<th>Drywall</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="c-other" data-label="Part">Far foundation wall</td>
+<td class="c-other" data-label="Length">About 18.5 feet, counting the passage</td>
+<td class="c-other" data-label="Build">Foam board, 2x4 studs 16 inches on center, R-15 mineral wool</td>
+<td class="c-other" data-label="Drywall">1 face, 148 square feet</td>
+</tr>
+<tr>
+<td class="c-other" data-label="Part">Street foundation wall</td>
+<td class="c-other" data-label="Length">11.4 feet, small high window</td>
+<td class="c-other" data-label="Build">Same as the far wall</td>
+<td class="c-other" data-label="Drywall">1 face plus window returns, 92 square feet</td>
+</tr>
+<tr>
+<td class="c-other" data-label="Part">Hall wall</td>
+<td class="c-other" data-label="Length">About 16.4 feet, 36-inch door</td>
+<td class="c-other" data-label="Build">Staggered 2x4 studs on 2x6 plates, sound batts</td>
+<td class="c-other" data-label="Drywall">2 faces, 218 square feet of 5/8-inch</td>
+</tr>
+<tr>
+<td class="c-other" data-label="Part">Center of the shared wall</td>
+<td class="c-other" data-label="Length">About 11.4 feet, 32-inch door at the foundation end</td>
+<td class="c-other" data-label="Build">Same as the hall wall</td>
+<td class="c-other" data-label="Drywall">2 faces, 142 square feet of 5/8-inch</td>
+</tr>
+<tr>
+<td class="c-other" data-label="Part">Studio closet</td>
+<td class="c-other" data-label="Length">About 7 feet of front, 2-foot end wall</td>
+<td class="c-other" data-label="Build">2x4 studs 16 inches on center, sliding doors</td>
+<td class="c-other" data-label="Drywall">62 square feet</td>
+</tr>
+<tr>
+<td class="c-other" data-label="Part">Office closet</td>
+<td class="c-other" data-label="Length">About 8 feet of front, 2-foot end wall</td>
+<td class="c-other" data-label="Build">Same as the studio closet, doors later</td>
+<td class="c-other" data-label="Drywall">62 square feet</td>
+</tr>
+<tr>
+<td class="c-other" data-label="Part">Post box and beam soffit</td>
+<td class="c-other" data-label="Length">1-foot square post, 11.4 feet of beam</td>
+<td class="c-other" data-label="Build">2x4</td>
+<td class="c-other" data-label="Drywall">46 square feet</td>
+</tr>
+<tr>
+<td class="c-other" data-label="Part">Ceiling</td>
+<td class="c-other" data-label="Length">181 square feet</td>
+<td class="c-other" data-label="Build">Drop grid, sound batts between the joists above</td>
+<td class="c-other" data-label="Drywall">None</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="materials-with-where-each-price-came-from">Materials, with where each price came from</h2>
+<p>Lowe's means the O'Fallon store's listed price on December 2, 2026. The cost sheet is the family's study of November 2. An estimate is a usual big-box price, so check the tag before buying. Prices move week to week.</p>
+<h3 id="framing-800-to-870">Framing: $800 to $870</h3>
+<div class="table-wrap cards"><table class="t-long">
+<thead>
+<tr>
+<th>Item</th>
+<th>Quantity</th>
+<th>Each</th>
+<th>Total</th>
+<th>Source</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="c-item" data-label="Item">2x4 studs, 92-5/8 inch precut, kiln-dried #2 prime</td>
+<td class="c-other" data-label="Quantity">110</td>
+<td class="c-other" data-label="Each">$3.65</td>
+<td class="c-other" data-label="Total">$402</td>
+<td class="c-source" data-label="Source">Lowe's</td>
+</tr>
+<tr>
+<td class="c-item" data-label="Item">2x4x8 for top plates, blocking and fire blocking</td>
+<td class="c-other" data-label="Quantity">18</td>
+<td class="c-other" data-label="Each">$3.78</td>
+<td class="c-other" data-label="Total">$68</td>
+<td class="c-source" data-label="Source">Lowe's</td>
+</tr>
+<tr>
+<td class="c-item" data-label="Item">2x6x8 for sound wall ends, door framing and headers</td>
+<td class="c-other" data-label="Quantity">16</td>
+<td class="c-other" data-label="Each">$6.48</td>
+<td class="c-other" data-label="Total">$104</td>
+<td class="c-source" data-label="Source">Lowe's</td>
+</tr>
+<tr>
+<td class="c-item" data-label="Item">2x6x12 for sound wall top plates</td>
+<td class="c-other" data-label="Quantity">3</td>
+<td class="c-other" data-label="Each">$10 to $13</td>
+<td class="c-other" data-label="Total">$30 to $39</td>
+<td class="c-source" data-label="Source">Estimate</td>
+</tr>
+<tr>
+<td class="c-item" data-label="Item">Pressure-treated 2x4x8 for bottom plates on the slab</td>
+<td class="c-other" data-label="Quantity">8</td>
+<td class="c-other" data-label="Each">$5.60</td>
+<td class="c-other" data-label="Total">$45</td>
+<td class="c-source" data-label="Source">Lowe's</td>
+</tr>
+<tr>
+<td class="c-item" data-label="Item">Pressure-treated 2x6x12 for sound wall bottom plates</td>
+<td class="c-other" data-label="Quantity">3</td>
+<td class="c-other" data-label="Each">$13 to $16</td>
+<td class="c-other" data-label="Total">$39 to $48</td>
+<td class="c-source" data-label="Source">Estimate</td>
+</tr>
+<tr>
+<td class="c-item" data-label="Item">Powder-actuated nailer with 100 pins and loads</td>
+<td class="c-other" data-label="Quantity">1 kit</td>
+<td class="c-other" data-label="Each"></td>
+<td class="c-other" data-label="Total">$60 to $80</td>
+<td class="c-source" data-label="Source">Estimate</td>
+</tr>
+<tr>
+<td class="c-item" data-label="Item">Sill seal foam, 3.5 and 5.5 inch rolls</td>
+<td class="c-other" data-label="Quantity">2</td>
+<td class="c-other" data-label="Each"></td>
+<td class="c-other" data-label="Total">$15 to $25</td>
+<td class="c-source" data-label="Source">Estimate</td>
+</tr>
+<tr>
+<td class="c-item" data-label="Item">Framing nails or 3-inch construction screws</td>
+<td class="c-other" data-label="Quantity"></td>
+<td class="c-other" data-label="Each"></td>
+<td class="c-other" data-label="Total">$40 to $60</td>
+<td class="c-source" data-label="Source">Estimate</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="insulation-and-sealing-1280-to-1380">Insulation and sealing: $1,280 to $1,380</h3>
+<div class="table-wrap cards"><table class="t-long">
+<thead>
+<tr>
+<th>Item</th>
+<th>Quantity</th>
+<th>Each</th>
+<th>Total</th>
+<th>Source</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="c-item" data-label="Item">1-inch faced foam board, 4x8, for the foundation walls and rim joist</td>
+<td class="c-other" data-label="Quantity">9</td>
+<td class="c-other" data-label="Each">$18.48</td>
+<td class="c-other" data-label="Total">$166</td>
+<td class="c-source" data-label="Source">Lowe's</td>
+</tr>
+<tr>
+<td class="c-item" data-label="Item">Foam board adhesive</td>
+<td class="c-other" data-label="Quantity">6 tubes</td>
+<td class="c-other" data-label="Each">$5 to $7</td>
+<td class="c-other" data-label="Total">$30 to $42</td>
+<td class="c-source" data-label="Source">Estimate</td>
+</tr>
+<tr>
+<td class="c-item" data-label="Item">Foam seam tape</td>
+<td class="c-other" data-label="Quantity">1 roll</td>
+<td class="c-other" data-label="Each"></td>
+<td class="c-other" data-label="Total">$10 to $15</td>
+<td class="c-source" data-label="Source">Estimate</td>
+</tr>
+<tr>
+<td class="c-item" data-label="Item">Spray foam for the rim joist's edges and gaps</td>
+<td class="c-other" data-label="Quantity">4 cans</td>
+<td class="c-other" data-label="Each">$8 to $10</td>
+<td class="c-other" data-label="Total">$32 to $40</td>
+<td class="c-source" data-label="Source">Estimate</td>
+</tr>
+<tr>
+<td class="c-item" data-label="Item">ROCKWOOL Comfortbatt R-15 for 2x4 walls, 59.7 square feet a bag</td>
+<td class="c-other" data-label="Quantity">4</td>
+<td class="c-other" data-label="Each">$84.98</td>
+<td class="c-other" data-label="Total">$340</td>
+<td class="c-source" data-label="Source">Lowe's</td>
+</tr>
+<tr>
+<td class="c-item" data-label="Item">ROCKWOOL Safe'n'Sound, 59.7 square feet a bag</td>
+<td class="c-other" data-label="Quantity">7</td>
+<td class="c-other" data-label="Each">$84.98</td>
+<td class="c-other" data-label="Total">$595</td>
+<td class="c-source" data-label="Source">Lowe's</td>
+</tr>
+<tr>
+<td class="c-item" data-label="Item">Support wires for the ceiling batts</td>
+<td class="c-other" data-label="Quantity">1 pack</td>
+<td class="c-other" data-label="Each"></td>
+<td class="c-other" data-label="Total">$10 to $15</td>
+<td class="c-source" data-label="Source">Estimate</td>
+</tr>
+<tr>
+<td class="c-item" data-label="Item">Fire caulk</td>
+<td class="c-other" data-label="Quantity">2 tubes</td>
+<td class="c-other" data-label="Each">$10 to $15</td>
+<td class="c-other" data-label="Total">$20 to $30</td>
+<td class="c-source" data-label="Source">Estimate</td>
+</tr>
+<tr>
+<td class="c-item" data-label="Item">Acoustical sealant, and putty pads for the boxes in the sound walls</td>
+<td class="c-other" data-label="Quantity"></td>
+<td class="c-other" data-label="Each"></td>
+<td class="c-other" data-label="Total">$80 to $140</td>
+<td class="c-source" data-label="Source">Estimate</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="drywall-610-to-690">Drywall: $610 to $690</h3>
+<div class="table-wrap cards"><table class="t-long">
+<thead>
+<tr>
+<th>Item</th>
+<th>Quantity</th>
+<th>Each</th>
+<th>Total</th>
+<th>Source</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="c-item" data-label="Item">5/8-inch Type X, 4x8, for the sound walls</td>
+<td class="c-other" data-label="Quantity">13</td>
+<td class="c-other" data-label="Each">$16.58</td>
+<td class="c-other" data-label="Total">$216</td>
+<td class="c-source" data-label="Source">Lowe's</td>
+</tr>
+<tr>
+<td class="c-item" data-label="Item">1/2-inch regular, 4x8, for everything else</td>
+<td class="c-other" data-label="Quantity">15</td>
+<td class="c-other" data-label="Each">$13.98</td>
+<td class="c-other" data-label="Total">$210</td>
+<td class="c-source" data-label="Source">Lowe's</td>
+</tr>
+<tr>
+<td class="c-item" data-label="Item">Premixed joint compound, 4.5-gallon box</td>
+<td class="c-other" data-label="Quantity">3</td>
+<td class="c-other" data-label="Each">$18 to $25</td>
+<td class="c-other" data-label="Total">$54 to $75</td>
+<td class="c-source" data-label="Source">Estimate</td>
+</tr>
+<tr>
+<td class="c-item" data-label="Item">Setting compound, 18-pound bag</td>
+<td class="c-other" data-label="Quantity">1</td>
+<td class="c-other" data-label="Each"></td>
+<td class="c-other" data-label="Total">$15 to $20</td>
+<td class="c-source" data-label="Source">Estimate</td>
+</tr>
+<tr>
+<td class="c-item" data-label="Item">Paper tape and corner bead</td>
+<td class="c-other" data-label="Quantity"></td>
+<td class="c-other" data-label="Each"></td>
+<td class="c-other" data-label="Total">$60 to $80</td>
+<td class="c-source" data-label="Source">Estimate</td>
+</tr>
+<tr>
+<td class="c-item" data-label="Item">Drywall screws, 1-1/4 and 1-5/8 inch</td>
+<td class="c-other" data-label="Quantity">2 boxes</td>
+<td class="c-other" data-label="Each"></td>
+<td class="c-other" data-label="Total">$40 to $55</td>
+<td class="c-source" data-label="Source">Estimate</td>
+</tr>
+<tr>
+<td class="c-item" data-label="Item">Sanding sponges and screens</td>
+<td class="c-other" data-label="Quantity"></td>
+<td class="c-other" data-label="Each"></td>
+<td class="c-other" data-label="Total">$20 to $30</td>
+<td class="c-source" data-label="Source">Estimate</td>
+</tr>
+</tbody>
+</table></div>
+<p>Buy 4x8 sheets. The stair turns at a landing, and 12-foot sheets probably won't make the turn.</p>
+<h3 id="ceiling-590-to-970">Ceiling: $590 to $970</h3>
+<div class="table-wrap cards"><table class="t-long">
+<thead>
+<tr>
+<th>Item</th>
+<th>Quantity</th>
+<th>Each</th>
+<th>Total</th>
+<th>Source</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="c-item" data-label="Item">12-foot main tees</td>
+<td class="c-other" data-label="Quantity">5</td>
+<td class="c-other" data-label="Each">$13.45 to $14.85</td>
+<td class="c-other" data-label="Total">$67 to $74</td>
+<td class="c-source" data-label="Source">Lowe's</td>
+</tr>
+<tr>
+<td class="c-item" data-label="Item">4-foot cross tees</td>
+<td class="c-other" data-label="Quantity">26</td>
+<td class="c-other" data-label="Each">$4.49 to $4.98</td>
+<td class="c-other" data-label="Total">$117 to $129</td>
+<td class="c-source" data-label="Source">Lowe's</td>
+</tr>
+<tr>
+<td class="c-item" data-label="Item">2-foot cross tees</td>
+<td class="c-other" data-label="Quantity">26</td>
+<td class="c-other" data-label="Each">$2.15 to $2.66</td>
+<td class="c-other" data-label="Total">$56 to $69</td>
+<td class="c-source" data-label="Source">Lowe's</td>
+</tr>
+<tr>
+<td class="c-item" data-label="Item">12-foot wall angle</td>
+<td class="c-other" data-label="Quantity">6</td>
+<td class="c-other" data-label="Each">$6 to $9</td>
+<td class="c-other" data-label="Total">$36 to $54</td>
+<td class="c-source" data-label="Source">Estimate</td>
+</tr>
+<tr>
+<td class="c-item" data-label="Item">Hanger wire and eye lags</td>
+<td class="c-other" data-label="Quantity"></td>
+<td class="c-other" data-label="Each"></td>
+<td class="c-other" data-label="Total">$20 to $30</td>
+<td class="c-source" data-label="Source">Estimate</td>
+</tr>
+<tr>
+<td class="c-item" data-label="Item">2x2 ceiling tiles</td>
+<td class="c-other" data-label="Quantity">200 square feet</td>
+<td class="c-other" data-label="Each">$1.46 to $3.05 a square foot</td>
+<td class="c-other" data-label="Total">$292 to $610</td>
+<td class="c-source" data-label="Source">Lowe's</td>
+</tr>
+</tbody>
+</table></div>
+<p>The batts go between the joists above the grid, held by the support wires, so their weight never sits on the tiles.</p>
+<h3 id="wiring-materials-installed-by-aj-580-to-780">Wiring materials, installed by AJ: $580 to $780</h3>
+<div class="table-wrap cards"><table class="t-long">
+<thead>
+<tr>
+<th>Item</th>
+<th>Quantity</th>
+<th>Each</th>
+<th>Total</th>
+<th>Source</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="c-item" data-label="Item">20-amp combination arc-fault breakers, matched to the panel's brand</td>
+<td class="c-other" data-label="Quantity">2</td>
+<td class="c-other" data-label="Each">$59.98 to $63.98</td>
+<td class="c-other" data-label="Total">$120 to $128</td>
+<td class="c-source" data-label="Source">Lowe's</td>
+</tr>
+<tr>
+<td class="c-item" data-label="Item">12/2 Romex, 250-foot roll</td>
+<td class="c-other" data-label="Quantity">1</td>
+<td class="c-other" data-label="Each"></td>
+<td class="c-other" data-label="Total">$182</td>
+<td class="c-source" data-label="Source">Lowe's</td>
+</tr>
+<tr>
+<td class="c-item" data-label="Item">Boxes, outlets, a switch, a dimmer and plates</td>
+<td class="c-other" data-label="Quantity"></td>
+<td class="c-other" data-label="Each"></td>
+<td class="c-other" data-label="Total">$60 to $130</td>
+<td class="c-source" data-label="Source">Estimate</td>
+</tr>
+<tr>
+<td class="c-item" data-label="Item">6-inch canless recessed lights for the grid</td>
+<td class="c-other" data-label="Quantity">6</td>
+<td class="c-other" data-label="Each">$13 to $16</td>
+<td class="c-other" data-label="Total">$78 to $96</td>
+<td class="c-source" data-label="Source">Cost sheet</td>
+</tr>
+<tr>
+<td class="c-item" data-label="Item">Ceiling outlet over the table</td>
+<td class="c-other" data-label="Quantity">1</td>
+<td class="c-other" data-label="Each"></td>
+<td class="c-other" data-label="Total">$10 to $15</td>
+<td class="c-source" data-label="Source">Estimate</td>
+</tr>
+<tr>
+<td class="c-item" data-label="Item">In-wall speaker cable, 250 feet</td>
+<td class="c-other" data-label="Quantity">1</td>
+<td class="c-other" data-label="Each"></td>
+<td class="c-other" data-label="Total">$50 to $90</td>
+<td class="c-source" data-label="Source">Estimate</td>
+</tr>
+<tr>
+<td class="c-item" data-label="Item">Cat6 network cable, 250 feet, with jacks and plates</td>
+<td class="c-other" data-label="Quantity"></td>
+<td class="c-other" data-label="Each"></td>
+<td class="c-other" data-label="Total">$65 to $105</td>
+<td class="c-source" data-label="Source">Estimate</td>
+</tr>
+<tr>
+<td class="c-item" data-label="Item">Staples, connectors and wire nuts</td>
+<td class="c-other" data-label="Quantity"></td>
+<td class="c-other" data-label="Each"></td>
+<td class="c-other" data-label="Total">$20 to $30</td>
+<td class="c-source" data-label="Source">Estimate</td>
+</tr>
+</tbody>
+</table></div>
+<p>One circuit feeds the game computer by itself. The lights, the outlets and the ceiling outlet share the second.</p>
+<h3 id="ducts-110-to-210">Ducts: $110 to $210</h3>
+<div class="table-wrap cards"><table class="t-long">
+<thead>
+<tr>
+<th>Item</th>
+<th>Quantity</th>
+<th>Total</th>
+<th>Source</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="c-item" data-label="Item">Supply run: takeoff collar, insulated 6-inch flex duct, boot, register</td>
+<td class="c-other" data-label="Quantity">1</td>
+<td class="c-other" data-label="Total">$50 to $90</td>
+<td class="c-source" data-label="Source">Estimate</td>
+</tr>
+<tr>
+<td class="c-item" data-label="Item">Return: grille, box, insulated flex duct to the return trunk</td>
+<td class="c-other" data-label="Quantity">1</td>
+<td class="c-other" data-label="Total">$60 to $120</td>
+<td class="c-source" data-label="Source">Estimate</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="doors-trim-and-closets-970-to-1610">Doors, trim and closets: $970 to $1,610</h3>
+<div class="table-wrap cards"><table class="t-long">
+<thead>
+<tr>
+<th>Item</th>
+<th>Quantity</th>
+<th>Each</th>
+<th>Total</th>
+<th>Source</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="c-item" data-label="Item">36-inch solid-core prehung door, the studio's own</td>
+<td class="c-other" data-label="Quantity">1</td>
+<td class="c-other" data-label="Each"></td>
+<td class="c-other" data-label="Total">$169 to $260</td>
+<td class="c-source" data-label="Source">Lowe's</td>
+</tr>
+<tr>
+<td class="c-item" data-label="Item">32-inch solid-core prehung door, the connecting door</td>
+<td class="c-other" data-label="Quantity">1</td>
+<td class="c-other" data-label="Each"></td>
+<td class="c-other" data-label="Total">$169 to $246</td>
+<td class="c-source" data-label="Source">Lowe's, the same lines in 32 inches</td>
+</tr>
+<tr>
+<td class="c-item" data-label="Item">Door seal kits with automatic door bottoms</td>
+<td class="c-other" data-label="Quantity">2</td>
+<td class="c-other" data-label="Each">$40 to $90</td>
+<td class="c-other" data-label="Total">$80 to $180</td>
+<td class="c-source" data-label="Source">Estimate</td>
+</tr>
+<tr>
+<td class="c-item" data-label="Item">Levers</td>
+<td class="c-other" data-label="Quantity">2</td>
+<td class="c-other" data-label="Each">$20 to $40</td>
+<td class="c-other" data-label="Total">$40 to $80</td>
+<td class="c-source" data-label="Source">Estimate</td>
+</tr>
+<tr>
+<td class="c-item" data-label="Item">Sliding doors for the minis closet</td>
+<td class="c-other" data-label="Quantity">1 set</td>
+<td class="c-other" data-label="Each"></td>
+<td class="c-other" data-label="Total">$150 to $320</td>
+<td class="c-source" data-label="Source">Estimate</td>
+</tr>
+<tr>
+<td class="c-item" data-label="Item">3/4-inch plywood for the minis shelves</td>
+<td class="c-other" data-label="Quantity">2 sheets</td>
+<td class="c-other" data-label="Each">$55 to $75</td>
+<td class="c-other" data-label="Total">$110 to $150</td>
+<td class="c-source" data-label="Source">Estimate</td>
+</tr>
+<tr>
+<td class="c-item" data-label="Item">Shelf standards and brackets</td>
+<td class="c-other" data-label="Quantity"></td>
+<td class="c-other" data-label="Each"></td>
+<td class="c-other" data-label="Total">$60 to $100</td>
+<td class="c-source" data-label="Source">Estimate</td>
+</tr>
+<tr>
+<td class="c-item" data-label="Item">Primed casing, about 110 feet</td>
+<td class="c-other" data-label="Quantity"></td>
+<td class="c-other" data-label="Each">$1.00 to $1.50 a foot</td>
+<td class="c-other" data-label="Total">$110 to $165</td>
+<td class="c-source" data-label="Source">Estimate</td>
+</tr>
+<tr>
+<td class="c-item" data-label="Item">Primed baseboard, about 60 feet</td>
+<td class="c-other" data-label="Quantity"></td>
+<td class="c-other" data-label="Each">$1.00 to $1.30 a foot</td>
+<td class="c-other" data-label="Total">$60 to $80</td>
+<td class="c-source" data-label="Source">Estimate</td>
+</tr>
+<tr>
+<td class="c-item" data-label="Item">Trim nails, filler and caulk</td>
+<td class="c-other" data-label="Quantity"></td>
+<td class="c-other" data-label="Each"></td>
+<td class="c-other" data-label="Total">$20 to $30</td>
+<td class="c-source" data-label="Source">Estimate</td>
+</tr>
+</tbody>
+</table></div>
+<p>The city wants 28 inches clear through a door, and both doors give more.</p>
+<h3 id="floor-620-to-740">Floor: $620 to $740</h3>
+<div class="table-wrap cards"><table class="t-long">
+<thead>
+<tr>
+<th>Item</th>
+<th>Quantity</th>
+<th>Each</th>
+<th>Total</th>
+<th>Source</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="c-item" data-label="Item">Rigid-core vinyl plank with attached pad</td>
+<td class="c-other" data-label="Quantity">200 square feet, 10 cases</td>
+<td class="c-other" data-label="Each">$2.98 to $3.49 a square foot</td>
+<td class="c-other" data-label="Total">$596 to $698</td>
+<td class="c-source" data-label="Source">Cost sheet</td>
+</tr>
+<tr>
+<td class="c-item" data-label="Item">Transitions</td>
+<td class="c-other" data-label="Quantity"></td>
+<td class="c-other" data-label="Each"></td>
+<td class="c-other" data-label="Total">$20 to $40</td>
+<td class="c-source" data-label="Source">Estimate</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="primer-and-paint-310-to-390">Primer and paint: $310 to $390</h3>
+<div class="table-wrap cards"><table class="t-long">
+<thead>
+<tr>
+<th>Item</th>
+<th>Quantity</th>
+<th>Total</th>
+<th>Source</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="c-item" data-label="Item">Drywall primer</td>
+<td class="c-other" data-label="Quantity">5 gallons</td>
+<td class="c-other" data-label="Total">$70 to $90</td>
+<td class="c-source" data-label="Source">Estimate</td>
+</tr>
+<tr>
+<td class="c-item" data-label="Item">Wall paint</td>
+<td class="c-other" data-label="Quantity">5 gallons</td>
+<td class="c-other" data-label="Total">$160 to $200</td>
+<td class="c-source" data-label="Source">Estimate</td>
+</tr>
+<tr>
+<td class="c-item" data-label="Item">Trim paint</td>
+<td class="c-other" data-label="Quantity">1 gallon</td>
+<td class="c-other" data-label="Total">$40</td>
+<td class="c-source" data-label="Source">Estimate</td>
+</tr>
+<tr>
+<td class="c-item" data-label="Item">Rollers, brushes and tape</td>
+<td class="c-other" data-label="Quantity"></td>
+<td class="c-other" data-label="Total">$40 to $60</td>
+<td class="c-source" data-label="Source">Estimate</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="last-once-the-room-passes-280-to-400">Last, once the room passes: $280 to $400</h3>
+<div class="table-wrap cards"><table class="t-long">
+<thead>
+<tr>
+<th>Item</th>
+<th>Quantity</th>
+<th>Each</th>
+<th>Total</th>
+<th>Source</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="c-item" data-label="Item">Acoustic panels, made at home from mineral wool and fabric</td>
+<td class="c-other" data-label="Quantity">8</td>
+<td class="c-other" data-label="Each">$35 to $50</td>
+<td class="c-other" data-label="Total">$280 to $400</td>
+<td class="c-source" data-label="Source">Estimate</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="tools">Tools</h2>
+<p>About $220 to $360 in tools to buy. Borrow the big ones.</p>
+<div class="table-wrap cards"><table class="t-long">
+<thead>
+<tr>
+<th>Tool</th>
+<th>What it's for</th>
+<th>Get it how</th>
+<th>Cost</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="c-other" data-label="Tool">Miter saw and circular saw</td>
+<td class="c-other" data-label="What it&#x27;s for">Cutting studs and plates</td>
+<td class="c-other" data-label="Get it how">Borrow</td>
+<td class="c-cost" data-label="Cost"></td>
+</tr>
+<tr>
+<td class="c-other" data-label="Tool">Framing nailer and compressor</td>
+<td class="c-other" data-label="What it&#x27;s for">Walls go up much faster than by hand</td>
+<td class="c-other" data-label="Get it how">Borrow, or rent</td>
+<td class="c-cost" data-label="Cost">$45 to $70 a day to rent</td>
+</tr>
+<tr>
+<td class="c-other" data-label="Tool">Cross-line laser level</td>
+<td class="c-other" data-label="What it&#x27;s for">Plates, top plates, the grid's height</td>
+<td class="c-other" data-label="Get it how">Buy</td>
+<td class="c-cost" data-label="Cost">$50 to $100</td>
+</tr>
+<tr>
+<td class="c-other" data-label="Tool">Hammer drill</td>
+<td class="c-other" data-label="What it&#x27;s for">Concrete anchors where pins won't set</td>
+<td class="c-other" data-label="Get it how">Borrow</td>
+<td class="c-cost" data-label="Cost"></td>
+</tr>
+<tr>
+<td class="c-other" data-label="Tool">Impact driver and drill, with a drywall dimpler bit</td>
+<td class="c-other" data-label="What it&#x27;s for">Screws and drywall</td>
+<td class="c-other" data-label="Get it how">Owned; buy the bit</td>
+<td class="c-cost" data-label="Cost">$8</td>
+</tr>
+<tr>
+<td class="c-other" data-label="Tool">Drywall T-square, jab saw and rasp</td>
+<td class="c-other" data-label="What it&#x27;s for">Hanging drywall</td>
+<td class="c-other" data-label="Get it how">Buy</td>
+<td class="c-cost" data-label="Cost">$40 to $60</td>
+</tr>
+<tr>
+<td class="c-other" data-label="Tool">Taping knives, 6, 10 and 12 inch, and a mud pan</td>
+<td class="c-other" data-label="What it&#x27;s for">Finishing drywall</td>
+<td class="c-other" data-label="Get it how">Buy</td>
+<td class="c-cost" data-label="Cost">$40 to $60</td>
+</tr>
+<tr>
+<td class="c-other" data-label="Tool">Pole sander</td>
+<td class="c-other" data-label="What it&#x27;s for">Sanding</td>
+<td class="c-other" data-label="Get it how">Buy</td>
+<td class="c-cost" data-label="Cost">$15 to $25</td>
+</tr>
+<tr>
+<td class="c-other" data-label="Tool">Moisture meter</td>
+<td class="c-other" data-label="What it&#x27;s for">The slab and wall check before framing</td>
+<td class="c-other" data-label="Get it how">Buy</td>
+<td class="c-cost" data-label="Cost">$25 to $40</td>
+</tr>
+<tr>
+<td class="c-other" data-label="Tool">Tin snips</td>
+<td class="c-other" data-label="What it&#x27;s for">Cutting the grid</td>
+<td class="c-other" data-label="Get it how">Buy</td>
+<td class="c-cost" data-label="Cost">$15 to $20</td>
+</tr>
+<tr>
+<td class="c-other" data-label="Tool">Brad nailer</td>
+<td class="c-other" data-label="What it&#x27;s for">Casing and baseboard</td>
+<td class="c-other" data-label="Get it how">Borrow, or rent</td>
+<td class="c-cost" data-label="Cost"></td>
+</tr>
+<tr>
+<td class="c-other" data-label="Tool">Respirator, safety glasses, hearing protection</td>
+<td class="c-other" data-label="What it&#x27;s for">Drywall dust, the powder-actuated nailer</td>
+<td class="c-other" data-label="Get it how">Buy</td>
+<td class="c-cost" data-label="Cost">$30 to $50</td>
+</tr>
+<tr>
+<td class="c-other" data-label="Tool">Chalk line, 4-foot level, speed square, stud finder, utility knife</td>
+<td class="c-other" data-label="What it&#x27;s for">Layout and framing</td>
+<td class="c-other" data-label="Get it how">Probably owned</td>
+<td class="c-cost" data-label="Cost"></td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="why-it-costs-more-than-the-first-plan-said">Why it costs more than the first plan said</h2>
+<p>The first plan carried the room at $3,740 to $5,860. This build adds the office closet with the second solid-core door, foam board behind both foundation walls, the wiring and ducts counted item by item, plus the tools. The checked prices also moved: mineral wool came in at $84.98 a bag against the $65 to $80 the estimate used, while foam board came in under it. The foam stays: it keeps the mineral wool off the cold concrete, where a wall would otherwise sweat.</p>
+<p>Where it can save: borrow every tool that can be borrowed, hang the office closet's doors later, and make the acoustic panels after the room is in use.</p>
+<h2 id="build-order">Build order</h2>
+<ol>
+<li>Clear, measure, tape the layout, and run the moisture test. Sump pump in, if it isn't.</li>
+<li>File the permit and book AJ.</li>
+<li>Glue foam board to the two foundation walls and tape the seams. Cut foam into the rim joist above them and seal its edges with spray foam.</li>
+<li>Snap lines on the slab. Pressure-treated bottom plates go down on sill seal, pinned to the concrete.</li>
+<li>Frame in this order: the foundation walls, the hall sound wall, the center sound wall with the 32-inch door at the foundation end, both closet fronts, the post box, and the beam soffit. Where a top plate runs parallel to the joists, nail blocking between the joists first. Keep the two stud rows of each sound wall from touching anywhere but the plates.</li>
+<li>AJ runs the rough wiring. The supply and return ducts go in the same week.</li>
+<li>Fire caulk every hole through a plate. Stuff mineral wool where each foundation wall meets the joists, as fire blocking.</li>
+<li>The city's rough inspection.</li>
+<li>Insulate: R-15 in the foundation walls, sound batts in the sound walls and between the ceiling joists.</li>
+<li>Hang drywall. On the sound walls, run a bead of acoustical sealant at the floor, the ceiling and the corners, and put putty pads on the boxes. Then tape and three coats of mud.</li>
+<li>Prime and paint.</li>
+<li>Drop ceiling: wall angle, main tees, cross tees, lights, then the tiles.</li>
+<li>The floor, then the doors with their seals, then the casing and the baseboard.</li>
+<li>Closet shelves and sliding doors.</li>
+<li>The final inspection. The city's rule is that nobody uses the room before it passes. Then the acoustic panels, the speakers, the Hue lights and the table go in.</li>
+</ol>
+<h2 id="still-open">Still open</h2>
+<ul>
+<li>The wall height. Every amount assumes 8 feet; the tape settles it.</li>
+<li>Whether the sellers fitted the sump pump.</li>
+<li>Whether AJ wires under Nick's permit or his own license.</li>
+<li>How deep the office closet goes. The drawing gives it 24 inches to match the studio's.</li>
+<li>Whether the flooring order already covers this room's plank.</li>
+</ul>
+</main>
+<dialog id="pop" aria-label="Floor plan">
+<div class="bar"><span class="title"></span><span><a class="full" href="#" target="_blank" rel="noopener">Full size</a> <button class="close" type="button">Close</button></span></div>
+<div class="pic"><img alt=""></div>
+</dialog>
+<script>
+(() => {
+  const dlg = document.getElementById('pop');
+  if (!dlg || !dlg.showModal) return;
+  const img = dlg.querySelector('img'), title = dlg.querySelector('.title'), full = dlg.querySelector('.full'), pic = dlg.querySelector('.pic');
+  document.querySelectorAll('a.shot').forEach(a => a.addEventListener('click', ev => {
+    ev.preventDefault();
+    img.src = a.href; img.alt = a.dataset.title; title.textContent = a.dataset.title; full.href = a.href;
+    pic.classList.remove('zoom'); dlg.showModal();
+  }));
+  img.addEventListener('click', () => pic.classList.toggle('zoom'));
+  dlg.querySelector('.close').addEventListener('click', () => dlg.close());
+  dlg.addEventListener('click', ev => { if (ev.target === dlg) dlg.close(); });
+})();
+
+(() => {
+  if (!document.querySelector('table.t-close')) return;
+  const set = (btn, open) => {
+    const d = document.getElementById(btn.getAttribute('aria-controls'));
+    if (!d) return;
+    d.hidden = !open;
+    btn.setAttribute('aria-expanded', String(open));
+    btn.textContent = open ? 'Less' : 'More';
+    btn.closest('tr').classList.toggle('open', open);
+  };
+  document.querySelectorAll('table.t-close button.more').forEach(b =>
+    b.addEventListener('click', ev => { ev.stopPropagation(); set(b, b.getAttribute('aria-expanded') !== 'true'); }));
+  document.querySelectorAll('table.t-close tr.close-row').forEach(r =>
+    r.addEventListener('click', ev => {
+      if (ev.target.closest('a')) return;
+      const b = r.querySelector('button.more');
+      set(b, b.getAttribute('aria-expanded') !== 'true');
+    }));
+  document.querySelectorAll('button[data-close-all]').forEach(all => all.addEventListener('click', () => {
+    const open = all.dataset.closeAll === 'open';
+    const table = all.parentElement.nextElementSibling.querySelector('table.t-close');
+    table.querySelectorAll('button.more').forEach(b => set(b, open));
+    all.dataset.closeAll = open ? 'close' : 'open';
+    all.textContent = open ? 'Close every row' : 'Open every row';
+  }));
+})();
+</script>
+</body>
+</html>

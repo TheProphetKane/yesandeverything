@@ -1,27 +1,30 @@
-"""Build the house plan pages for the new house.
+"""Build the house pages for the new house: the plan and every page beside it.
 
-    python scripts/build-house-plan.py          writes house-plan/index.html, house-plan/basement/index.html
-                                                and house-plan/floors/index.html
+    python scripts/build-house-plan.py          writes every page in PAGES below, all under house-plan/
     python scripts/build-house-plan.py --check  exits 1 when any page on disk differs from a fresh build
 
 Each page's source is a markdown file in docs/ that the prose gate measures: docs/HOUSE-PLAN-45-AUTUMN-CREST.md
-for the plan, docs/HOUSE-PLAN-BASEMENT-LAYOUTS.md for the basement layout, docs/HOUSE-PLAN-FLOORS.md for the
-main and upper floors. Edit the source, build, ship; never edit a page by hand.
+for the plan, docs/HOUSE-PLAN-FLOORS.md for the floors, docs/HOUSE-PLAN-BASEMENT-LAYOUTS.md for the basement,
+docs/HOUSE-PLAN-DND-ROOM.md for the D&D room build, docs/HOUSE-PLAN-BIN-SHELVES.md for the bin shelves and
+docs/HOUSE-PLAN-DONE.md for the closed work. Edit the source, build, ship; never edit a page by hand. Every
+page opens on the same menu of every house page (NAV), so nothing needs a typed address.
 
-A table with a Job column, a Family column and a Hired column is a list of jobs: each row becomes a card
-keyed by the {#short-name} that ends its Job cell (the build stops on a row without one, a pin used twice,
-or one past 80 characters, the Worker's limit),
-(the mark and the short name, both prices, the date, who, what it takes, then the cost detail), and the
-section closes on its totals, needed, wanted and the two together. A cost cell opens on that row's figure
-and the words that qualify it; a colon or a semicolon starts the detail. A line holding {{headline}}
-becomes the budget at a glance, and a line holding {{summary}} becomes the one list of every job with its
-two prices and the total. A table opening on #, Item, Who and Cost in the area with more columns behind
-them is the closing table: those four stay in the row and the rest fold under it, opened by the row's button.
-Any other table becomes cards on a phone, each cell labeled with its column.
-A line holding {{floor-plans}} becomes the plan's picture gallery; a line holding {{layout-office}} or {{layout-utility}} becomes one of
-the two basement drawings, which scripts/draw-basement-layouts.py writes, and {{main-floor}} and
-{{upper-floor}} become the floor drawings scripts/draw-house-floors.py writes. Pictures open in a pop-out
-over the page, or full size in a new tab without scripts.
+A table with a Job column and a Cost column is a list of jobs: each row becomes a card keyed by the
+{#short-name} that ends its Job cell (the build stops on a row without one, a pin used twice, or one past 80
+characters, the Worker's limit), (the mark and the short name, the price, the date, who, what it takes, then
+the cost detail), and the section closes on its totals, needed, wanted and the two together. The family does
+every job, nothing is hired out (Nick, 2026-12-02), so a priced row whose Who names nobody in the family
+stops the build. A cost cell opens on that row's figure and the words that qualify it; a colon or a
+semicolon starts the detail. A line holding {{headline}} becomes the budget at a glance, and a line holding
+{{summary}} becomes the one list of every job with its price and the total. A table opening on #, Item, Who
+and Cost in the area with more columns behind them is the closing table: those four stay in the row and the
+rest fold under it, opened by the row's button. Any other table becomes cards on a phone, each cell labeled
+with its column.
+A line holding {{floor-plans}} becomes the plan's picture gallery; a line holding a FIGURES key in braces
+becomes that drawing: {{layout-office}} from scripts/draw-basement-layouts.py, {{main-floor}} and
+{{upper-floor}} from scripts/draw-house-floors.py, {{dnd-room}} and {{tote-shelf}} from
+scripts/draw-house-builds.py. Pictures open in a pop-out over the page, or full size in a new tab without
+scripts.
 """
 
 import datetime
@@ -35,7 +38,17 @@ from pathlib import Path
 import markdown
 
 ROOT = Path(__file__).resolve().parent.parent
-REPORT = "/house-search/45-autumn-crest-ct/"
+
+# The one menu every house page opens on, in this order. The house search and its reports retired on
+# 2026-12-02, when Nick asked for a single house site; this menu is how every page is found.
+NAV = [
+    ("/house-plan/", "The plan"),
+    ("/house-plan/floors/", "Floor plans"),
+    ("/house-plan/basement/", "Basement"),
+    ("/house-plan/dnd-room/", "D&D room"),
+    ("/house-plan/bins/", "Bin shelves"),
+    ("/house-plan/done/", "Closed work"),
+]
 
 PLAN_GALLERY = [
     {
@@ -53,13 +66,25 @@ PLAN_GALLERY = [
                 "room's full bed.",
     },
     {
-        "thumb": "basement/layout-utility.svg",
+        "thumb": "basement/layout-office.svg",
         "page": "basement/",
-        "title": "The basement layouts",
-        "text": "Two layouts drawn November 5 from Nick's marked-up plan: the studio beside the utilities with the "
-                "play area by the office, or the studio beside the office with the bins by the utilities and the finished "
-                "room as the play room. Both keep the office, the lounge, the bath, the 25-foot putting lane, the finished "
-                "room's walls and the two posts where the walk-through found them.",
+        "title": "The basement",
+        "text": "The layout Nick chose: the D&D studio beside the office with a door between them, the bins "
+                "by the utilities, the finished room as the play room, the lounge and the 25-foot putting lane.",
+    },
+    {
+        "thumb": "dnd-room/dnd-room.svg",
+        "page": "dnd-room/",
+        "title": "The D&D room build",
+        "text": "The first room built: closets back to back on the office wall, the connecting door at the "
+                "foundation end, every material with its price and where it comes from.",
+    },
+    {
+        "thumb": "bins/tote-shelf.svg",
+        "page": "bins/",
+        "title": "The bin shelves",
+        "text": "Lowe's tote shelf, sized for the Sterilite 27-gallon totes: two units of 16, with the cut "
+                "list, the shopping list and the cost.",
     },
 ]
 
@@ -67,25 +92,43 @@ PAGES = [
     {
         "src": ROOT / "docs" / "HOUSE-PLAN-45-AUTUMN-CREST.md",
         "out": ROOT / "house-plan" / "index.html",
-        "eyebrow": "House plan, if the purchase goes through",
-        "crumbs": [(REPORT, "The house report"), ("/house-search/", "The house search")],
-        "description": "The family's plan for the new house, from the inspection to the basement.",
+        "eyebrow": "The new house: what is left to do",
+        "description": "The family's plan for the new house: every job still to do, priced as the family does it.",
         "status_first": True,
-    },
-    {
-        "src": ROOT / "docs" / "HOUSE-PLAN-BASEMENT-LAYOUTS.md",
-        "out": ROOT / "house-plan" / "basement" / "index.html",
-        "eyebrow": "Basement layouts, 1 square to the foot",
-        "crumbs": [("/house-plan/", "The house plan"), ("/house-plan/floors/", "The floor plans")],
-        "description": "Two basement layouts for the new house: the D&D studio beside the utilities or beside the office, with the office, the play room, the bins, the bath and the putting lane around it.",
-        "status_first": False,
     },
     {
         "src": ROOT / "docs" / "HOUSE-PLAN-FLOORS.md",
         "out": ROOT / "house-plan" / "floors" / "index.html",
         "eyebrow": "Every floor, 1 square to the foot",
-        "crumbs": [("/house-plan/", "The house plan"), ("/house-plan/basement/", "The basement layouts")],
         "description": "The main floor, the upper floor and the basement of the new house, every room colored by its use.",
+        "status_first": False,
+    },
+    {
+        "src": ROOT / "docs" / "HOUSE-PLAN-BASEMENT-LAYOUTS.md",
+        "out": ROOT / "house-plan" / "basement" / "index.html",
+        "eyebrow": "The basement layout, 1 square to the foot",
+        "description": "The basement layout for the new house: the D&D studio beside the office, the bins by the utilities, the play room, the bath and the putting lane.",
+        "status_first": False,
+    },
+    {
+        "src": ROOT / "docs" / "HOUSE-PLAN-DND-ROOM.md",
+        "out": ROOT / "house-plan" / "dnd-room" / "index.html",
+        "eyebrow": "The D&D room, built by the family",
+        "description": "The D&D room build: the drawing, every material with its price and source, the tools and the order of work.",
+        "status_first": False,
+    },
+    {
+        "src": ROOT / "docs" / "HOUSE-PLAN-BIN-SHELVES.md",
+        "out": ROOT / "house-plan" / "bins" / "index.html",
+        "eyebrow": "Bin shelves for the Sterilite 27-gallon totes",
+        "description": "Tote shelves for the basement bin room: the drawing, the cut list, the shopping list with prices and the build steps.",
+        "status_first": False,
+    },
+    {
+        "src": ROOT / "docs" / "HOUSE-PLAN-DONE.md",
+        "out": ROOT / "house-plan" / "done" / "index.html",
+        "eyebrow": "Closed work and the record of the sale",
+        "description": "Work on the new house that is finished, closed at the sale, or paid for outside the plan, with the inspection record.",
         "status_first": False,
     },
 ]
@@ -113,6 +156,10 @@ p { margin: 0; max-width: 80ch; }
 a { color: var(--sea); text-underline-offset: 3px; }
 a:focus-visible, button:focus-visible { outline: 3px solid var(--rose); outline-offset: 2px; border-radius: 6px; }
 header { display: grid; gap: 0.55rem; }
+.site-nav { position: sticky; top: 0; z-index: 4; display: flex; flex-wrap: wrap; gap: 0.4rem; padding: 0.55rem 0; background: var(--bg); border-bottom: 1px solid var(--line); }
+.site-nav a { font-family: var(--font-data); font-size: 0.85rem; font-weight: 700; padding: 0.35rem 0.8rem; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); color: var(--ink); text-decoration: none; }
+.site-nav a:hover { border-color: var(--sea); color: var(--sea); }
+.site-nav a[aria-current="page"] { background: var(--sea-soft); border-color: var(--sea); color: var(--sea); }
 .crumb, .eyebrow { font-family: var(--font-data); font-size: 0.82rem; }
 .eyebrow { letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
 .status { background: var(--pass-soft); border-left: 6px solid var(--pass); border-radius: 0 12px 12px 0; padding: 0.8rem 1.1rem; max-width: none; }
@@ -574,7 +621,7 @@ def card(f):
         return (f'<figure class="plan-card" style="margin:0"><a class="page-link" href="{f["page"]}">'
                 f'<img src="{f["thumb"]}" alt="{title}" loading="lazy"></a>'
                 f'<figcaption class="words"><b>{title}</b><small>{html.escape(f["text"])}</small>'
-                f'<span class="links"><a href="{f["page"]}">Open the layout</a></span></figcaption></figure>')
+                f'<span class="links"><a href="{f["page"]}">Open the page</a></span></figcaption></figure>')
     return (f'<figure class="plan-card" style="margin:0">'
             f'<a class="shot" href="{f["full"]}" data-title="{title}" target="_blank" rel="noopener">'
             f'<img src="{f["thumb"]}" alt="{title}" loading="lazy"></a>'
@@ -584,15 +631,16 @@ def card(f):
 
 
 def gallery():
-    return ('<section class="plans" aria-labelledby="plans-h"><h2 id="plans-h">Floor plans</h2><div class="gallery">'
-            + "".join(card(f) for f in PLAN_GALLERY) + "</div></section>")
+    return ('<section class="plans" aria-labelledby="plans-h"><h2 id="plans-h">Floor plans and build plans</h2>'
+            '<div class="gallery">' + "".join(card(f) for f in PLAN_GALLERY) + "</div></section>")
 
 
 FIGURES = {
     "layout-office": ("basement", "layout-office.svg", "The basement with the studio beside the office"),
-    "layout-utility": ("basement", "layout-utility.svg", "The basement with the studio beside the utilities"),
     "main-floor": ("floors", "main.svg", "The main floor"),
     "upper-floor": ("floors", "upper.svg", "The upper floor"),
+    "dnd-room": ("dnd-room", "dnd-room.svg", "The D&D room and the office, closets back to back"),
+    "tote-shelf": ("bins", "tote-shelf.svg", "One tote shelf unit, front and side"),
 }
 
 
@@ -772,12 +820,12 @@ def pinned_id(cell, taken):
 
 
 def read_jobs(head, rows, heading, taken):
-    """The rows of one job table, each with its mark, its two prices and the figures the totals count. A
-    row with a price needs a mark, and a row done by someone outside the family carries no family price,
-    so the family column always reads as what the family pays."""
+    """The rows of one job table, each with its mark, its price and the figure the totals count. A row
+    with a price needs a mark, and since the family does every job, a priced row needs someone from the
+    family in its Who cell."""
     low = [h.lower() for h in head]
     col = {key: next((k for k, h in enumerate(low) if h.startswith(key)), None)
-           for key in ("job", "when", "date", "what", "who", "family", "hired")}
+           for key in ("job", "when", "date", "what", "who", "cost")}
     jobs = []
     for row in rows:
         row = row + [""] * (len(head) - len(row))
@@ -786,27 +834,23 @@ def read_jobs(head, rows, heading, taken):
         m = TAG.match(job)
         tag = TAGS[m.group(1)] if m else None
         name = job[m.end():].strip() if m else job
-        fam_text, hire_text = get("family"), get("hired")
-        fam, hire = figure(fam_text, True), figure(hire_text, True)
-        if (fam or hire or fam_text or hire_text) and not tag:
+        fam_text = get("cost")
+        fam = figure(fam_text, True)
+        if (fam or fam_text) and not tag:
             sys.exit(f"a cost row carries no Needed, Wanted or When it fails mark: {name}")
-        family_does = any(n in get("who") for n in FAMILY)
-        if fam and not fam[2] and not family_does:
-            sys.exit(f"a row nobody in the family does carries a family price; put the detail in the text: {name}")
+        if fam and not any(n in get("who") for n in FAMILY):
+            sys.exit(f"a priced row names nobody in the family; the family does every job: {name}")
         aside = {}
-        for cell in (fam_text, hire_text):
-            for clause in re.split(r";|\.\s", cell):
-                found = figure(clause)
-                if found and found[2]:
-                    aside.setdefault(found[3].lower(), (found[2], found[3]))
-        counted_fam = fam if (fam and not fam[2]) else (hire if (hire and not hire[2]) else None)
-        counted_hire = hire if (hire and not hire[2]) else (fam if (fam and not fam[2]) else None)
+        for clause in re.split(r";|\.\s", fam_text):
+            found = figure(clause)
+            if found and found[2]:
+                aside.setdefault(found[3].lower(), (found[2], found[3]))
         jobs.append({
             "name": name, "tag": tag, "id": job_id, "section": heading,
             "when": get("when"), "date": get("date"), "what": get("what"), "who": get("who"),
-            "fam_text": fam_text, "hire_text": hire_text,
-            "fam": counted_fam, "hire": counted_hire, "aside": list(aside.values()),
-            "free": fam_text.lower() == "free" or hire_text.lower() == "free",
+            "fam_text": fam_text, "hire_text": "",
+            "fam": fam if (fam and not fam[2]) else None, "hire": None, "aside": list(aside.values()),
+            "free": fam_text.lower() == "free",
         })
     return jobs
 
@@ -829,24 +873,15 @@ def price_chip(cls, label, head, note=""):
 
 
 def chips(j):
-    """The two prices at the head of a card. A figure the totals leave out (a yearly bill, a credit, a cost
-    paid only if needed or inside the closing costs) gets its own muted chip, never a family or hired one."""
-    out = []
-    heads = {}
-    for side in ("fam", "hire"):
-        text = j[side + "_text"]
-        found = figure(text) if text else None
-        heads[side] = (split_cost(text)[0] if text else "", bool(found and found[2]))
-    (fam_head, fam_aside), (hire_head, hire_aside) = heads["fam"], heads["hire"]
-    if fam_head:
-        out.append(price_chip("aside" if fam_aside else "fam", "Not in the totals" if fam_aside else "Family", fam_head))
-    elif hire_head and not hire_aside:
-        out.append(price_chip("fam", "Family", hire_head, "same either way"))
-    if hire_head:
-        out.append(price_chip("aside" if hire_aside else "hire", "Not in the totals" if hire_aside else "Hired", hire_head))
-    elif fam_head and not MONEY.match(fam_head):
-        out.append(price_chip("hire", "Hired", fam_head))
-    return f'<div class="prices">{"".join(out)}</div>' if out else ""
+    """The price at the head of a card. A figure the totals leave out (a yearly bill, a cost paid only if
+    needed) gets a muted chip of its own."""
+    text = j["fam_text"]
+    if not text:
+        return ""
+    found = figure(text)
+    aside = bool(found and found[2])
+    chip = price_chip("aside" if aside else "fam", "Not in the totals" if aside else "Cost", split_cost(text)[0])
+    return f'<div class="prices">{chip}</div>'
 
 
 def figures(pick):
@@ -858,12 +893,8 @@ def job_card(j, sec):
     meta = [html.escape(x) for x in (j["when"], j["who"]) if x and x != j["date"]]
     when = (f'<p class="when">{html.escape(j["date"]) if j["date"] else ""}'
             f'{" " if j["date"] and meta else ""}<span class="meta">{" · ".join(meta)}</span></p>')
-    details = []
-    for label, text in (("Family", j["fam_text"]), ("Hired", j["hire_text"])):
-        detail = split_cost(text)[1] if text else ""
-        if detail:
-            details.append(f"<b>{label}:</b> {inline(detail)}")
-    detail = f'<p class="detail">{"<br>".join(details)}</p>' if details else ""
+    detail = split_cost(j["fam_text"])[1] if j["fam_text"] else ""
+    detail = f'<p class="detail"><b>Cost:</b> {inline(detail)}</p>' if detail else ""
     name = html.escape(j["name"])
     switch = ('<button type="button" class="switch">Move to Wanted</button>' if j["tag"] == "need" else
               '<button type="button" class="switch">Move to Needed</button>' if j["tag"] == "want" else "")
@@ -878,20 +909,19 @@ def job_card(j, sec):
 
 def total_table(caption, rows, sec):
     total = ' class="total"'
-    body = "".join(f'<tr{total if bold else ""}><td>{label}</td><td data-t="{key}-fam">{fam}</td>'
-                   f'<td data-t="{key}-hire">{hire}</td></tr>'
-                   for key, label, fam, hire, bold in rows)
+    body = "".join(f'<tr{total if bold else ""}><td>{label}</td><td data-t="{key}-fam">{fam}</td></tr>'
+                   for key, label, fam, bold in rows)
     return (f'<div class="table-wrap"><table class="t-total" data-sec="{sec}"><thead><tr><th>{caption}</th>'
-            f'<th>Family does it</th><th>Hired out</th></tr></thead><tbody>{body}</tbody></table></div>')
+            f'<th>Cost</th></tr></thead><tbody>{body}</tbody></table></div>')
 
 
 def section_block(jobs, sec):
     need, want = sums(jobs, "need"), sums(jobs, "want")
     both = [a + b for a, b in zip(need, want)]
     table = total_table("Section total", [
-        ("need", "Needed", span(need[0], need[1]), span(need[2], need[3]), False),
-        ("want", "Wanted", span(want[0], want[1]), span(want[2], want[3]), False),
-        ("both", "Needed and wanted", span(both[0], both[1]), span(both[2], both[3]), True),
+        ("need", "Needed", span(need[0], need[1]), False),
+        ("want", "Wanted", span(want[0], want[1]), False),
+        ("both", "Needed and wanted", span(both[0], both[1]), True),
     ], sec)
     fails = sum(1 for j in jobs if j["tag"] == "fail")
     note = (f'<p class="section-note">The {fails} jobs marked When it fails are left out of these totals.</p>'
@@ -911,14 +941,13 @@ def glance(need, want, fails):
 
     def tile(cls, label, t):
         return (f'<div class="tile {cls}"><span><span class="tag {cls}">{label}</span></span>'
-                f'<div class="row fam"><span>Family does it</span><b data-g="{cls}-fam">{span(t[0], t[1])}</b></div>'
-                f'<div class="row hire"><span>Hired out</span><b data-g="{cls}-hire">{span(t[2], t[3])}</b></div></div>')
+                f'<div class="row fam"><span>Cost</span><b data-g="{cls}-fam">{span(t[0], t[1])}</b></div></div>')
     return (f'<section class="glance" aria-label="The budget at a glance">{tile("need", "Needed", need)}'
             f'{tile("want", "Wanted", want)}{tile("all", "Everything", both)}</section>'
-            f'<p class="glance-note">With a {CUSHION * 100:.0f} percent cushion on the high end, plan on up to {up(both[1])} with the '
-            f'family doing the work, or up to {up(both[3])} hired out. Insurance, closing costs, anything needed only '
-            f'if a test calls for it, and the {WORDS.get(fails, fails)} replacements that wait for the old one to fail sit outside these '
-            f'totals. <a href="#everything-on-one-list">Every job on one list</a> is at the bottom.</p>'
+            f'<p class="glance-note">The family does every job, so every price is materials, tools and fees. With a '
+            f'{CUSHION * 100:.0f} percent cushion on the high end, plan on up to {up(both[1])}. Anything needed only if a '
+            f'check calls for it, and the {WORDS.get(fails, fails)} replacements that wait for the old one to fail, sit '
+            f'outside these totals. <a href="#everything-on-one-list">Every job on one list</a> is at the bottom.</p>'
             f'<p class="glance-note" id="plan-progress" hidden></p>'
             f'<p class="who-bar" id="who-bar" hidden>Every job has a Done box and a switch between Needed and Wanted. '
             f'A change saves for everyone who opens the page.</p>'
@@ -931,25 +960,18 @@ def summary(jobs, need, want):
     both = [a + b for a, b in zip(need, want)]
     rows = []
     for tag, label in (("need", "Needed"), ("want", "Wanted")):
-        rows.append(f'<tr class="group" data-group="{tag}"><th colspan="3" scope="colgroup"><span class="tag {tag}">{label}</span></th></tr>')
+        rows.append(f'<tr class="group" data-group="{tag}"><th colspan="2" scope="colgroup"><span class="tag {tag}">{label}</span></th></tr>')
         for j in jobs:
             if j["tag"] != tag or not (j["fam"] or j["free"]):
                 continue
-            fam_head = split_cost(j["fam_text"])[0] if j["fam_text"] else ""
-            hire_head = split_cost(j["hire_text"])[0] if j["hire_text"] else ""
-            if j["free"]:
-                fam_cell = hire_cell = "Free"
-            else:
-                fam_cell = (html.escape(fam_head) if fam_head and not figure(fam_head)[2]
-                            else f'{html.escape(hire_head)}<small>same either way</small>')
-                hire_cell = html.escape(hire_head) if hire_head else html.escape(fam_head)
+            fam_cell = "Free" if j["free"] else html.escape(split_cost(j["fam_text"])[0])
             rows.append(f'<tr data-job="{j["id"]}" data-idx="{jobs.index(j)}"><td><label class="list-done" hidden>'
                         f'<input type="checkbox" class="done-box" aria-label="{html.escape(j["name"], quote=True)} is done">'
                         f'</label><span class="tag done-tag">Done</span><a href="#{j["id"]}">{html.escape(j["name"])}</a></td>'
-                        f'<td>{fam_cell}</td><td>{hire_cell}</td></tr>')
-    rows.append(f'<tr class="total"><td>Total</td><td>{span(both[0], both[1])}</td><td>{span(both[2], both[3])}</td></tr>')
-    table = ('<div class="table-wrap"><table class="t-summary"><thead><tr><th>Job</th><th>Family does it</th>'
-             f'<th>Hired out</th></tr></thead><tbody>{"".join(rows)}</tbody></table></div>')
+                        f'<td>{fam_cell}</td></tr>')
+    rows.append(f'<tr class="total"><td>Total</td><td>{span(both[0], both[1])}</td></tr>')
+    table = ('<div class="table-wrap"><table class="t-summary"><thead><tr><th>Job</th><th>Cost</th>'
+             f'</tr></thead><tbody>{"".join(rows)}</tbody></table></div>')
 
     aside = {}
     for j in jobs:
@@ -962,16 +984,14 @@ def summary(jobs, need, want):
     notes = [f"<li><b>{name}:</b> {'; '.join(aside[name])}.</li>" for _, name in SET_ASIDE if name in aside]
     reserve = []
     for j in jobs:
-        if j["tag"] == "fail":
-            head = split_cost(j["hire_text"] or j["fam_text"])[0]
-            reserve.append(f'<a href="#{j["id"]}">{html.escape(j["name"])}</a> {html.escape(head)} hired')
+        if j["tag"] == "fail" and j["fam_text"]:
+            head = split_cost(j["fam_text"])[0]
+            reserve.append(f'<a href="#{j["id"]}">{html.escape(j["name"])}</a> {html.escape(head)}')
     if reserve:
         notes.append(f"<li><b>When it fails, not budgeted:</b> {'; '.join(reserve)}.</li>")
-    return (f'<p>Every job with a price, in the order it happens. A name opens its full listing above. The family '
-            f'column is what the family pays doing the work it can, with the contractor\'s price where a contractor '
-            f'does the job either way.</p>{table}'
-            f'<p>With a {CUSHION * 100:.0f} percent cushion on the high end, plan on up to {up(both[1])} with the family doing '
-            f'the work, or up to {up(both[3])} hired out.</p>'
+    return (f'<p>Every job with a price, in the order it happens. A name opens its full listing above. Every price is '
+            f'what the family pays doing the job itself: materials, tools and fees, with nothing hired out.</p>{table}'
+            f'<p>With a {CUSHION * 100:.0f} percent cushion on the high end, plan on up to {up(both[1])}.</p>'
             f'<h3>Not in the total</h3><ul class="notes">{"".join(notes)}</ul>'
             f'<details class="changes" hidden><summary>Recent changes: who ticked, unticked or moved what</summary>'
             f'<ol id="plan-log"><li>Nothing has been changed yet.</li></ol></details>')
@@ -992,7 +1012,7 @@ def plan_blocks(md):
         headings[n] = heading
     for k, (start, end, head, rows) in reversed(list(enumerate(found))):
         low = [h.lower() for h in head]
-        if not ("job" in low and any(h.startswith("family") for h in low) and any(h.startswith("hired") for h in low)):
+        if not ("job" in low and "cost" in low):
             continue
         jobs = read_jobs(head, rows, headings[start], taken)
         block, s_need, s_want = section_block(jobs, k)
@@ -1031,7 +1051,9 @@ def build(page):
         sys.exit(f"{page['src'].name} holds a marker the builder does not know")
     if page["status_first"]:
         body = body.replace("<p>", '<p class="status">', 1)
-    crumbs = " · ".join(f'<a href="{href}">{html.escape(label)}</a>' for href, label in page["crumbs"])
+    here = "/" + page["out"].parent.relative_to(ROOT).as_posix() + "/"
+    nav = "".join(f'<a href="{href}"{" aria-current=" + chr(34) + "page" + chr(34) if href == here else ""}>'
+                  f'{html.escape(label)}</a>' for href, label in NAV)
     return f"""<!doctype html>
 <html lang="en">
 <head>
@@ -1047,8 +1069,8 @@ def build(page):
 </head>
 <body>
 <main class="wrap">
+<nav class="site-nav" aria-label="Every house page">{nav}</nav>
 <header>
-<p class="crumb">{crumbs}</p>
 <p class="eyebrow">{html.escape(page['eyebrow'])}</p>
 <h1>{html.escape(title)}</h1>
 </header>

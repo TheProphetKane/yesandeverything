@@ -1,0 +1,367 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<meta name="description" content="Tote shelves for the basement bin room: the drawing, the cut list, the shopping list with prices and the build steps.">
+<title>The bin shelves</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,700;12..96,800&family=Atkinson+Hyperlegible:ital,wght@0,400;0,700;1,400&family=IBM+Plex+Mono:wght@500;700&display=swap">
+<style>
+:root {
+  color-scheme: dark;
+  --bg: #0b1622; --surface: #122233; --raise: #182c42; --ink: #e8f0f8; --muted: #9fb3c8;
+  --line: #24405a; --sea: #4cc3e0; --sea-soft: #12384a; --rose: #ff6f9c; --rose-soft: #3d1a2b;
+  --pass: #6fd68f; --pass-soft: #163a24; --violet: #b49cff; --violet-soft: #2a2347;
+  --font-display: "Bricolage Grotesque", "Segoe UI", system-ui, sans-serif;
+  --font-body: "Atkinson Hyperlegible", "Segoe UI", system-ui, sans-serif;
+  --font-data: "IBM Plex Mono", ui-monospace, Consolas, monospace;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html { -webkit-text-size-adjust: 100%; }
+body { margin: 0; background: var(--bg); color: var(--ink); font-family: var(--font-body); font-size: 1rem; line-height: 1.55; }
+.wrap { max-width: 1180px; margin: 0 auto; padding: 1.75rem max(16px, 2.5vw) 4rem; display: grid; gap: 1.4rem; }
+h1, h2, h3 { font-family: var(--font-display); margin: 0; line-height: 1.15; text-wrap: balance; }
+h1 { font-size: clamp(1.9rem, 5vw, 2.9rem); font-weight: 800; }
+h2 { font-size: 1.45rem; font-weight: 800; margin-top: 1.4rem; padding-bottom: 0.35rem; border-bottom: 2px solid var(--line); scroll-margin-top: 1rem; }
+h3 { font-size: 1.1rem; font-weight: 700; }
+p { margin: 0; max-width: 80ch; }
+a { color: var(--sea); text-underline-offset: 3px; }
+a:focus-visible, button:focus-visible { outline: 3px solid var(--rose); outline-offset: 2px; border-radius: 6px; }
+header { display: grid; gap: 0.55rem; }
+.site-nav { position: sticky; top: 0; z-index: 4; display: flex; flex-wrap: wrap; gap: 0.4rem; padding: 0.55rem 0; background: var(--bg); border-bottom: 1px solid var(--line); }
+.site-nav a { font-family: var(--font-data); font-size: 0.85rem; font-weight: 700; padding: 0.35rem 0.8rem; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); color: var(--ink); text-decoration: none; }
+.site-nav a:hover { border-color: var(--sea); color: var(--sea); }
+.site-nav a[aria-current="page"] { background: var(--sea-soft); border-color: var(--sea); color: var(--sea); }
+.crumb, .eyebrow { font-family: var(--font-data); font-size: 0.82rem; }
+.eyebrow { letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.status { background: var(--pass-soft); border-left: 6px solid var(--pass); border-radius: 0 12px 12px 0; padding: 0.8rem 1.1rem; max-width: none; }
+.gallery { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap: 1rem; }
+.plan-card { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; overflow: hidden; display: grid; }
+.plan-card a.shot { display: block; background: #fff; line-height: 0; cursor: zoom-in; }
+.plan-card img { width: 100%; height: 220px; object-fit: contain; background: #fff; }
+.plan-card .words { padding: 0.8rem 1rem 1rem; display: grid; gap: 0.35rem; }
+.plan-card b { font-family: var(--font-display); font-size: 1.05rem; }
+.plan-card small { color: var(--muted); font-size: 0.9rem; }
+.plan-card .links { display: flex; flex-wrap: wrap; gap: 0.4rem 1rem; font-family: var(--font-data); font-size: 0.82rem; }
+figure.layout { background: #fff; border-radius: 12px; overflow: hidden; border: 1px solid var(--line); }
+figure.layout a.shot { display: block; cursor: zoom-in; line-height: 0; }
+figure.layout img { width: 100%; max-width: 980px; height: auto; display: block; margin: 0 auto; }
+figure.layout figcaption { background: var(--surface); padding: 0.5rem 0.9rem; font-family: var(--font-data); font-size: 0.82rem; }
+.plan-card a.page-link { display: block; background: #fff; line-height: 0; }
+.table-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
+table { width: 100%; border-collapse: collapse; font-size: 0.95rem; }
+th { text-align: left; font-family: var(--font-data); font-size: 0.76rem; letter-spacing: 0.05em; text-transform: uppercase; color: var(--muted); background: var(--raise); padding: 0.6rem 0.75rem; border-bottom: 1px solid var(--line); vertical-align: bottom; }
+td { padding: 0.6rem 0.75rem; border-bottom: 1px solid var(--line); vertical-align: top; }
+tr:last-child td { border-bottom: 0; }
+tbody tr:nth-child(even) td { background: rgba(255, 255, 255, 0.025); }
+tr.total td { background: var(--raise) !important; border-top: 2px solid var(--sea); font-weight: 700; }
+td.c-item { font-weight: 700; }
+td.c-source { color: var(--muted); font-size: 0.88rem; min-width: 12rem; }
+table.t-facts td.c-fact { min-width: 24rem; }
+.tag { display: inline-block; font-family: var(--font-data); font-size: 0.7rem; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; border-radius: 999px; padding: 0.05rem 0.55rem; margin-right: 0.45rem; vertical-align: 0.15em; white-space: nowrap; }
+.tag.need { background: var(--rose-soft); color: var(--rose); }
+.tag.want { background: var(--violet-soft); color: var(--violet); }
+.tag.fail { background: var(--raise); color: var(--muted); border: 1px solid var(--line); }
+.tag.all { background: var(--sea-soft); color: var(--sea); }
+ul { margin: 0; padding-left: 1.2rem; max-width: 80ch; display: grid; gap: 0.35rem; }
+ul.notes { color: var(--muted); }
+.glance { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr)); gap: 0.8rem; }
+.tile { background: var(--surface); border: 1px solid var(--line); border-top: 5px solid var(--line); border-radius: 12px; padding: 0.8rem 1rem 0.9rem; display: grid; gap: 0.3rem; }
+.tile.need { border-top-color: var(--rose); }
+.tile.want { border-top-color: var(--violet); }
+.tile.all { border-top-color: var(--sea); background: var(--raise); }
+.tile .row { display: flex; justify-content: space-between; align-items: baseline; gap: 0.8rem; font-variant-numeric: tabular-nums; }
+.tile .row span { font-family: var(--font-data); font-size: 0.74rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); }
+.tile .row b { font-size: 1.08rem; }
+.tile .row.fam b { color: var(--pass); }
+.tile .row.hire b { color: var(--sea); }
+.glance-note { color: var(--muted); font-size: 0.92rem; }
+.jobs { display: grid; gap: 0.7rem; }
+.job { background: var(--surface); border: 1px solid var(--line); border-left: 6px solid var(--line); border-radius: 10px; padding: 0.8rem 1.05rem 0.9rem; display: grid; gap: 0.4rem; scroll-margin-top: 1rem; }
+.job.need { border-left-color: var(--rose); }
+.job.want { border-left-color: var(--violet); }
+.job:target { outline: 3px solid var(--sea); outline-offset: 2px; }
+.job-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: 0.5rem 1rem; }
+.prices { display: flex; flex-wrap: wrap; gap: 0.45rem; }
+.price { display: grid; border-radius: 8px; padding: 0.25rem 0.65rem; font-variant-numeric: tabular-nums; font-weight: 700; font-size: 0.95rem; min-width: 8.5rem; }
+.price small { font-family: var(--font-data); font-size: 0.66rem; font-weight: 500; text-transform: uppercase; letter-spacing: 0.06em; opacity: 0.85; }
+.price em { font-style: normal; font-weight: 400; font-size: 0.78rem; opacity: 0.85; }
+.price.fam { background: var(--pass-soft); color: var(--pass); }
+.price.hire { background: var(--sea-soft); color: var(--sea); }
+.price.aside { background: var(--raise); color: var(--muted); border: 1px dashed var(--line); }
+.when { font-family: var(--font-data); font-size: 0.84rem; color: var(--ink); }
+.when .meta { color: var(--muted); }
+.job .what { max-width: 90ch; }
+.job .detail { color: var(--muted); font-size: 0.9rem; max-width: 90ch; }
+.job .detail b { font-family: var(--font-data); font-size: 0.74rem; text-transform: uppercase; letter-spacing: 0.05em; }
+table.t-total, table.t-summary { font-variant-numeric: tabular-nums; }
+table.t-total td:not(:first-child), table.t-summary td:not(:first-child) { white-space: nowrap; }
+table.t-total td:nth-child(2), table.t-summary td:nth-child(2) { color: var(--pass); }
+table.t-total td:nth-child(3), table.t-summary td:nth-child(3) { color: var(--sea); }
+table.t-summary tr.group th { background: var(--bg); padding-top: 0.9rem; }
+table.t-summary td small { display: block; color: var(--muted); font-size: 0.76rem; font-weight: 400; }
+.section-note { color: var(--muted); font-size: 0.9rem; }
+.tag.done-tag { display: none; background: var(--pass-soft); color: var(--pass); }
+.job.done .tag.done-tag, tr.done .tag.done-tag { display: inline-block; }
+.job.done .name, tr.done td:first-child a { text-decoration: line-through; text-decoration-thickness: 2px; }
+.job.done { background: var(--bg); }
+.job.done .what, .job.done .detail, .job.done .when, .job.done .prices { opacity: 0.55; }
+tr.done td { color: var(--muted) !important; }
+.controls { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem; padding-top: 0.2rem; }
+.done-label { display: inline-flex; align-items: center; gap: 0.4rem; font-family: var(--font-data); font-size: 0.82rem; cursor: pointer; }
+input.done-box { width: 1.15rem; height: 1.15rem; accent-color: var(--pass); cursor: pointer; margin: 0; }
+.list-done { display: inline-flex; vertical-align: -0.2em; margin-right: 0.5rem; }
+button.switch { font: inherit; font-family: var(--font-data); font-size: 0.78rem; background: var(--raise); color: var(--ink); border: 1px solid var(--line); border-radius: 8px; padding: 0.3rem 0.7rem; cursor: pointer; }
+button.switch:hover { border-color: var(--sea); }
+.who-bar { color: var(--muted); font-size: 0.9rem; }
+button.linkish { font: inherit; background: none; border: 0; padding: 0; color: var(--sea); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.plan-note { position: fixed; left: 50%; bottom: 1rem; transform: translateX(-50%); width: min(92vw, 640px); background: var(--rose-soft); color: var(--ink); border: 1px solid var(--rose); border-radius: 10px; padding: 0.6rem 0.9rem; z-index: 5; max-width: none; }
+details.changes { color: var(--muted); }
+details.changes summary { cursor: pointer; color: var(--ink); }
+details.changes ol { margin: 0.6rem 0 0; padding-left: 1.2rem; display: grid; gap: 0.25rem; font-size: 0.9rem; }
+dialog { border: 0; padding: 0; background: var(--surface); color: var(--ink); border-radius: 12px; width: min(96vw, 1800px); max-height: 94vh; }
+dialog::backdrop { background: rgba(3, 8, 14, 0.82); }
+dialog .bar { display: flex; justify-content: space-between; align-items: center; gap: 1rem; padding: 0.6rem 0.9rem; border-bottom: 1px solid var(--line); font-family: var(--font-data); font-size: 0.85rem; }
+dialog .bar button { font: inherit; background: var(--raise); color: var(--ink); border: 1px solid var(--line); border-radius: 8px; padding: 0.35rem 0.8rem; cursor: pointer; }
+dialog .pic { overflow: auto; max-height: calc(94vh - 3.2rem); background: #fff; }
+dialog .pic img { display: block; width: 100%; height: auto; }
+dialog .pic.zoom img { width: auto; max-width: none; }
+table.t-close td.c-num { color: var(--muted); font-family: var(--font-data); font-size: 0.82rem; white-space: nowrap; }
+table.t-close tr.close-row { cursor: pointer; }
+table.t-close tr.close-row:hover td { background: var(--raise) !important; }
+table.t-close tr.close-group th { background: var(--bg); color: var(--ink); text-transform: none; letter-spacing: 0; font-family: var(--font-display); font-size: 1rem; padding: 1rem 0.75rem 0.5rem; border-top: 1px solid var(--line); }
+table.t-close tr.close-group th .sum { float: right; font-family: var(--font-data); font-size: 0.82rem; color: var(--muted); font-weight: 500; }
+table.t-close tr.close-group:first-child th { border-top: 0; padding-top: 0.8rem; }
+table.t-close td.c-cost { white-space: nowrap; font-variant-numeric: tabular-nums; font-weight: 700; }
+table.t-close td.c-who { white-space: nowrap; }
+table.t-close td.c-more { text-align: right; white-space: nowrap; }
+table.t-close button.more { font: inherit; font-family: var(--font-data); font-size: 0.76rem; background: var(--raise); color: var(--ink); border: 1px solid var(--line); border-radius: 8px; padding: 0.25rem 0.6rem; cursor: pointer; min-width: 3.6rem; }
+table.t-close button.more:hover, table.t-close tr.open button.more { border-color: var(--sea); color: var(--sea); }
+table.t-close tbody tr:nth-child(even) td { background: none; }
+table.t-close tr.close-row.alt td { background: rgba(255, 255, 255, 0.025); }
+table.t-close tr.open td, table.t-close tr.close-detail td { background: var(--raise) !important; }
+table.t-close tr.open td { border-bottom: 0; }
+table.t-close tr.close-detail td { padding: 0.1rem 0.75rem 0.9rem; }
+tr.close-detail[hidden] { display: none !important; }
+.close-dl { display: grid; gap: 0.45rem; margin: 0; max-width: 100ch; font-size: 0.92rem; }
+.close-dl div { display: grid; grid-template-columns: 8rem 1fr; gap: 0.6rem; }
+.close-dl dt { font-family: var(--font-data); font-size: 0.7rem; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); padding-top: 0.2rem; }
+.close-dl dd { margin: 0; }
+.close-bar { display: flex; justify-content: flex-end; margin: 0 0 0.5rem; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+@media (max-width: 860px) {
+  .table-wrap.cards { border: 0; background: none; overflow: visible; }
+  .cards table, .cards tbody, .cards tr, .cards td { display: block; width: 100%; }
+  .cards thead { display: none; }
+  .cards tbody tr { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; margin-bottom: 0.8rem; padding: 0.35rem 0; }
+  .cards tbody tr:nth-child(even) td { background: none; }
+  .cards td { display: grid; grid-template-columns: 5.8rem 1fr; gap: 0.6rem; border-bottom: 0; padding: 0.35rem 0.9rem; min-width: 0 !important; white-space: normal !important; }
+  .cards td::before { content: attr(data-label); font-family: var(--font-data); font-size: 0.7rem; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); padding-top: 0.2rem; }
+  .cards td:empty { display: none; }
+  table.t-total, table.t-summary { font-size: 0.86rem; }
+  table.t-total td, table.t-total th, table.t-summary td, table.t-summary th { padding: 0.5rem 0.5rem; }
+  table.t-total td:not(:first-child), table.t-summary td:not(:first-child) { white-space: normal; }
+  .cards table.t-close tr.close-detail { margin-top: -0.9rem; border-top: 0; border-radius: 0 0 12px 12px; padding-top: 0; }
+  .cards table.t-close td.c-more, .cards table.t-close tr.close-detail td { grid-template-columns: 1fr; }
+  .cards table.t-close td.c-more::before, .cards table.t-close tr.close-detail td::before { display: none; }
+  .cards table.t-close td.c-more { text-align: left; }
+  .cards table.t-close tr.close-group { background: none; border: 0; padding: 0.4rem 0 0; margin-bottom: 0.4rem; }
+  .cards table.t-close tr.close-group th { display: block; border-top: 0; padding: 0.6rem 0.2rem 0.2rem; }
+  .cards table.t-close tr.close-group th .sum { float: none; display: block; }
+  .cards table.t-close td { white-space: normal !important; }
+  .close-dl div { grid-template-columns: 1fr; gap: 0.1rem; }
+  .price { min-width: 0; flex: 1 1 8rem; }
+  .prices { width: 100%; }
+  .plan-card img { height: 200px; }
+}
+</style>
+</head>
+<body>
+<main class="wrap">
+<nav class="site-nav" aria-label="Every house page"><a href="/house-plan/">The plan</a><a href="/house-plan/floors/">Floor plans</a><a href="/house-plan/basement/">Basement</a><a href="/house-plan/dnd-room/">D&amp;D room</a><a href="/house-plan/bins/" aria-current="page">Bin shelves</a><a href="/house-plan/done/">Closed work</a></nav>
+<header>
+<p class="eyebrow">Bin shelves for the Sterilite 27-gallon totes</p>
+<h1>The bin shelves</h1>
+</header>
+<p>Two tote shelf units hold the family's Sterilite 27-gallon totes in the basement's bin room, 16 totes each, four across and four high. Lumber, screws and wall straps for both came to about $278 at the O'Fallon Lowe's on December 2, 2026; plan on $278 to $320, since lumber prices move. The totes are already the family's, so they cost nothing here. Nick and Bill build them. They are furniture, not walls, so they need no permit and can go up right after move-in.</p>
+<figure class="layout" style="margin:0"><a class="shot" href="tote-shelf.svg?v=82796a75a0" data-title="One tote shelf unit, front and side" target="_blank" rel="noopener"><img src="tote-shelf.svg?v=82796a75a0" alt="One tote shelf unit, front and side, drawn to a 1-foot grid"></a><figcaption><a href="tote-shelf.svg?v=82796a75a0" target="_blank" rel="noopener">Full size in a new tab</a></figcaption></figure>
+<h2 id="where-the-plan-comes-from">Where the plan comes from</h2>
+<p>The design is Lowe's own tote shelf, from its how-to page at <a href="https://www.lowes.com/n/how-to/tote-shelves">lowes.com/n/how-to/tote-shelves</a>: five ladders of 2x4s, with each tote hanging by its lip on two rails like a drawer, so any tote slides out without moving the ones above it. Lowe's drew it for the Project Source Commander tote. The Sterilite 27-gallon tote is 30-1/2 by 20-5/8 by 15-1/4 inches outside, a little wider and taller, so this version changes three numbers:</p>
+<ul>
+<li>the ladders stand 22 inches apart instead of 21, so the tote's lip clears the posts and rides on the rails;</li>
+<li>the rails sit 16-1/2 inches apart instead of 15, so a lid clears the rail above it;</li>
+<li>the posts grow to 67-1/4 inches and the top and bottom beams to 95-1/2.</li>
+</ul>
+<p>Sterilite sells more than one 27-gallon tote, and they are close but not identical. Build one bay first, two ladders and their rails, and hang a real tote in it before cutting the rest. The lip has to rest on both rails, the body has to drop between them, and the lid has to clear the rail above by about an inch. If it rides differently, move the rail marks and keep them evenly spaced.</p>
+<p>Lowe's adds a warning worth keeping: the shelf is for organizing totes, not for totes loaded to capacity. Heavy totes go on the bottom row, light ones up top, and the units are strapped to the wall.</p>
+<h2 id="where-they-go">Where they go</h2>
+<p>The bin room is the corner beside the utilities in <a href="../basement/">the basement layout</a>. One unit stands on the rear wall, the other on the garage wall. Both stay clear of the sump closet and the utility room's door. Each is 95-1/2 inches wide, 32 deep and 74-1/4 tall with its beams. The rear wall has about 8 feet 2 inches to spare beside the sump closet, so that unit fits with about 3 inches over; the tape settles it before cutting. Two units give 32 slots, against the 28 totes the plan has carried. If those foundation walls get insulated later, the units slide out for it.</p>
+<h2 id="cut-list-one-unit">Cut list, one unit</h2>
+<p>Two units need twice this.</p>
+<div class="table-wrap cards"><table class="t-long">
+<thead>
+<tr>
+<th>Piece</th>
+<th>Cut</th>
+<th>Count</th>
+<th>From</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="c-other" data-label="Piece">Post, the upright of a ladder</td>
+<td class="c-other" data-label="Cut">67-1/4 inches</td>
+<td class="c-other" data-label="Count">10</td>
+<td class="c-other" data-label="From">One 2x4x8 each</td>
+</tr>
+<tr>
+<td class="c-other" data-label="Piece">Rail, the arm a tote hangs on</td>
+<td class="c-other" data-label="Cut">32 inches</td>
+<td class="c-other" data-label="Count">32</td>
+<td class="c-other" data-label="From">Four to a 2x4x12</td>
+</tr>
+<tr>
+<td class="c-other" data-label="Piece">Top and bottom beam</td>
+<td class="c-other" data-label="Cut">95-1/2 inches</td>
+<td class="c-other" data-label="Count">4</td>
+<td class="c-other" data-label="From">One 2x4x8 each</td>
+</tr>
+<tr>
+<td class="c-other" data-label="Piece">Back brace, corner to corner</td>
+<td class="c-other" data-label="Cut">About 114 inches, cut to fit</td>
+<td class="c-other" data-label="Count">1</td>
+<td class="c-other" data-label="From">A 2x4x10</td>
+</tr>
+</tbody>
+</table></div>
+<p>Mark both posts of every ladder at 15, 31-1/2, 48 and 64-1/2 inches from the bottom, square the marks across with a speed square, and set each rail's top edge on a mark. The two end ladders take rails on their inner face only. The three middle ladders take rails on both faces.</p>
+<h2 id="shopping-list-both-units">Shopping list, both units</h2>
+<div class="table-wrap cards"><table class="t-long">
+<thead>
+<tr>
+<th>Item</th>
+<th>Quantity</th>
+<th>Each</th>
+<th>Total</th>
+<th>Source</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="c-item" data-label="Item">2x4x96 kiln-dried #2 stud</td>
+<td class="c-other" data-label="Quantity">28</td>
+<td class="c-other" data-label="Each">$3.78</td>
+<td class="c-other" data-label="Total">$105.84</td>
+<td class="c-source" data-label="Source">Lowe's</td>
+</tr>
+<tr>
+<td class="c-item" data-label="Item">2x4x12 fir, kiln-dried</td>
+<td class="c-other" data-label="Quantity">16</td>
+<td class="c-other" data-label="Each">$5.72</td>
+<td class="c-other" data-label="Total">$91.52</td>
+<td class="c-source" data-label="Source">Lowe's</td>
+</tr>
+<tr>
+<td class="c-item" data-label="Item">2x4x10 southern yellow pine, kiln-dried</td>
+<td class="c-other" data-label="Quantity">2</td>
+<td class="c-other" data-label="Each">$5.58</td>
+<td class="c-other" data-label="Total">$11.16</td>
+<td class="c-source" data-label="Source">Lowe's</td>
+</tr>
+<tr>
+<td class="c-item" data-label="Item">#10 x 2-1/2 inch exterior wood screws, 365 to the box</td>
+<td class="c-other" data-label="Quantity">1 box</td>
+<td class="c-other" data-label="Each">$29.98</td>
+<td class="c-other" data-label="Total">$29.98</td>
+<td class="c-source" data-label="Source">Lowe's</td>
+</tr>
+<tr>
+<td class="c-item" data-label="Item">#10 x 2-1/2 inch exterior wood screws, 80 to the box</td>
+<td class="c-other" data-label="Quantity">1 box</td>
+<td class="c-other" data-label="Each">$13.98</td>
+<td class="c-other" data-label="Total">$13.98</td>
+<td class="c-source" data-label="Source">Lowe's</td>
+</tr>
+<tr>
+<td class="c-item" data-label="Item">Furniture wall straps, 2 to the pack</td>
+<td class="c-other" data-label="Quantity">2 packs</td>
+<td class="c-other" data-label="Each">$12.52</td>
+<td class="c-other" data-label="Total">$25.04</td>
+<td class="c-source" data-label="Source">Lowe's</td>
+</tr>
+<tr>
+<td class="c-item" data-label="Item">Total</td>
+<td class="c-other" data-label="Quantity"></td>
+<td class="c-other" data-label="Each"></td>
+<td class="c-other" data-label="Total">$277.52</td>
+<td class="c-source" data-label="Source"></td>
+</tr>
+</tbody>
+</table></div>
+<p>Lowe's means the O'Fallon store's listed price on December 2, 2026. The two units take about 360 screws: four in every rail, two at each end of a beam where it meets a ladder, and two wherever the brace crosses one. Lowe's plan also lists four swivel casters a unit; these stand against the wall, so they leave them off.</p>
+<h2 id="tools">Tools</h2>
+<p>A miter saw, a drill with a driver bit and a pilot bit, a tape measure, a speed square and a pencil. All of it is already in the family's garages; the D&amp;D room's laser level makes the rail marks faster.</p>
+<h2 id="build-steps">Build steps</h2>
+<ol>
+<li>Cut every piece on the list. Double-check each measurement before the cut, since 32 rails at the wrong length is a lot of scrap.</li>
+<li>Build the two end ladders. Lay two posts side by side, mark them at 15, 31-1/2, 48 and 64-1/2 inches, and screw four rails across them, each rail's top edge on a mark, two pilot-drilled screws at each end.</li>
+<li>Build the three middle ladders the same way, with rails on both faces.</li>
+<li>Hang one tote between an end ladder and a middle ladder clamped 22 inches apart. Change the spacing now if it does not ride right.</li>
+<li>Lay the two end ladders on their sides, rails facing in. Screw a bottom beam across their bottom ends and a top beam across their top ends, the beam's ends flush with the ladders' outer faces. A helper holds each ladder.</li>
+<li>Set the middle ladders inside, 22 inches apart post to post, checking each bay with a tote before screwing the beams to it. Then the other top and bottom beams.</li>
+<li>Screw the brace across the back, from the top of one end ladder to the bottom of the other, two screws wherever it crosses a ladder.</li>
+<li>Stand the unit up with a helper, set it in place on level floor, and strap it to the wall. Load the heavy totes on the bottom row.</li>
+</ol>
+</main>
+<dialog id="pop" aria-label="Floor plan">
+<div class="bar"><span class="title"></span><span><a class="full" href="#" target="_blank" rel="noopener">Full size</a> <button class="close" type="button">Close</button></span></div>
+<div class="pic"><img alt=""></div>
+</dialog>
+<script>
+(() => {
+  const dlg = document.getElementById('pop');
+  if (!dlg || !dlg.showModal) return;
+  const img = dlg.querySelector('img'), title = dlg.querySelector('.title'), full = dlg.querySelector('.full'), pic = dlg.querySelector('.pic');
+  document.querySelectorAll('a.shot').forEach(a => a.addEventListener('click', ev => {
+    ev.preventDefault();
+    img.src = a.href; img.alt = a.dataset.title; title.textContent = a.dataset.title; full.href = a.href;
+    pic.classList.remove('zoom'); dlg.showModal();
+  }));
+  img.addEventListener('click', () => pic.classList.toggle('zoom'));
+  dlg.querySelector('.close').addEventListener('click', () => dlg.close());
+  dlg.addEventListener('click', ev => { if (ev.target === dlg) dlg.close(); });
+})();
+
+(() => {
+  if (!document.querySelector('table.t-close')) return;
+  const set = (btn, open) => {
+    const d = document.getElementById(btn.getAttribute('aria-controls'));
+    if (!d) return;
+    d.hidden = !open;
+    btn.setAttribute('aria-expanded', String(open));
+    btn.textContent = open ? 'Less' : 'More';
+    btn.closest('tr').classList.toggle('open', open);
+  };
+  document.querySelectorAll('table.t-close button.more').forEach(b =>
+    b.addEventListener('click', ev => { ev.stopPropagation(); set(b, b.getAttribute('aria-expanded') !== 'true'); }));
+  document.querySelectorAll('table.t-close tr.close-row').forEach(r =>
+    r.addEventListener('click', ev => {
+      if (ev.target.closest('a')) return;
+      const b = r.querySelector('button.more');
+      set(b, b.getAttribute('aria-expanded') !== 'true');
+    }));
+  document.querySelectorAll('button[data-close-all]').forEach(all => all.addEventListener('click', () => {
+    const open = all.dataset.closeAll === 'open';
+    const table = all.parentElement.nextElementSibling.querySelector('table.t-close');
+    table.querySelectorAll('button.more').forEach(b => set(b, open));
+    all.dataset.closeAll = open ? 'close' : 'open';
+    all.textContent = open ? 'Close every row' : 'Open every row';
+  }));
+})();
+</script>
+</body>
+</html>

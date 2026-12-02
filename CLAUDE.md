@@ -6,7 +6,7 @@ You are working on **YesAndEverything**, the public-facing static site at <https
 
 ## What this repo is (and isn't)
 
-- **Is:** a static-site monorepo deployed to **GitHub Pages by a GitHub Actions workflow** (`.github/workflows/deploy-pages.yml`: `configure-pages` then `upload-pages-artifact` then `deploy-pages`, serialized through a single `pages` concurrency group with `cancel-in-progress` so a burst of pushes stops colliding at the Pages deploy API and failing). This replaced the legacy Deploy-from-a-branch builder. No framework, no SSR: pure HTML/CSS/JS, dark-mode by default, mono-font-first aesthetic. Two workflow steps run before upload: `node scripts/update-project-pages.mjs` stamps live version and milestone numbers from `status/data/*.json` into the homepage cards and project pages, then `node scripts/stage-site.mjs _site` copies the public allowlist into the artifact. Four Cloudflare Workers also ship from here, each found by its wrangler config and deployed separately via wrangler, not by Pages: `dashboard-api/` (usage dashboard, `wrangler.toml`), `workers/gated-docs/` (the two design documents), `workers/coiled-guardian/` (the private page set), and `workers/family-votes/` (the family vote on the Thanksgiving 2026 page, the shared Want to view / No marks on the house search page, the house plan's shared Needed, Wanted and Done state, and the Golden's Guzzlers beer board; deployed by its own `deploy.ps1`, which stamps the git short hash as `BUILD_HASH` and serves it at `/thanksgiving-2026/api/version`). So it's a static site PLUS four small Workers.
+- **Is:** a static-site monorepo deployed to **GitHub Pages by a GitHub Actions workflow** (`.github/workflows/deploy-pages.yml`: `configure-pages` then `upload-pages-artifact` then `deploy-pages`, serialized through a single `pages` concurrency group with `cancel-in-progress` so a burst of pushes stops colliding at the Pages deploy API and failing). This replaced the legacy Deploy-from-a-branch builder. No framework, no SSR: pure HTML/CSS/JS, dark-mode by default, mono-font-first aesthetic. Two workflow steps run before upload: `node scripts/update-project-pages.mjs` stamps live version and milestone numbers from `status/data/*.json` into the homepage cards and project pages, then `node scripts/stage-site.mjs _site` copies the public allowlist into the artifact. Four Cloudflare Workers also ship from here, each found by its wrangler config and deployed separately via wrangler, not by Pages: `dashboard-api/` (usage dashboard, `wrangler.toml`), `workers/gated-docs/` (the two design documents), `workers/coiled-guardian/` (the private page set), and `workers/family-votes/` (the family vote on the Thanksgiving 2026 page, the retired house search's stored marks, the house plan's shared Needed, Wanted and Done state, and the Golden's Guzzlers beer board; deployed by its own `deploy.ps1`, which stamps the git short hash as `BUILD_HASH` and serves it at `/thanksgiving-2026/api/version`). So it's a static site PLUS four small Workers.
 - **Is not:** the actual code of the projects it links to. Each project (Here Be Hordes, Brackish Rising, Chains, Apothecary, Budget, Gnosis, Cattery, Agents) lives in its own repo. This repo carries landing pages + mirrors, plus four small Workers (`dashboard-api/` and three under `workers/`, see above and Files at a glance).
 
 ## What belongs in this repo (the rule, Kane 2026-08-26)
@@ -87,15 +87,16 @@ Raw git is the escape hatch only. It skips every integrity guard above, so reser
 
 Design documents are not published from this repo. The `workers/gated-docs` Worker serves them from the `GATED_DOCS` key-value store, and each game repo's `scripts/publish-gdd.ps1` writes to that store, so do **not** edit this repo for a design document.
 
-## House search (Kane, 2026-10-27)
+## House site (Nick, 2026-12-02)
 
-`/house-search/` is Kane's house hunt, generated from `data/house-search.json` by
-`scripts/build-house-search.py`. The scan (`scripts/house-search-scan.py`, run twice a day by the
-`house-search-sync` routine) stopped on 2026-11-02, the day after the family went under contract.
-The page names the town of the daycare and withholds its exact location. It stays up until closing,
-by 2026-11-30, and the end condition in the annex runs then. The files, the feeds, the must-have
-answers every house must carry, the release line and the house plan's own retirement date are in
-`docs/HANDLER_ANNEX.md` under "House search", which binds as if written here.
+`/house-plan/` is the one house site: the plan, the floors, the basement, the D&D room build, the bin
+shelves and the closed work, each page opening on the same menu so nothing needs a typed address.
+`python scripts/build-house-plan.py` writes all six from `docs/HOUSE-PLAN-*.md`; never edit a page by
+hand. The family does every job, so a job table prices one Cost column and the build refuses a priced
+job nobody in the family does. The house search retired on 2026-12-02, after closing, at Nick's ask;
+its `/house-search/api/*` route and `HouseMarks` votes in `workers/family-votes` stay until Nick says
+to wipe them. The pages, the rules and the plan's retirement date are in `docs/HANDLER_ANNEX.md`
+under "House plan", which binds as if written here.
 
 ## Discord webhooks
 
