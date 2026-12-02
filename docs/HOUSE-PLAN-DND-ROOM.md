@@ -211,8 +211,8 @@ Where it can save: borrow every tool that can be borrowed, hang the office close
 
 ## Still open
 
-- The wall height. Every amount assumes 8 feet; the tape settles it.
+- The wall height. Every amount here assumes 8 feet, and a taller wall raises the stud, drywall and insulation counts before anything gets bought; the tape settles it.
 - Whether the sellers fitted the sump pump.
 - Whether AJ wires under Nick's permit or his own license.
-- How deep the office closet goes. The drawing gives it 24 inches to match the studio's.
+- How deep the office closet goes. The drawing gives it 24 inches to match the studio's, though a shallower closet would hand those inches back to the office, so the framing on that wall waits on the one number.
 - Whether the flooring order already covers this room's plank.

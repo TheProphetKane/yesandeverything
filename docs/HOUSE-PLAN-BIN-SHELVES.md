@@ -1,6 +1,6 @@
 # The bin shelves
 
-Two tote shelf units hold the family's Sterilite 27-gallon totes in the basement's bin room, 16 totes each, four across and four high. Lumber, screws and wall straps for both came to about $278 at the O'Fallon Lowe's on December 2, 2026; plan on $278 to $320, since lumber prices move. The totes are already the family's, so they cost nothing here. Nick and Bill build them. They are furniture, not walls, so they need no permit and can go up right after move-in.
+Two shelf units hold the family's Sterilite 27-gallon totes in the basement's bin room, 16 to a unit, four across and four high. Lumber, screws and wall straps for both came to about $278 at the O'Fallon Lowe's on December 2, 2026; plan on $278 to $320, since prices move. The totes are already the family's, so they cost nothing here. Nick and Bill build them. They are furniture, not walls, so they need no permit and can go up right after move-in.
 
 {{tote-shelf}}
 
@@ -14,7 +14,7 @@ The design is Lowe's own tote shelf, from its how-to page at [lowes.com/n/how-to
 
 Sterilite sells more than one 27-gallon tote, and they are close but not identical. Build one bay first, two ladders and their rails, and hang a real tote in it before cutting the rest. The lip has to rest on both rails, the body has to drop between them, and the lid has to clear the rail above by about an inch. If it rides differently, move the rail marks and keep them evenly spaced.
 
-Lowe's adds a warning worth keeping: the shelf is for organizing totes, not for totes loaded to capacity. Heavy totes go on the bottom row, light ones up top, and the units are strapped to the wall.
+Lowe's adds a warning worth keeping: the shelf is meant for sorted storage, and a tote packed to capacity overloads it. Heavy totes go on the bottom row, light ones up top, and the units are strapped to the wall.
 
 ## Where they go
 

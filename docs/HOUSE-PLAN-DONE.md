@@ -1,6 +1,6 @@
 # Closed work on the new house
 
-Everything here is finished, closed at the sale, or paid for outside the plan. The work still to do is on [the house plan](../), and every house page is in the menu at the top.
+Everything here is finished, closed at the sale, or paid for outside the plan, with the contractors' bids for the paint and the floors. The work still to do is on [the house plan](../), and every house page is in the menu at the top.
 
 ## Paid for and planned outside the plan
 
@@ -19,6 +19,56 @@ The flooring and the paint are paid for and planned, so they came off the plan o
 | Baseboard | The baseboard was pulled in the living room and the family room. Both get new primed baseboard, about 90 feet off the floor plans, matched to the profile the rest of the house has. Obo and Dom paint the lengths in the garage before they go up. It goes on after the plank, resting on it to hide the gap the plank leaves at the wall. |
 | New upstairs carpet | Builder-grade carpet on a moisture-barrier pad through the upstairs and down the main stair, about 1,100 square feet and 14 steps, laid by the store's installers once the paint is dry. The subfloor gets a coat of Kilz or shellac primer first wherever the black light found urine, the primary bedroom and the landing included. |
 | Basement stair carpet | Carpet on the 14 basement stairs for the dog wear, once the stairs stop carrying lumber. Laid by the family from a remnant, the materials would run $130 to $360. |
+
+## Bids for the paint and the floors
+
+Contractors are bidding the paint and the floors. Each bid sits here beside the plan's own price for the same work, rows 19 to 21 of the closing table below, so the gap between doing a job and hiring it out reads at a glance. The bid papers themselves stay in the house's private files.
+
+### Paint: Riley Painting bid $11,562.05
+
+Riley Painting LLC of O'Fallon sent proposal 3635335 on December 2, 2026. It prices the walls, ceilings and closets of both floors at $12,826.27, then takes off a $1,264.22 winter discount. Every surface gets two coats: Sherwin-Williams ProMar 400 on the ceilings, Duration on the walls and closets. Doors and door frames sit outside that total as an option, $4,291.30 more in Sherwin-Williams Emerald, which would bring the bid to $15,853.35 if the discount still holds. Once signed the price is fixed, though paying by credit card adds 4 percent. The deposit comes back if either side cancels before the start date, less any materials already bought, and the workmanship carries a 3-year warranty.
+
+The rooms are Riley's own names. The three guest bedrooms are bedrooms 2, 3 and 4; the subtotal only adds up with all three counted.
+
+| Room, as Riley names it | Ceiling, square feet and price | Walls, square feet and price | Closets | Total |
+|---|---|---|---|---|
+| Kitchen and living room | 462, $788.46 | 752, $1,225.74 | A small one, $142.69 | $2,156.89 |
+| Front room | 132, $161.28 | 368, $545.02 | None | $706.30 |
+| Dining room and foyer | 322, $505.41 | 592, $932.77 | A small one, $254.69 | $1,692.87 |
+| Guest bathroom | 16, $75.55 | 128, $189.57 | None | $265.12 |
+| Laundry room | 63, $132.98 | 256, $603.15 | A small one, $142.69 | $878.82 |
+| Loft and stairwell | 330, $459.19 | 1,110, $1,699.95 | None | $2,159.14 |
+| Guest bedroom | 110, $134.40 | 336, $553.63 | A small one, $142.69 | $830.72 |
+| Guest bedroom | 110, $134.40 | 336, $553.63 | A small one, $142.69 | $830.72 |
+| Guest bedroom | 121, $147.84 | 352, $577.32 | A small one, $142.69 | $867.85 |
+| Master bedroom | 216, $263.91 | 480, $766.90 | None | $1,030.81 |
+| Master bathroom | 126, $209.94 | 368, $601.02 | The walk-in, $397.38, and the toilet room, $198.69 | $1,407.03 |
+| Before the discount | 2,008, $3,013.36 | 5,078, $8,248.70 | $1,564.21 | $12,826.27 |
+| Winter discount | | | | Less $1,264.22 |
+| The bid | | | | $11,562.05 |
+| Doors and frames, optional | | | 25 doors both sides, $3,047.80; 17 frames both sides, $1,243.50 | $4,291.30 more |
+
+How it measures against the plan's paint job:
+
+- The plan priced the paint at $1,500 to $2,400 in paint and tools with the family doing it, and $7,000 to $14,700 hired. Riley lands inside the hired range, about $9,150 to $10,070 more than the family doing the work.
+- Riley paints every ceiling, which the plan left alone. The ceilings come to $3,013.36 before the discount. Taking them out would bring the bid near $8,850, an estimate that assumes Riley scales the discount the same way; the proposal does not say.
+- The baseboard and the window trim are on no line. The plan's job covered every piece of trim, and the door option covers only the doors and their frames.
+- No primer is listed. The plan primes the purple, teal and red rooms before the color, and the marker on the primary bedroom ceiling needs a stain-blocking primer whoever paints it.
+- The door option paints the frames but says nothing about filling the eight chewed jambs, which the plan does first.
+- Only one small bath appears. Its 16 square feet of ceiling fits the main floor's half bath, so the upstairs hall bath looks to be missing, or the half bath is.
+- Riley measured 5,078 square feet of wall, against the plan's estimate of about 6,000 read off the drawings. The tape is the better number.
+- The proposal gives no start date and no job address. The plan needs the main floor painted by Saturday, December 5, so the plank can start the next day, and upstairs painted before the carpet goes in on December 10.
+
+### Floors: no bids in yet
+
+Each flooring bid gets its own table like the paint one, with its rooms, its square feet and its total. What it includes matters as much as the price. Read each bid for the tear-out, the haul-off, the underlayment, the baseboard, the toilets in the baths and the stair nosing. Until one arrives, these are the plan's prices it will be measured against.
+
+| Floor work | Area | The family laying it | Installed |
+|---|---|---|---|
+| Plank in the kitchen, breakfast room, main floor rooms and upstairs baths | About 1,145 square feet | $2,860 to $5,150 in plank, at $2.50 to $4.50 a square foot | $5,730 to $10,310 at $5 to $9 a square foot, plus $900 to $2,100 to tear out the old floor |
+| Tile in the foyer and the laundry | About 220 square feet | Not priced in the plan | Not priced in the plan |
+| Carpet on a moisture-barrier pad, upstairs and down the main stair | About 1,100 square feet and 14 steps | The store's installers lay it either way | $4,800 to $7,400, plus $100 to $340 in primer for the stained subfloor |
+| Carpet on the basement stairs | 14 steps | $130 to $360 from a remnant | Not priced in the plan |
 
 ## The house's sale record
 
