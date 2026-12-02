@@ -8,7 +8,7 @@ The flooring and the paint are paid for and planned, so they came off the plan o
 
 | Job | What it covers |
 |---|---|
-| Old carpet out | Pull the old carpet and pad from the bedrooms, the loft, the hall, both stairs and the living room patches, then haul it off. |
+| Old carpet out | Pull the old carpet and pad from the bedrooms, the loft, the hall, both stairs and the living room patches, then haul it off. The loft's carpet and pad stay behind, rolled up in the garage for the basement office. |
 | Pet stains in the subfloor | Black light the bare subfloor. The walk-through's light already found spots across the primary bedroom and on the stair landing, so those come first. Enzyme every spot that glows, seal it with shellac primer, and replace any sheet soaked through. |
 | Door frames | Fill, sand and prime the cat-scratched jambs and casings on eight doors. |
 | Paint the whole house | Every wall and piece of trim upstairs and on the main floor, about 6,000 square feet of wall. The ceilings stay as they are. The purple, teal and red rooms get a coat of primer first; everything gets two coats of color. The main floor goes first, done by December 5, so the plank can start on the 6th. Upstairs finishes before the carpet comes on December 10. Obo and Lexi pick the colors. |
@@ -61,7 +61,7 @@ How it measures against the plan's paint job:
 
 ### Floors: no bids in yet
 
-Each flooring bid gets its own table like the paint one, with its rooms, its square feet and its total. What it includes matters as much as the price. Read each bid for the tear-out, the haul-off, the underlayment, the baseboard, the toilets in the baths and the stair nosing. Until one arrives, these are the plan's prices it will be measured against.
+Each flooring bid gets its own table like the paint one, with its rooms, its square feet and its total. What it includes matters as much as the price. Read each bid for the tear-out, the haul-off, the underlayment, the baseboard, the toilets in the baths and the stair nosing. Until one arrives, these are the plan's prices it will be measured against. The basement is in no bid: it gets no new floor yet, only the loft's old carpet in the office and a rug under the D&D table.
 
 | Floor work | Area | The family laying it | Installed |
 |---|---|---|---|

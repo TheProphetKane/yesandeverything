@@ -10,13 +10,13 @@ The studio is 11.4 by 15.9 feet in the front corner on the far side, through a s
 
 - **Foundation walls.** The far wall, about 18.5 feet counting the passage, with the room's one small high window; the street wall, 11.4 feet, has none. Foam board glued to the concrete, a 2x4 wall in front of it, R-15 mineral wool in the bays.
 - **Sound walls.** The hall wall, about 16.4 feet with the 36-inch studio door, and the center of the shared wall, about 11.4 feet with the 32-inch door at the foundation end. Staggered 2x4 studs on 2x6 plates, mineral wool, 5/8-inch drywall on both faces.
-- **Closets.** Both 24 inches deep: about 7 feet of front in the studio, between the boxed post and the passage, for the minis; about 8 feet in the office.
+- **Closets.** Both 24 inches deep: about 7 feet of front in the studio, between the boxed post and the passage, for the minis. The office's, about 8 feet, waits for the office build; the drawings keep it so the shared wall leaves room for it.
 - **Ceiling.** A drop grid with sound-rated tiles and mineral wool between the joists above it. The south steel beam crosses the studio about 2 feet in from the shared wall, right over the closet front, so it gets boxed and the closet front stops under it.
 - **Wiring, by AJ.** A 20-amp circuit for the game computer, lights in the grid, outlets every 12 feet, a ceiling outlet over the table, speaker and network cable above the grid.
 - **Air.** One supply and one return. With seals on both doors the room loses the usual return path under the door, so the return is not optional.
-- **Finish.** Vinyl plank, paint, trim, closet shelves, acoustic panels. If the flooring order already covers this room, the plank comes off the list.
+- **Finish.** Paint, trim, closet shelves, acoustic panels. The room gets no flooring for now: a large rug on a felt pad goes under the table, on the slab.
 
-The office itself is finished later, on the second permit. Its closet and the connecting door go in now, since they are half of the shared wall.
+The office itself is finished later, on the second permit, and its closet goes in with it. The connecting door goes in now, since it sits in the shared wall.
 
 ## What can start this week
 
@@ -32,7 +32,7 @@ The permit comes first, and the city takes 5 to 7 business days to approve one, 
 
 ## Takeoff
 
-About 80 feet of wall in all, at 8 feet tall: about 360 square feet of 5/8-inch drywall, 410 of 1/2-inch, 600 of mineral wool and 260 of foam board.
+About 80 feet of wall in all, at 8 feet tall: about 360 square feet of 5/8-inch drywall, 410 of 1/2-inch, 600 of mineral wool and 260 of foam board. Those counts and the prices below still carry the office closet, which now waits for the office: buy about 9 fewer studs and two fewer sheets of 1/2-inch drywall, roughly $70 to $100 less, an estimate.
 
 | Part | Length | Build | Drywall |
 |---|---|---|---|
@@ -41,7 +41,7 @@ About 80 feet of wall in all, at 8 feet tall: about 360 square feet of 5/8-inch 
 | Hall wall | About 16.4 feet, 36-inch door | Staggered 2x4 studs on 2x6 plates, sound batts | 2 faces, 218 square feet of 5/8-inch |
 | Center of the shared wall | About 11.4 feet, 32-inch door at the foundation end | Same as the hall wall | 2 faces, 142 square feet of 5/8-inch |
 | Studio closet | About 7 feet of front, 2-foot end wall | 2x4 studs 16 inches on center, sliding doors | 62 square feet |
-| Office closet | About 8 feet of front, 2-foot end wall | Same as the studio closet, doors later | 62 square feet |
+| Office closet | About 8 feet of front, 2-foot end wall | Built later, with the office; kept on the drawing | None now |
 | Post box and beam soffit | 1-foot square post, 11.4 feet of beam | 2x4 | 46 square feet |
 | Ceiling | 181 square feet | Drop grid, sound batts between the joists above | None |
 
@@ -143,12 +143,14 @@ One circuit feeds the game computer by itself. The lights, the outlets and the c
 
 The city wants 28 inches clear through a door, and both doors give more.
 
-### Floor: $620 to $740
+### Rug: $260 to $570
+
+No plank for now. The table sits on the slab, with a rug big enough that the chairs stay on it when they push back.
 
 | Item | Quantity | Each | Total | Source |
 |---|---|---|---|---|
-| Rigid-core vinyl plank with attached pad | 200 square feet, 10 cases | $2.98 to $3.49 a square foot | $596 to $698 | Cost sheet |
-| Transitions | | | $20 to $40 | Estimate |
+| Low-pile area rug, 9 by 12 feet | 1 | | $200 to $450 | Estimate |
+| Felt rug pad, 9 by 12 feet | 1 | | $60 to $120 | Estimate |
 
 ### Primer and paint: $310 to $390
 
@@ -187,9 +189,9 @@ About $220 to $360 in tools to buy. Borrow the big ones.
 
 ## Why it costs more than the first plan said
 
-The first plan carried the room at $3,740 to $5,860. This build adds the office closet with the second solid-core door, foam board behind both foundation walls, the wiring and ducts counted item by item, plus the tools. The checked prices also moved: mineral wool came in at $84.98 a bag against the $65 to $80 the estimate used, while foam board came in under it. The foam stays: it keeps the mineral wool off the cold concrete, where a wall would otherwise sweat.
+The first plan carried the room at $3,740 to $5,860. This build adds the second solid-core door, foam board behind both foundation walls, the wiring and ducts counted item by item, plus the tools. The checked prices also moved: mineral wool came in at $84.98 a bag against the $65 to $80 the estimate used, while foam board came in under it. The foam stays: it keeps the mineral wool off the cold concrete, where a wall would otherwise sweat.
 
-Where it can save: borrow every tool that can be borrowed, hang the office closet's doors later, and make the acoustic panels after the room is in use.
+Where it can save: borrow every tool that can be borrowed and make the acoustic panels after the room is in use.
 
 ## Build order
 
@@ -197,7 +199,7 @@ Where it can save: borrow every tool that can be borrowed, hang the office close
 2. File the permit and book AJ.
 3. Glue foam board to the two foundation walls and tape the seams. Cut foam into the rim joist above them and seal its edges with spray foam.
 4. Snap lines on the slab. Pressure-treated bottom plates go down on sill seal, pinned to the concrete.
-5. Frame in this order: the foundation walls, the hall sound wall, the center sound wall with the 32-inch door at the foundation end, both closet fronts, the post box, and the beam soffit. Where a top plate runs parallel to the joists, nail blocking between the joists first. Keep the two stud rows of each sound wall from touching anywhere but the plates.
+5. Frame in this order: the foundation walls, the hall sound wall, the center sound wall with the 32-inch door at the foundation end, the studio's closet front, the post box, and the beam soffit. Leave the office closet's footprint clear. Where a top plate runs parallel to the joists, nail blocking between the joists first. Keep the two stud rows of each sound wall from touching anywhere but the plates.
 6. AJ runs the rough wiring. The supply and return ducts go in the same week.
 7. Fire caulk every hole through a plate. Stuff mineral wool where each foundation wall meets the joists, as fire blocking.
 8. The city's rough inspection.
@@ -205,7 +207,7 @@ Where it can save: borrow every tool that can be borrowed, hang the office close
 10. Hang drywall. On the sound walls, run a bead of acoustical sealant at the floor, the ceiling and the corners, and put putty pads on the boxes. Then tape and three coats of mud.
 11. Prime and paint.
 12. Drop ceiling: wall angle, main tees, cross tees, lights, then the tiles.
-13. The floor, then the doors with their seals, then the casing and the baseboard.
+13. The doors with their seals, then the casing and the baseboard.
 14. Closet shelves and sliding doors.
 15. The final inspection. The city's rule is that nobody uses the room before it passes. Then the acoustic panels, the speakers, the Hue lights and the table go in.
 
@@ -215,4 +217,3 @@ Where it can save: borrow every tool that can be borrowed, hang the office close
 - Whether the sellers fitted the sump pump.
 - Whether AJ wires under Nick's permit or his own license.
 - How deep the office closet goes. The drawing gives it 24 inches to match the studio's, though a shallower closet would hand those inches back to the office, so the framing on that wall waits on the one number.
-- Whether the flooring order already covers this room's plank.
