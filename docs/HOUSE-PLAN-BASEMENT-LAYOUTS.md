@@ -31,7 +31,7 @@ Putting lane: 25 feet. The tee stands just outside the office door; the basket s
 - The doors. The sump closet's opens south into the bin room. The bin room's opens east into the lounge. The utility's opens west into the bin room. The office's opens into the office. The studio's opens into the studio, and the connecting door opens into the office. The finished room's new door opens into the room. The bath's opens into the bath.
 - The porch bump-out exists. The walk-through found it framed off bare concrete, 12 feet wide and about 2 deep, with fiberglass between the joists and a dark band at the base of the wall. It holds the putting basket. The dark band gets a moisture meter before anything covers it.
 - The panels. One sits on the studio's far wall, the other on the finished room's garage wall, so the two face each other across the basement. Both keep their working space.
-- Insulation. The utility walls have fiberglass in the stud bays. The rest of the perimeter is bare concrete behind the studs and needs insulation before drywall. The sellers framed the perimeter and some partitions but never finished the drywall, so their framing gets checked against the tape before any of it is kept.
+- Insulation. The utility walls have fiberglass in the stud bays. The rest of the perimeter is bare concrete behind the studs and needs insulation before drywall. The sellers framed the whole perimeter, so every foundation wall already has its 2x4 wall and needs only insulation and drywall. Only the walls off the foundation get framed new; the sellers' few partitions get checked against the tape before any of them is kept.
 - Lighting. One pull-chain bulb lights the rear corner. Every room gets its own lights and outlets at its rough-in.
 
 ## How the rooms work
@@ -56,4 +56,4 @@ No bar for now; Nick took it out on November 6. A capped water line still goes i
 - Where the south beam crosses the stair, since a beam at the landing's height would not clear a head, so one of the two is drawn a foot or two off.
 - The rough-in's center to the stair stringers and to the wall behind it.
 - The two small high windows in the far wall, their sizes and where each one sits, for the permit drawing.
-- Which of the sellers' partitions sit on the taped lines and can stay.
+- Which of the sellers' partitions sit on the taped lines and can stay, and whether their foundation framing sits on treated plates.

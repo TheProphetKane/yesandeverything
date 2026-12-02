@@ -1,6 +1,6 @@
 # The D&D room build
 
-The D&D room is the first basement room the family builds, on its own permit, starting the week of December 2, 2026. It comes to about $6,460 to $8,490: $6,150 to $8,040 in materials, $220 to $360 in tools, and the permit at $85 to $90. Nobody is hired. Nick and Bill frame and finish it with the family. AJ, an electrician, wires it. Each line below says where its price came from: most were read at the O'Fallon Lowe's on December 2, a few come from the family's cost sheet of November 2, and the rest are estimates to check on the shelf.
+The D&D room is the first basement room the family builds, on its own permit, starting the week of December 2, 2026. It comes to about $5,920 to $8,130: $5,610 to $7,680 in materials, $220 to $360 in tools, and the permit at $85 to $90. Nobody is hired. Nick and Bill frame and finish it with the family. AJ, an electrician, wires it. Each line below says where its price came from: most were read at the O'Fallon Lowe's on December 2, a few come from the family's cost sheet of November 2, and the rest are estimates to check on the shelf.
 
 {{dnd-room}}
 
@@ -8,7 +8,7 @@ The D&D room is the first basement room the family builds, on its own permit, st
 
 The studio is 11.4 by 15.9 feet in the front corner on the far side, through a sound wall from the office. The two rooms share a wall with a closet on each side. A short passage between the closets holds the connecting door, at the foundation end.
 
-- **Foundation walls.** The far wall, about 18.5 feet counting the passage, with the room's one small high window; the street wall, 11.4 feet, has none. Foam board glued to the concrete, a 2x4 wall in front of it, R-15 mineral wool in the bays.
+- **Foundation walls.** The far wall, about 18.5 feet counting the passage, with the room's one small high window; the street wall, 11.4 feet, has none. The sellers' 2x4 walls already stand in front of both, so these get no new framing. Foam board is cut to fit between their studs, tight to the concrete, its edges sealed with spray foam. R-15 mineral wool fills the bays.
 - **Sound walls.** The hall wall, about 16.4 feet with the 36-inch studio door, and the center of the shared wall, about 11.4 feet with the 32-inch door at the foundation end. Staggered 2x4 studs on 2x6 plates, mineral wool, 5/8-inch drywall on both faces.
 - **Closets.** Both 24 inches deep: about 7 feet of front in the studio, between the boxed post and the passage, for the minis. The office's, about 8 feet, waits for the office build; the drawings keep it so the shared wall leaves room for it.
 - **Ceiling.** A drop grid with sound-rated tiles and mineral wool between the joists above it. The south steel beam crosses the studio about 2 feet in from the shared wall, right over the closet front, so it gets boxed and the closet front stops under it.
@@ -26,17 +26,17 @@ The permit comes first, and the city takes 5 to 7 business days to approve one, 
 - Tape every wall line on the slab. Then walk the taped room together and check the table's clearances.
 - Measure the ceiling height in three places. Every amount here assumes 8-foot walls.
 - Tape a 2-foot square of plastic to the slab and another to the far wall for 48 hours. Beads of water under either one mean that surface gets sealed first.
-- Check which of the sellers' studs sit on the taped lines and can stay.
-- File the permit, declared at the materials cost, about $6,200 to $8,000. Wentzville Building answers questions at (636) 327-5101.
+- Check the sellers' framing on the two foundation walls: plumb studs, nothing loose, the bottom plates pressure-treated or on a sill gasket.
+- File the permit, declared at the materials cost, about $5,600 to $7,700. Wentzville Building answers questions at (636) 327-5101.
 - Book AJ for the rough wiring, and ask the city whether he wires under Nick's homeowner permit or his own license.
 
 ## Takeoff
 
-About 80 feet of wall in all, at 8 feet tall: about 360 square feet of 5/8-inch drywall, 410 of 1/2-inch, 600 of mineral wool and 260 of foam board. Those counts and the prices below still carry the office closet, which now waits for the office: buy about 9 fewer studs and two fewer sheets of 1/2-inch drywall, roughly $70 to $100 less, an estimate.
+About 80 feet of wall in all, at 8 feet tall. About 30 feet of it, the two foundation walls, the sellers framed already; only the walls off the foundation get new framing. The room takes about 360 square feet of 5/8-inch drywall, 350 of 1/2-inch, 600 of mineral wool and 260 of foam board. The office closet waits for the office, so none of its studs or drywall are counted here.
 
 | Part | Length | Build | Drywall |
 |---|---|---|---|
-| Far foundation wall | About 18.5 feet, counting the passage, small high window | Foam board, 2x4 studs 16 inches on center, R-15 mineral wool | 1 face plus window returns, 148 square feet |
+| Far foundation wall | About 18.5 feet, counting the passage, small high window | The sellers' 2x4 wall, already up; foam board cut between its studs, R-15 mineral wool | 1 face plus window returns, 148 square feet |
 | Street foundation wall | 11.4 feet, no window | Same as the far wall | 1 face, 92 square feet |
 | Hall wall | About 16.4 feet, 36-inch door | Staggered 2x4 studs on 2x6 plates, sound batts | 2 faces, 218 square feet of 5/8-inch |
 | Center of the shared wall | About 11.4 feet, 32-inch door at the foundation end | Same as the hall wall | 2 faces, 142 square feet of 5/8-inch |
@@ -49,40 +49,42 @@ About 80 feet of wall in all, at 8 feet tall: about 360 square feet of 5/8-inch 
 
 Lowe's means the O'Fallon store's listed price on December 2, 2026. The cost sheet is the family's study of November 2. An estimate is a usual big-box price, so check the tag before buying. Prices move week to week.
 
-### Framing: $800 to $870
+### Framing: $600 to $670
+
+Only the walls off the foundation: the two sound walls, the minis closet, the post box and the beam soffit. The sellers' walls on the foundation stay, which takes about 37 studs, 8 top plates and 5 treated bottom plates off the first count, the office closet's share among them.
 
 | Item | Quantity | Each | Total | Source |
 |---|---|---|---|---|
-| 2x4 studs, 92-5/8 inch precut, kiln-dried #2 prime | 110 | $3.65 | $402 | Lowe's |
-| 2x4x8 for top plates, blocking and fire blocking | 18 | $3.78 | $68 | Lowe's |
+| 2x4 studs, 92-5/8 inch precut, kiln-dried #2 prime | 73 | $3.65 | $266 | Lowe's |
+| 2x4x8 for top plates, blocking and fire blocking | 10 | $3.78 | $38 | Lowe's |
 | 2x6x8 for sound wall ends, door framing and headers | 16 | $6.48 | $104 | Lowe's |
 | 2x6x12 for sound wall top plates | 3 | $10 to $13 | $30 to $39 | Estimate |
-| Pressure-treated 2x4x8 for bottom plates on the slab | 8 | $5.60 | $45 | Lowe's |
+| Pressure-treated 2x4x8 for bottom plates on the slab | 3 | $5.60 | $17 | Lowe's |
 | Pressure-treated 2x6x12 for sound wall bottom plates | 3 | $13 to $16 | $39 to $48 | Estimate |
 | Powder-actuated nailer with 100 pins and loads | 1 kit | | $60 to $80 | Estimate |
 | Sill seal foam, 3.5 and 5.5 inch rolls | 2 | | $15 to $25 | Estimate |
-| Framing nails or 3-inch construction screws | | | $40 to $60 | Estimate |
+| Framing nails or 3-inch construction screws | | | $30 to $50 | Estimate |
 
-### Insulation and sealing: $1,280 to $1,380
+### Insulation and sealing: $1,320 to $1,420
 
 | Item | Quantity | Each | Total | Source |
 |---|---|---|---|---|
-| 1-inch faced foam board, 4x8, for the foundation walls and rim joist | 9 | $18.48 | $166 | Lowe's |
+| 1-inch faced foam board, 4x8, cut to fit between the sellers' studs and into the rim joist | 9 | $18.48 | $166 | Lowe's |
 | Foam board adhesive | 6 tubes | $5 to $7 | $30 to $42 | Estimate |
 | Foam seam tape | 1 roll | | $10 to $15 | Estimate |
-| Spray foam for the rim joist's edges and gaps | 4 cans | $8 to $10 | $32 to $40 | Estimate |
+| Spray foam for the foam board's edges, the rim joist and the gaps | 8 cans | $8 to $10 | $64 to $80 | Estimate |
 | ROCKWOOL Comfortbatt R-15 for 2x4 walls, 59.7 square feet a bag | 4 | $84.98 | $340 | Lowe's |
 | ROCKWOOL Safe'n'Sound, 59.7 square feet a bag | 7 | $84.98 | $595 | Lowe's |
 | Support wires for the ceiling batts | 1 pack | | $10 to $15 | Estimate |
 | Fire caulk | 2 tubes | $10 to $15 | $20 to $30 | Estimate |
 | Acoustical sealant, and putty pads for the boxes in the sound walls | | | $80 to $140 | Estimate |
 
-### Drywall: $610 to $690
+### Drywall: $590 to $660
 
 | Item | Quantity | Each | Total | Source |
 |---|---|---|---|---|
 | 5/8-inch Type X, 4x8, for the sound walls | 13 | $16.58 | $216 | Lowe's |
-| 1/2-inch regular, 4x8, for everything else | 15 | $13.98 | $210 | Lowe's |
+| 1/2-inch regular, 4x8, for everything else | 13 | $13.98 | $182 | Lowe's |
 | Premixed joint compound, 4.5-gallon box | 3 | $18 to $25 | $54 to $75 | Estimate |
 | Setting compound, 18-pound bag | 1 | | $15 to $20 | Estimate |
 | Paper tape and corner bead | | | $60 to $80 | Estimate |
@@ -197,9 +199,9 @@ Where it can save: borrow every tool that can be borrowed and make the acoustic 
 
 1. Clear, measure, tape the layout, and run the moisture test. Sump pump in, if it isn't.
 2. File the permit and book AJ.
-3. Glue foam board to the two foundation walls and tape the seams. Cut foam into the rim joist above them and seal its edges with spray foam.
+3. Check the sellers' framing on the two foundation walls. Cut foam board to fit between their studs, tight to the concrete, then seal every edge with spray foam. Cut foam into the rim joist above them the same way.
 4. Snap lines on the slab. Pressure-treated bottom plates go down on sill seal, pinned to the concrete.
-5. Frame in this order: the foundation walls, the hall sound wall, the center sound wall with the 32-inch door at the foundation end, the studio's closet front, the post box, and the beam soffit. Leave the office closet's footprint clear. Where a top plate runs parallel to the joists, nail blocking between the joists first. Keep the two stud rows of each sound wall from touching anywhere but the plates.
+5. The foundation walls are framed already. Frame the rest in this order: the hall sound wall, the center sound wall with the 32-inch door at the foundation end, the studio's closet front, the post box, and the beam soffit. Leave the office closet's footprint clear. Where a top plate runs parallel to the joists, nail blocking between the joists first. Keep the two stud rows of each sound wall from touching anywhere but the plates.
 6. AJ runs the rough wiring. The supply and return ducts go in the same week.
 7. Fire caulk every hole through a plate. Stuff mineral wool where each foundation wall meets the joists, as fire blocking.
 8. The city's rough inspection.
