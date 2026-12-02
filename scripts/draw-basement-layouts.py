@@ -14,8 +14,10 @@ wall (one in the office, one in the studio; none in the front wall, Nick, Decemb
 wall, the sump pit hard in the foundation corner, the finished room at the stair's foot with its reach-in
 closet and its step, the two electrical panels and the two staggered posts under the far beam. Positions
 marked "about" come from Kane's marked-up plan of November 5 at 20:05, the walk-through video and the
-photos, not a tape, and move when the basement is cleared and measured. Shelf bays are 2 feet deep and hold 27-gallon bins (31 by 20 inches) three across every
-8 feet, four tiers high.
+photos, not a tape, and move when the basement is cleared and measured. Layout 1's bin room holds Nick's plan of
+December 2: two tote shelf units, 32 inches deep, one tote to a bay and four high (a 4 by 4 and a 3 by 4, 28
+totes), and a shelf for cardboard boxes. Layout 2's shelf bays are 2 feet deep and hold 27-gallon bins (31 by 20
+inches) three across every 8 feet, four tiers high.
 """
 
 import html
@@ -121,6 +123,23 @@ class Plan:
         cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
         rot = "" if horiz else f' transform="rotate(-90 {X(cx):.1f} {Y(cy):.1f})"'
         self.over.append(f'<text x="{X(cx):.1f}" y="{Y(cy) + 4:.1f}" font-size="10" font-weight="700" fill="#14532d" text-anchor="middle"{rot}>{bins} bins</text>')
+
+    def totes(self, x0, y0, x1, y1, bays):
+        """A tote shelf unit seen from above, `bays` totes across and four high, each tote sliding out of the
+        long side that faces the room. Counts its totes."""
+        horiz = (x1 - x0) >= (y1 - y0)
+        self.shelves.append(bays * TIERS)
+        self.over.append(f'<rect x="{X(x0):.1f}" y="{Y(y0):.1f}" width="{(x1 - x0) * S:.1f}" height="{(y1 - y0) * S:.1f}" fill="#bbf7d0" stroke="#15803d" stroke-width="1.2"/>')
+        for k in range(1, bays):
+            if horiz:
+                xx = x0 + k * (x1 - x0) / bays
+                self.over.append(f'<line x1="{X(xx):.1f}" y1="{Y(y0):.1f}" x2="{X(xx):.1f}" y2="{Y(y1):.1f}" stroke="#15803d" stroke-width="0.8"/>')
+            else:
+                yy = y0 + k * (y1 - y0) / bays
+                self.over.append(f'<line x1="{X(x0):.1f}" y1="{Y(yy):.1f}" x2="{X(x1):.1f}" y2="{Y(yy):.1f}" stroke="#15803d" stroke-width="0.8"/>')
+        cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
+        rot = "" if horiz else f' transform="rotate(-90 {X(cx):.1f} {Y(cy):.1f})"'
+        self.over.append(f'<text x="{X(cx):.1f}" y="{Y(cy) + 4:.1f}" font-size="10" font-weight="700" fill="#14532d" text-anchor="middle"{rot}>{bays} by 4: {bays * TIERS} totes</text>')
 
     def thing(self, x0, y0, x1, y1, text, fill="#ffffff", stroke="#64748b", size=10, rx=3):
         self.over.append(f'<rect x="{X(x0):.1f}" y="{Y(y0):.1f}" width="{(x1 - x0) * S:.1f}" height="{(y1 - y0) * S:.1f}" rx="{rx}" fill="{fill}" stroke="{stroke}" stroke-width="1.2"/>')
@@ -305,23 +324,29 @@ def corner_studio(p):
     p.note(4.6, 3.75, "speakers on the ceiling", 7, "#4c1d95")
 
 
+UNIT_DEEP = 32 / 12   # a tote shelf unit's depth, the tote's length plus the rails
+
+
 def corner_bins(p):
-    """Layout A: the rear corner on the garage side holds the bins instead, since the play room cannot sit next
-    to the furnace. Shelves on three walls around the sump closet and the door."""
-    p.room("Bin room", "storage", [(X0, Y0, 11.4, 9.1), (X0, 9.1, 9.0, 16.6)], (6.1, 9.3), compact=True)
-    p.wall(11.4, Y0, 12.0, 5.6)
-    p.wall(11.4, 8.6, 12.0, 9.1)
-    p.wall(9.0, 9.1, 9.4, 13.6)
+    """Layout A: the rear corner on the garage side holds the bins, as Nick set it out on December 2. A shelf
+    for cardboard boxes runs along the garage wall, opposite the utilities. The 4 by 4 tote shelf, 95-1/2
+    inches wide, stands on the rear wall, to the right coming in the door, so the east wall is framed just past
+    its end. The 3 by 4, 72 inches wide, stands on the wall shared with the craft room, which is why the
+    utility door moves to the north end of its wall and swings out into the bin room above it. The box shelf
+    stops where the 3 by 4 starts, since past that line its front would face the tote shelf's end."""
+    p.room("Bin room", "storage", [(X0, Y0, 11.65, 9.1), (X0, 9.1, 9.0, 16.6)], (6.3, 7.3), compact=True)
+    p.wall(11.65, Y0, 12.25, 5.6)
+    p.wall(11.65, 8.6, 12.25, 9.1)
+    p.wall(9.0, 9.1, 9.4, 9.55)
+    p.wall(9.0, 12.05, 9.4, 16.6)
     p.wall(9.0, 9.1, 15.0, 9.5)
-    p.door(11.7, 8.6, 3.0, 0, -90)
+    p.door(11.95, 8.6, 3.0, 0, -90)
     sump_closet(p)
-    p.shelf(3.65, Y0, 9.4, Y0 + 2.0)
-    p.shelf(X0, 6.5, X0 + 2.0, 16.6)
-    p.shelf(2.75, 14.6, 6.4, 16.6)
-    p.note(7.9, 14.9, "utility door", 6, "#334155")
-    p.shelf(9.4, Y0, 11.4, 5.3)
-    p.note(5.9, 12.0, "the furnace is through this wall,", 7, "#166534")
-    p.note(5.9, 12.7, "which is why the bins are here", 7, "#166534")
+    p.totes(3.65, Y0, 3.65 + 95.5 / 12, Y0 + UNIT_DEEP, 4)
+    p.totes(3.0, 16.6 - UNIT_DEEP, 9.0, 16.6, 3)
+    p.thing(X0, 6.4, X0 + 2.25, 16.6 - UNIT_DEEP, "", "#fef9c3", "#a16207", 8, 1)
+    p.vnote(X0 + 1.12, (6.4 + 16.6 - UNIT_DEEP) / 2, "box shelf: cardboard boxes", 8, "#713f12")
+    p.note(7.6, 11.3, "utility door", 6, "#334155")
 
 
 def finished_room(p, use, utility_door=False):
@@ -335,7 +360,7 @@ def finished_room(p, use, utility_door=False):
     if use == "bins":
         p.room("Bin room, the finished room", "storage", rects, (6.6, 28.3), compact=True)
     else:
-        p.room("Play room, the finished room", "lounge", rects, (6.6, 28.3), compact=True)
+        p.room("Craft room", "lounge", rects, (6.6, 28.3), compact=True)
     p.wall(X0, 16.6, 9.4, 17.0)
     if utility_door:
         p.wall(9.0, 16.6, 9.4, 17.3)
@@ -353,7 +378,7 @@ def finished_room(p, use, utility_door=False):
     p.wall(10.3, 26.0, 12.0, 26.4)
     for a, b, off in ((20.6, 23.3, 0.0), (23.1, 25.8, 0.17)):
         p.over.append(f'<line x1="{X(10.42 + off):.1f}" y1="{Y(a):.1f}" x2="{X(10.42 + off):.1f}" y2="{Y(b):.1f}" stroke="#334155" stroke-width="2"/>')
-    p.vnote(11.25, 23.2, "closet, doors gone", 7, "#334155")
+    p.vnote(11.25, 23.2, "closet: craft supplies" if use == "craft" else "closet, doors gone", 7, "#334155")
     p.note(8.9, 20.95, "steps in", 6, "#475569", "end")
     # the panel on the garage wall, its working space kept clear
     p.thing(X0, 25.0, X0 + 0.4, 26.5, "", "#fde68a", "#b45309", 7, 1)
@@ -362,7 +387,8 @@ def finished_room(p, use, utility_door=False):
     p.note(2.6, 26.5, "kept clear", 7, "#92400e")
     # the framed opening on the north wall, above where the bed's head stands, to be filled in
     p.over.append(f'<rect x="{X(3.9):.1f}" y="{Y(17.0):.1f}" width="{2.0 * S:.1f}" height="{0.3 * S:.1f}" fill="none" stroke="#475569" stroke-width="1" stroke-dasharray="2,2"/>')
-    p.note(5.6, 20.9, "framed opening, centered, to be filled", 6, "#475569")
+    if use != "craft":
+        p.note(5.6, 20.9, "framed opening, centered, to be filled", 6, "#475569")
     if use == "bins":
         p.shelf(X0, 18.8, X0 + 2.0, 24.4)
         p.shelf(3.0, 17.3, 6.0, 19.3)
@@ -373,6 +399,25 @@ def finished_room(p, use, utility_door=False):
         p.shelf(3.0, 30.25, 11.6, Y1)
         p.shelf(X0, 27.6, X0 + 2.0, 30.25)
         p.note(6.6, 30.0, "counter out, shelves in", 7, "#166534")
+    elif use == "craft":
+        # the craft room for Nick's wife (Nick, December 2): her corner desk and computer in the north-west
+        # corner, the 3D printers on the sellers' counter, the keyboard on the garage wall south of the panel's
+        # clear space, the easel in the open middle, supplies in the closet
+        pts = [(X0, 17.0), (6.0, 17.0), (6.0, 19.0), (2.75, 19.0), (2.75, 22.0), (X0, 22.0)]
+        d = " ".join(f"{X(x):.1f},{Y(y):.1f}" for x, y in pts)
+        p.over.append(f'<polygon points="{d}" fill="#fce7f3" stroke="#be185d" stroke-width="1.2"/>')
+        p.note(4.2, 18.25, "corner desk", 8, "#9d174d")
+        p.thing(0.9, 17.15, 1.7, 18.6, "PC", "#fbcfe8", "#be185d", 7)
+        p.over.append(f'<circle cx="{X(3.9):.1f}" cy="{Y(20.4):.1f}" r="{0.85 * S:.1f}" fill="#fdf2f8" stroke="#be185d" stroke-width="1.2"/>')
+        p.note(3.9, 20.65, "chair", 7, "#9d174d")
+        p.thing(6.4, 21.6, 8.4, 22.8, "easel", "#ffffff", "#be185d", 8)
+        p.note(7.4, 23.6, "room to step back", 7, "#9d174d")
+        p.note(7.0, 25.4, "no window: an air cleaner", 7, "#9d174d")
+        p.note(7.0, 26.1, "beside the printers", 7, "#9d174d")
+        p.thing(3.0, 30.3, 9.6, Y1 - 0.05, "3D printers on the counter", "#ffffff", "#be185d", 7)
+        p.thing(X0 + 0.02, 27.7, 1.85, 32.15, "", "#fce7f3", "#be185d", 7, 1)
+        p.vnote(1.3, 29.9, "keyboard", 7, "#9d174d")
+        p.thing(2.0, 28.9, 2.9, 31.0, "", "#ffffff", "#be185d", 7, 2)
     else:
         p.thing(1.6, 20.3, 7.4, 24.4, "play rug", "#fdf2f8", "#db2777", 10, 10)
         p.thing(3.0, 30.3, 9.6, Y1 - 0.05, "the counter stays: toy storage", "#ffffff", "#be185d", 7)
@@ -391,7 +436,7 @@ def utility(p, door="corner"):
     p.wall(14.6, 9.1, 15.0, 16.3)
     p.wall(12.3, 15.9, 15.0, 16.3)
     if door == "corner":
-        p.door(9.2, 16.2, 2.6, 180, 90)
+        p.door(9.2, 9.55, 2.5, 180, -90)
     else:
         p.door(9.2, 19.9, 2.6, 0, -90)
     p.thing(12.4, 12.2, 14.8, 15.5, "furnace", "#ffffff", "#334155", 8)
@@ -405,10 +450,10 @@ def utility(p, door="corner"):
     p.note(10.8, 19.3, "the stair", 7, "#334155")
 
 
-def lounge(p):
+def lounge(p, west=12.0):
     """The slider opens into the lounge; the couch backs onto the office wall and faces the room, so the corner
     room's door swings into open floor and the putter stands at the office door behind the couch's end."""
-    p.room("Lounge", "lounge", [(12.0, Y0, 23.4, 9.1), (15.0, 9.1, 20.4, 15.9)], (17.7, 12.0))
+    p.room("Lounge", "lounge", [(west, Y0, 23.4, 9.1), (15.0, 9.1, 20.4, 15.9)], (17.7, 12.0))
     p.thing(21.0, 1.6, 23.35, 7.6, "", "#fbcfe8", "#be185d", 9, 6)
     p.vnote(22.18, 4.6, "couch, facing the room", 8, "#9d174d")
     p.gear(16.6, 5.5, 1.5, "gear table")
@@ -554,7 +599,7 @@ def structure(p):
     finished room. Where the south beam clears the stair gets taped."""
     for y in BEAMS:
         p.over.append(f'<line x1="{X(X0):.1f}" y1="{Y(y):.1f}" x2="{X(X1):.1f}" y2="{Y(y):.1f}" stroke="#334155" stroke-width="1.6" stroke-dasharray="9,5" opacity="0.75"/>')
-    p.note(6.6, 14.1, "steel beam, left to right, about", 7, "#334155")
+    p.note(6.0, 13.6, "steel beam, left to right, about", 7, "#334155")
     p.note(21.9, 19.6, "beam, about", 6, "#334155")
     for x, y in POSTS:
         p.over.append(f'<rect x="{X(x) - 4:.1f}" y="{Y(y) - 4:.1f}" width="8" height="8" fill="#334155" stroke="#ffffff" stroke-width="1"/>')
@@ -563,7 +608,7 @@ def structure(p):
 
 def shared(p, studio_in_front):
     utility(p, door="corner" if studio_in_front else "finished")
-    lounge(p)
+    lounge(p, 12.25 if studio_in_front else 12.0)
     hall(p)
     office(p, sound=studio_in_front, studio_door=studio_in_front)
     bath(p)
@@ -583,10 +628,10 @@ def layout_utility():
 
 def layout_office():
     """Layout A: the studio in the front corner beside the office, the bins in the rear corner by the
-    utilities, since the play room cannot sit next to the furnace, and the finished room as the play room."""
-    p = Plan("office", "The basement with the D&D studio by the office: studio, office, bins by the utilities, the finished room as the play room, the lane")
+    utilities, and the finished room as the craft room for Nick's wife."""
+    p = Plan("office", "The basement with the D&D studio by the office: studio, office, bins by the utilities, the finished room as the craft room, the lane")
     corner_bins(p)
-    finished_room(p, "play")
+    finished_room(p, "craft")
     front_studio(p)
     shared(p, True)
     return p

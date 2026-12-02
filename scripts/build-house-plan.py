@@ -22,7 +22,7 @@ rest fold under it, opened by the row's button. Any other table becomes cards on
 with its column.
 A line holding {{floor-plans}} becomes the plan's picture gallery; a line holding a FIGURES key in braces
 becomes that drawing: {{layout-office}} from scripts/draw-basement-layouts.py, {{main-floor}} and
-{{upper-floor}} from scripts/draw-house-floors.py, {{dnd-room}} and {{tote-shelf}} from
+{{upper-floor}} from scripts/draw-house-floors.py, {{dnd-room}}, {{tote-shelf}} and {{box-shelf}} from
 scripts/draw-house-builds.py. Pictures open in a pop-out over the page, or full size in a new tab without
 scripts.
 """
@@ -70,7 +70,7 @@ PLAN_GALLERY = [
         "page": "basement/",
         "title": "The basement",
         "text": "The layout Nick chose: the D&D studio beside the office with a door between them, the bins "
-                "by the utilities, the finished room as the play room, the lounge and the 25-foot putting lane.",
+                "by the utilities, the finished room as the craft room, the lounge and the 25-foot putting lane.",
     },
     {
         "thumb": "dnd-room/dnd-room.svg",
@@ -82,9 +82,9 @@ PLAN_GALLERY = [
     {
         "thumb": "bins/tote-shelf.svg",
         "page": "bins/",
-        "title": "The bin shelves",
-        "text": "Lowe's tote shelf, sized for the Sterilite 27-gallon totes: two units of 16, with the cut "
-                "list, the shopping list and the cost.",
+        "title": "The bin room shelves",
+        "text": "Lowe's tote shelf, sized for the Sterilite 27-gallon totes: a 4 by 4 and a 3 by 4 for 28 "
+                "totes, a shelf for cardboard boxes, the cut lists, the shopping list and the cost.",
     },
 ]
 
@@ -107,7 +107,7 @@ PAGES = [
         "src": ROOT / "docs" / "HOUSE-PLAN-BASEMENT-LAYOUTS.md",
         "out": ROOT / "house-plan" / "basement" / "index.html",
         "eyebrow": "The basement layout, 1 square to the foot",
-        "description": "The basement layout for the new house: the D&D studio beside the office, the bins by the utilities, the play room, the bath and the putting lane.",
+        "description": "The basement layout for the new house: the D&D studio beside the office, the bins by the utilities, the craft room, the bath and the putting lane.",
         "status_first": False,
     },
     {
@@ -120,8 +120,8 @@ PAGES = [
     {
         "src": ROOT / "docs" / "HOUSE-PLAN-BIN-SHELVES.md",
         "out": ROOT / "house-plan" / "bins" / "index.html",
-        "eyebrow": "Bin shelves for the Sterilite 27-gallon totes",
-        "description": "Tote shelves for the basement bin room: the drawing, the cut list, the shopping list with prices and the build steps.",
+        "eyebrow": "Bin room shelves: 28 totes and a wall of boxes",
+        "description": "Tote shelves and a box shelf for the basement bin room: the drawings, the cut lists, the shopping list with prices and the build steps.",
         "status_first": False,
     },
     {
@@ -640,7 +640,8 @@ FIGURES = {
     "main-floor": ("floors", "main.svg", "The main floor"),
     "upper-floor": ("floors", "upper.svg", "The upper floor"),
     "dnd-room": ("dnd-room", "dnd-room.svg", "The D&D room and the office, closets back to back"),
-    "tote-shelf": ("bins", "tote-shelf.svg", "One tote shelf unit, front and side"),
+    "tote-shelf": ("bins", "tote-shelf.svg", "The tote shelf units, front and side"),
+    "box-shelf": ("bins", "box-shelf.svg", "The cardboard box shelf, front and side"),
 }
 
 

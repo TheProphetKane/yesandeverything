@@ -1,6 +1,7 @@
-"""Draw the two build drawings for the house pages.
+"""Draw the build drawings for the house pages.
 
-    python scripts/draw-house-builds.py    writes house-plan/dnd-room/dnd-room.svg and house-plan/bins/tote-shelf.svg
+    python scripts/draw-house-builds.py    writes house-plan/dnd-room/dnd-room.svg, house-plan/bins/tote-shelf.svg
+                                           and house-plan/bins/box-shelf.svg
 
 The D&D room drawing is a plan view of the studio and the office in the chosen basement layout, turned so the
 far foundation wall is at the top: the two closets back to back on the shared wall, the 32-inch connecting door
@@ -9,8 +10,9 @@ Sizes follow docs/HOUSE-PLAN-BASEMENT-LAYOUTS.md and are about until the slab is
 
 The tote shelf is Lowe's tote shelf (lowes.com/n/how-to/tote-shelves) resized for the Sterilite 27-gallon tote,
 30-1/2 by 20-5/8 by 15-1/4 inches outside: the ladders 22 inches apart instead of 21, the tiers 16-1/2 inches
-apart instead of 15, so the posts grow to 67-1/4 inches and the beams to 95-1/2. One unit holds 16 totes.
-scripts/build-house-plan.py places both drawings through its FIGURES table.
+apart instead of 15, so the posts grow to 67-1/4 inches and the beams to 95-1/2. The 4 by 4 unit holds 16
+totes; the 3 by 4, 72 inches wide, holds 12. The box shelf is a plain 2x4 and OSB shelf for cardboard boxes.
+scripts/build-house-plan.py places the drawings through its FIGURES table.
 """
 
 from pathlib import Path
@@ -112,7 +114,7 @@ def tote_shelf():
     tall = height + 2 * beam_h
     Y = lambda inch: base - inch * k
     out = [
-        text(24, 30, "One tote shelf unit: 16 Sterilite 27-gallon totes, four across and four high", 15, INK, weight="700"),
+        text(24, 30, "Two tote shelf units: the 4 by 4 shown, 16 totes; the 3 by 4 holds 12", 15, INK, weight="700"),
         text(24, 50, "Lowe's tote shelf, resized for the Sterilite tote. Build one bay first and hang a tote in it "
                      "before cutting the rest."),
         text(fx + width * k / 2, 78, "Front", 13, INK, "middle", "700"),
@@ -142,7 +144,13 @@ def tote_shelf():
     # dimensions on the front view
     dim_y = base + 22
     out.append(f'<line x1="{fx:.1f}" y1="{dim_y}" x2="{fx + width * k:.1f}" y2="{dim_y}" stroke="{QUIET}" stroke-width="1"/>')
-    out.append(text(fx + width * k / 2, dim_y + 15, "95-1/2 in wide, five ladders 22 in apart", fill=INK, anchor="middle"))
+    out.append(text(fx + width * k / 2, dim_y + 15, "4 by 4: 95-1/2 in wide, five ladders 22 in apart", fill=INK, anchor="middle"))
+    short = 3 * (post + gap) + post  # the 3 by 4 stops at the fourth ladder
+    out.append(f'<line x1="{fx + short * k:.1f}" y1="{Y(tall) - 6:.1f}" x2="{fx + short * k:.1f}" y2="{base + 6:.1f}" '
+               f'stroke="{QUIET}" stroke-width="1" stroke-dasharray="4 3"/>')
+    out.append(f'<line x1="{fx:.1f}" y1="{dim_y + 30}" x2="{fx + short * k:.1f}" y2="{dim_y + 30}" stroke="{QUIET}" stroke-width="1"/>')
+    out.append(f'<line x1="{fx + short * k:.1f}" y1="{dim_y + 25}" x2="{fx + short * k:.1f}" y2="{dim_y + 35}" stroke="{QUIET}" stroke-width="1"/>')
+    out.append(text(fx + short * k / 2, dim_y + 45, "3 by 4: 72 in wide, four ladders", fill=INK, anchor="middle"))
     hx = fx - 14
     out.append(f'<line x1="{hx}" y1="{Y(0):.1f}" x2="{hx}" y2="{Y(tall):.1f}" stroke="{QUIET}" stroke-width="1"/>')
     out.append(text(hx - 6, Y(tall / 2), "74-1/4 in tall, beams included", 11, INK, "middle", rotate=-90))
@@ -166,7 +174,60 @@ def tote_shelf():
     out.append(f'<line x1="{sx:.1f}" y1="{dim_y}" x2="{sx + depth * k:.1f}" y2="{dim_y}" stroke="{QUIET}" stroke-width="1"/>')
     out.append(text(sx + depth * k / 2, dim_y + 15, "32 in deep", fill=INK, anchor="middle"))
     out.append(text(sx, dim_y + 38, "From the post bottom, 16-1/2 in apart.", 11))
-    return svg(sx + depth * k + 150, base + 66, "One tote shelf unit for 16 Sterilite 27-gallon totes, front and side", out)
+    return svg(sx + depth * k + 150, base + 82, "The tote shelf units for 28 Sterilite 27-gallon totes, front and side", out)
+
+def box_shelf():
+    """The shelf for cardboard boxes on the bin room's garage wall: 90 inches long, boards 24 deep, six legs
+    outside four 2x4 frames, 23/32 OSB boards on the frames, the frame tops at 4, 27, 50 and 73 inches."""
+    k = 4.6
+    length, deep, leg_h, leg_w, leg_t, rail_h, board = 90.0, 24.0, 73.0, 3.5, 1.5, 3.5, 0.75
+    tops = (4.0, 27.0, 50.0, 73.0)
+    legs = (0.0, (length - leg_w) / 2, length - leg_w)
+    fx, base = 70, 440
+    Y = lambda inch: base - inch * k
+    out = [
+        text(24, 30, "The box shelf: four shelves of cardboard boxes on the garage wall", 15, INK, weight="700"),
+        text(24, 50, "2x4 frames and legs, 23/32 in OSB boards. Measure the tallest box before setting the frames."),
+        text(fx + length * k / 2, 78, "Front", 13, INK, "middle", "700"),
+    ]
+    for t in tops:  # each frame's front rail, the board on top of it
+        out.append(f'<rect x="{fx:.1f}" y="{Y(t):.1f}" width="{length * k:.1f}" height="{rail_h * k:.1f}" '
+                   f'fill="{WOOD}" stroke="{EDGE}" stroke-width="1"/>')
+        out.append(f'<rect x="{fx:.1f}" y="{Y(t + board):.1f}" width="{length * k:.1f}" height="{board * k:.1f}" '
+                   f'fill="#e3c48e" stroke="{EDGE}" stroke-width="0.8"/>')
+    for t in tops[:3]:  # medium moving boxes, 18 wide and 16 tall, four to a shelf
+        for i in range(4):
+            bx = 3.6 + i * 21.6
+            out.append(f'<rect x="{fx + bx * k:.1f}" y="{Y(t + board + 16):.1f}" width="{18 * k:.1f}" '
+                       f'height="{16 * k:.1f}" fill="#f1e2c6" stroke="#a0784a" stroke-width="1"/>')
+    for lx in legs:
+        out.append(f'<rect x="{fx + lx * k:.1f}" y="{Y(leg_h):.1f}" width="{leg_w * k:.1f}" height="{leg_h * k:.1f}" '
+                   f'fill="{WOOD}" stroke="{EDGE}" stroke-width="1"/>')
+    dim_y = base + 22
+    out.append(f'<line x1="{fx:.1f}" y1="{dim_y}" x2="{fx + length * k:.1f}" y2="{dim_y}" stroke="{QUIET}" stroke-width="1"/>')
+    out.append(text(fx + length * k / 2, dim_y + 15, "90 in long, legs at both ends and the middle", fill=INK, anchor="middle"))
+    hx = fx - 14
+    out.append(f'<line x1="{hx}" y1="{Y(0):.1f}" x2="{hx}" y2="{Y(leg_h + board):.1f}" stroke="{QUIET}" stroke-width="1"/>')
+    out.append(text(hx - 6, Y((leg_h + board) / 2), "73-3/4 in tall with the top board", 11, INK, "middle", rotate=-90))
+
+    # the side view: the front and back legs, each frame seen from its end, the frame tops called out
+    sx = fx + length * k + 70
+    full = deep + 2 * leg_t
+    out.append(text(sx + full * k / 2, 78, "Side", 13, INK, "middle", "700"))
+    for t in tops:
+        out.append(f'<rect x="{sx + leg_t * k:.1f}" y="{Y(t):.1f}" width="{deep * k:.1f}" height="{rail_h * k:.1f}" '
+                   f'fill="{WOOD}" stroke="{EDGE}" stroke-width="1"/>')
+        out.append(f'<rect x="{sx + leg_t * k:.1f}" y="{Y(t + board):.1f}" width="{deep * k:.1f}" height="{board * k:.1f}" '
+                   f'fill="#e3c48e" stroke="{EDGE}" stroke-width="0.8"/>')
+        out.append(text(sx + full * k + 8, Y(t) + 4, f"frame top at {t:.0f} in", 11, INK))
+    for px in (0, deep + leg_t):
+        out.append(f'<rect x="{sx + px * k:.1f}" y="{Y(leg_h):.1f}" width="{leg_t * k:.1f}" height="{leg_h * k:.1f}" '
+                   f'fill="{WOOD}" stroke="{EDGE}" stroke-width="1"/>')
+    out.append(f'<line x1="{sx:.1f}" y1="{dim_y}" x2="{sx + full * k:.1f}" y2="{dim_y}" stroke="{QUIET}" stroke-width="1"/>')
+    out.append(text(sx + full * k / 2, dim_y + 15, "27 in deep, boards 24", fill=INK, anchor="middle"))
+    out.append(text(sx, dim_y + 38, "18-3/4 in clear between shelves.", 11))
+    return svg(sx + full * k + 150, base + 66, "The cardboard box shelf, front and side", out)
+
 
 
 def fraction(v):
@@ -182,7 +243,8 @@ def svg(w, h, label, parts):
 
 
 def main():
-    for rel, body in (("house-plan/dnd-room/dnd-room.svg", dnd_room()), ("house-plan/bins/tote-shelf.svg", tote_shelf())):
+    for rel, body in (("house-plan/dnd-room/dnd-room.svg", dnd_room()), ("house-plan/bins/tote-shelf.svg", tote_shelf()),
+                      ("house-plan/bins/box-shelf.svg", box_shelf())):
         out = ROOT / rel
         out.parent.mkdir(parents=True, exist_ok=True)
         out.write_text(body, encoding="utf-8", newline="\n")

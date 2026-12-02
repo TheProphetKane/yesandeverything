@@ -44,7 +44,7 @@ Each bedroom gets a new smoke alarm before the first night, and the hall's alarm
 
 {{layout-office}}
 
-The layout Nick chose for the basement: the D&D studio in the front corner beside the office, with a door between them, the bins in the corner by the utilities, and the finished room as the play room. Each room's size, what it holds, the stair, the furnace and the two posts are on [the basement page](../basement/). [The D&D room page](../dnd-room/) has that room's own drawing, its closets back to back on the office wall.
+The layout Nick chose for the basement: the D&D studio in the front corner beside the office, with a door between them, the bins in the corner by the utilities, and the finished room as the craft room. Each room's size, what it holds, the stair, the furnace and the two posts are on [the basement page](../basement/). [The D&D room page](../dnd-room/) has that room's own drawing, its closets back to back on the office wall.
 
 ## Who sleeps where
 

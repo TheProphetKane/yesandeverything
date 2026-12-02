@@ -1,28 +1,32 @@
-# The bin shelves
+# The bin room shelves
 
-Two shelf units hold the family's Sterilite 27-gallon totes in the basement's bin room, 16 to a unit, four across and four high. Lumber, screws and wall straps for both came to about $278 at the O'Fallon Lowe's on December 2, 2026; plan on $278 to $320, since prices move. The totes are already the family's, so they cost nothing here. Nick and Bill build them. They are furniture, not walls, so they need no permit and can go up right after move-in.
+The bin room holds 28 of the family's Sterilite 27-gallon totes on two tote shelf units, plus a shelf for the cardboard boxes that keep their things better than a tote would. The 4 by 4 unit, 16 totes, stands on the rear wall, to the right coming in the door. The 3 by 4, 12 totes, stands on the wall the bin room shares with the craft room. The box shelf runs along the garage wall, opposite the utilities. All three came to $414.52 at the O'Fallon Lowe's on December 2, 2026; plan on $415 to $480, since lumber prices move. The totes and the boxes are already the family's. Nick and Bill build them. They are furniture, not walls. No permit, so they can go up right after move-in.
 
 {{tote-shelf}}
 
-## Where the plan comes from
+## Where the tote shelves come from
 
-The design is Lowe's own tote shelf, from its how-to page at [lowes.com/n/how-to/tote-shelves](https://www.lowes.com/n/how-to/tote-shelves): five ladders of 2x4s, with each tote hanging by its lip on two rails like a drawer, so any tote slides out without moving the ones above it. Lowe's drew it for the Project Source Commander tote. The Sterilite 27-gallon tote is 30-1/2 by 20-5/8 by 15-1/4 inches outside, a little wider and taller, so this version changes three numbers:
+The design is Lowe's own tote shelf, from its how-to page at [lowes.com/n/how-to/tote-shelves](https://www.lowes.com/n/how-to/tote-shelves): ladders of 2x4s, five on the 4 by 4 and four on the 3 by 4, with each tote hanging by its lip on two rails like a drawer. Any tote slides out without moving the ones above it. Lowe's drew it for the Project Source Commander tote. The Sterilite 27-gallon tote is 30-1/2 by 20-5/8 by 15-1/4 inches outside, a little wider and taller, so this version changes three numbers:
 
 - the ladders stand 22 inches apart instead of 21, so the tote's lip clears the posts and rides on the rails;
 - the rails sit 16-1/2 inches apart instead of 15, so a lid clears the rail above it;
-- the posts grow to 67-1/4 inches and the top and bottom beams to 95-1/2.
+- the posts grow to 67-1/4 inches, the top and bottom beams to 95-1/2 on the 4 by 4 and 72 on the 3 by 4.
 
-Sterilite sells more than one 27-gallon tote, and they are close but not identical. Build one bay first, two ladders and their rails, and hang a real tote in it before cutting the rest. The lip has to rest on both rails, the body has to drop between them, and the lid has to clear the rail above by about an inch. If it rides differently, move the rail marks and keep them evenly spaced.
+Sterilite sells more than one 27-gallon tote. They are close, not identical. Build one bay first, two ladders and their rails, and hang a real tote in it before cutting the rest. The lip has to rest on both rails, the body has to drop between them, and the lid has to clear the rail above by about an inch. If it rides differently, move the rail marks. Keep them evenly spaced.
 
-Lowe's adds a warning worth keeping: the shelf is meant for sorted storage, and a tote packed to capacity overloads it. Heavy totes go on the bottom row, light ones up top, and the units are strapped to the wall.
+Lowe's adds a warning worth keeping: the shelf is meant for sorted storage, and a tote packed to capacity overloads it. Heavy totes go on the bottom row, light ones up top, and every unit is strapped to the wall.
 
-## Where they go
+## Where everything goes
 
-The bin room is the corner beside the utilities in [the basement layout](../basement/). One unit stands on the rear wall, the other on the garage wall. Both stay clear of the sump closet and the utility room's door. Each is 95-1/2 inches wide, 32 deep and 74-1/4 tall with its beams. The rear wall has about 8 feet 2 inches to spare beside the sump closet, so that unit fits with about 3 inches over; the tape settles it before cutting. Two units give 32 slots, against the 28 totes the plan has carried. If those foundation walls get insulated later, the units slide out for it.
+The bin room is the corner beside the utilities in [the basement layout](../basement/). Coming in from the lounge, the 4 by 4 stands to the right, on the rear wall. It runs from the sump closet toward the door. It is 95-1/2 inches wide, so the bin room's east wall gets framed at least 96 inches past the sump closet. Tape it first. The 3 by 4, 72 inches wide, stands on the craft room wall between the box shelf and the utility room. To make room, the utility door moves up its wall, to the north end. It swings out into the bin room, above the tote shelf.
 
-## Cut list, one unit
+The box shelf runs 7-1/2 feet along the garage wall, from just past the sump closet's door to the line where the 3 by 4 starts. Past that line its front would face the end of the tote shelf, so the corner behind it stays open, a spot about 2 feet by 2-1/2 for anything tall that fits neither a tote nor a box, like a step ladder or the vacuum. Each tote unit is 32 inches deep and 74-1/4 tall; the box shelf is 27 deep and 73-3/4 tall. Each tote needs about 3 feet of clear floor to slide out. Keep it clear.
 
-Two units need twice this.
+## Cut lists for the tote shelves
+
+Mark both posts of every ladder at 15, 31-1/2, 48 and 64-1/2 inches from the bottom. Square the marks across with a speed square, then set each rail's top edge on a mark. The two end ladders of each unit take rails on their inner face only. The middle ladders take rails on both faces. The 4 by 4 has three of them, the 3 by 4 two.
+
+### The 4 by 4, 16 totes
 
 | Piece | Cut | Count | From |
 |---|---|---|---|
@@ -31,33 +35,65 @@ Two units need twice this.
 | Top and bottom beam | 95-1/2 inches | 4 | One 2x4x8 each |
 | Back brace, corner to corner | About 114 inches, cut to fit | 1 | A 2x4x10 |
 
-Mark both posts of every ladder at 15, 31-1/2, 48 and 64-1/2 inches from the bottom, square the marks across with a speed square, and set each rail's top edge on a mark. The two end ladders take rails on their inner face only. The three middle ladders take rails on both faces.
+### The 3 by 4, 12 totes
 
-## Shopping list, both units
+| Piece | Cut | Count | From |
+|---|---|---|---|
+| Post | 67-1/4 inches | 8 | One 2x4x8 each |
+| Rail | 32 inches | 24 | Four to a 2x4x12 |
+| Top and bottom beam | 72 inches | 4 | One 2x4x8 each |
+| Back brace, corner to corner | About 95 inches, cut to fit | 1 | A 2x4x10 |
+
+## The box shelf
+
+{{box-shelf}}
+
+It is a plain 2x4 shelf with OSB boards: 90 inches long, the boards 24 deep, four shelves. Six legs, front and back at both ends and the middle, carry four 2x4 frames. The frame tops sit at 4, 27, 50 and 73 inches, which leaves 18-3/4 inches between a board and the frame above it. That clears small and medium moving boxes. Taller ones ride on top. If most of the boxes run taller, measure the tallest one. Space the frames 5 inches more than that, then build three shelves instead of four.
+
+| Piece | Cut | Count | From |
+|---|---|---|---|
+| Leg | 73 inches | 6 | One 2x4x8 each; each offcut gives one cross piece |
+| Long rail, front and back of a frame | 90 inches | 8 | One 2x4x8 each |
+| Cross piece | 21 inches | 20 | Six from the leg offcuts, the rest four to a 2x4x8 |
+| Board | 24 by 90 inches | 4 | Two OSB sheets, each ripped down the middle |
+
+The OSB that Lowe's stocks at 23/32 inch is tongue-and-groove subfloor. Ripped down the middle, each half keeps one tongue or groove edge, which goes to the back.
+
+## Shopping list for all three
 
 | Item | Quantity | Each | Total | Source |
 |---|---|---|---|---|
-| 2x4x96 kiln-dried #2 stud | 28 | $3.78 | $105.84 | Lowe's |
-| 2x4x12 fir, kiln-dried | 16 | $5.72 | $91.52 | Lowe's |
-| 2x4x10 southern yellow pine, kiln-dried | 2 | $5.58 | $11.16 | Lowe's |
-| #10 x 2-1/2 inch exterior wood screws, 365 to the box | 1 box | $29.98 | $29.98 | Lowe's |
-| #10 x 2-1/2 inch exterior wood screws, 80 to the box | 1 box | $13.98 | $13.98 | Lowe's |
-| Furniture wall straps, 2 to the pack | 2 packs | $12.52 | $25.04 | Lowe's |
-| Total | | | $277.52 | |
+| 2x4x96 kiln-dried #2 stud: 26 for the tote shelves, 18 for the box shelf | 44 | $3.78 | $166.32 | Lowe's |
+| 2x4x12 fir, kiln-dried, for the rails | 14 | $5.72 | $80.08 | Lowe's |
+| 2x4x10 southern yellow pine, kiln-dried, for the braces | 2 | $5.58 | $11.16 | Lowe's |
+| 23/32 inch 4x8 OSB subfloor, tongue and groove | 2 | $21.74 | $43.48 | Lowe's |
+| #10 x 2-1/2 inch exterior wood screws, 365 to the box | 2 boxes | $29.98 | $59.96 | Lowe's |
+| #8 x 1-5/8 inch deck screws, 160 to the box, for the boards | 1 box | $9.98 | $9.98 | Lowe's |
+| Furniture wall straps, 2 to the pack | 3 packs | $12.52 | $37.56 | Lowe's |
+| 3/16 by 1-3/4 inch concrete screw anchors, 8 to the pack | 1 pack | $5.98 | $5.98 | Lowe's |
+| Total | | | $414.52 | |
 
-Lowe's means the O'Fallon store's listed price on December 2, 2026. The two units take about 360 screws: four in every rail, two at each end of a beam where it meets a ladder, and two wherever the brace crosses one. Lowe's plan also lists four swivel casters a unit; these stand against the wall, so they leave them off.
+Lowe's means the O'Fallon store's listed price on December 2, 2026. The tote shelves take about 314 of the long screws: four in every rail, two at each end of a beam where it meets a ladder, two wherever the brace crosses one. The box shelf takes about 128 more, so two boxes cover both with spares. The anchors hold the straps on the two concrete walls; the 3 by 4's straps screw into the craft room wall's studs. Lowe's plan also lists four swivel casters a unit, which the family leaves off, since these units stand strapped against a wall and never need to roll anywhere.
 
 ## Tools
 
-A miter saw, a drill with a driver bit and a pilot bit, a tape measure, a speed square and a pencil. All of it is already in the family's garages; the D&D room's laser level makes the rail marks faster.
+A miter saw, a drill with a driver bit and a pilot bit, a tape measure, a speed square, a pencil. The box shelf adds one. A circular saw rips the OSB. The anchors want the hammer drill borrowed for the D&D room, with a 5/32-inch masonry bit. The D&D room's laser level makes the rail marks faster.
 
-## Build steps
+## Build steps for the tote shelves
 
-1. Cut every piece on the list. Double-check each measurement before the cut, since 32 rails at the wrong length is a lot of scrap.
-2. Build the two end ladders. Lay two posts side by side, mark them at 15, 31-1/2, 48 and 64-1/2 inches, and screw four rails across them, each rail's top edge on a mark, two pilot-drilled screws at each end.
-3. Build the three middle ladders the same way, with rails on both faces.
+1. Cut every piece on both cut lists. Double-check each measurement before the cut, since 56 rails at the wrong length is a lot of scrap.
+2. Build the end ladders, two for each unit. Lay two posts side by side, mark them at 15, 31-1/2, 48 and 64-1/2 inches, then screw four rails across them, each rail's top edge on a mark, two pilot-drilled screws at each end.
+3. Build the middle ladders the same way, three for the 4 by 4 and two for the 3 by 4, with rails on both faces.
 4. Hang one tote between an end ladder and a middle ladder clamped 22 inches apart. Change the spacing now if it does not ride right.
-5. Lay the two end ladders on their sides, rails facing in. Screw a bottom beam across their bottom ends and a top beam across their top ends, the beam's ends flush with the ladders' outer faces. A helper holds each ladder.
+5. Lay a unit's two end ladders on their sides, rails facing in. Screw a bottom beam across their bottom ends, then a top beam across their top ends, each beam's ends flush with the ladders' outer faces. A helper holds each ladder.
 6. Set the middle ladders inside, 22 inches apart post to post, checking each bay with a tote before screwing the beams to it. Then the other top and bottom beams.
 7. Screw the brace across the back, from the top of one end ladder to the bottom of the other, two screws wherever it crosses a ladder.
 8. Stand the unit up with a helper, set it in place on level floor, and strap it to the wall. Load the heavy totes on the bottom row.
+
+## Build steps for the box shelf
+
+1. Cut the legs, the rails and the cross pieces. Rip both OSB sheets down the middle, then cut the four halves to 90 inches.
+2. Build four frames. Set five cross pieces between two rails, one at each end, one in the middle, one centered in each half. Drive two long screws through the rail into each cross piece's end.
+3. Mark every leg at 4, 27, 50 and 73 inches from its bottom. Screw the legs to the outside of the rails, front and back, at both ends and the middle, each frame's top edge on its mark. Two screws hold a leg at every frame, while a helper keeps the frame level.
+4. Lay a board on each frame. Fix it with the short screws, about every 10 inches along the rails and into each cross piece.
+5. Stand the shelf against the garage wall, then strap it to the concrete with two anchors.
