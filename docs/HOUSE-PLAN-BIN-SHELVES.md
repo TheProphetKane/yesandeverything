@@ -1,6 +1,6 @@
 # The bin room shelves
 
-The bin room holds 28 of the family's Sterilite 27-gallon totes on two tote shelf units, plus a shelf for the cardboard boxes that keep their things better than a tote would. The 4 by 4 unit, 16 totes, stands on the rear wall, to the right coming in the door. The 3 by 4, 12 totes, stands on the wall the bin room shares with the craft room. The box shelf runs along the garage wall, opposite the utilities. All three came to $414.52 at the O'Fallon Lowe's on December 2, 2026; plan on $415 to $480, since lumber prices move. The totes and the boxes are already the family's. Nick and Bill build them. They are furniture, not walls. No permit, so they can go up right after move-in.
+The bin room holds 28 of the family's Sterilite 27-gallon totes on two tote shelf units, plus a shelf for the cardboard boxes that keep their things better than a tote would. The 4 by 4 unit, 16 totes, stands on the rear wall, to the right coming in the door. The 3 by 4, 12 totes, stands on the wall the bin room shares with the craft room. The box shelf runs along the garage wall, opposite the utilities. All three came to $414.52 at the O'Fallon Lowe's on December 2, 2026, all of it wood, screws and wall hardware with no tools to buy. Plan on $415 to $480, since lumber prices move. The totes and the boxes are already the family's. Nick and Bill build them. They are furniture, not walls. No permit, so they can go up right after move-in.
 
 {{tote-shelf}}
 
@@ -63,9 +63,9 @@ The OSB that Lowe's stocks at 23/32 inch is tongue-and-groove subfloor. Ripped d
 
 | Item | Quantity | Each | Total | Source |
 |---|---|---|---|---|
-| 2x4x96 kiln-dried #2 stud: 26 for the tote shelves, 18 for the box shelf | 44 | $3.78 | $166.32 | Lowe's |
-| 2x4x12 fir, kiln-dried, for the rails | 14 | $5.72 | $80.08 | Lowe's |
-| 2x4x10 southern yellow pine, kiln-dried, for the braces | 2 | $5.58 | $11.16 | Lowe's |
+| 2x4x8 stud: 26 for the tote shelves, 18 for the box shelf | 44 | $3.78 | $166.32 | Lowe's |
+| 2x4x12, for the rails | 14 | $5.72 | $80.08 | Lowe's |
+| 2x4x10, for the braces | 2 | $5.58 | $11.16 | Lowe's |
 | 23/32 inch 4x8 OSB subfloor, tongue and groove | 2 | $21.74 | $43.48 | Lowe's |
 | #10 x 2-1/2 inch exterior wood screws, 365 to the box | 2 boxes | $29.98 | $59.96 | Lowe's |
 | #8 x 1-5/8 inch deck screws, 160 to the box, for the boards | 1 box | $9.98 | $9.98 | Lowe's |
@@ -73,11 +73,11 @@ The OSB that Lowe's stocks at 23/32 inch is tongue-and-groove subfloor. Ripped d
 | 3/16 by 1-3/4 inch concrete screw anchors, 8 to the pack | 1 pack | $5.98 | $5.98 | Lowe's |
 | Total | | | $414.52 | |
 
-Lowe's means the O'Fallon store's listed price on December 2, 2026. The tote shelves take about 314 of the long screws: four in every rail, two at each end of a beam where it meets a ladder, two wherever the brace crosses one. The box shelf takes about 128 more, so two boxes cover both with spares. The anchors hold the straps on the two concrete walls; the 3 by 4's straps screw into the craft room wall's studs. Lowe's plan also lists four swivel casters a unit, which the family leaves off, since these units stand strapped against a wall and never need to roll anywhere.
+Lowe's means the O'Fallon store's listed price on December 2, 2026. Every piece of lumber is a plain construction 2x4, whatever species and grade the rack holds cheapest; Lowe's own plan asks for better wood than the job needs. Each 12-foot length yields four rails. An 8-foot stud makes only two once the saw takes its cut. The tote shelves take about 314 of the long screws: four in every rail, two at each end of a beam where it meets a ladder, two wherever the brace crosses one. The box shelf takes about 128 more, so two boxes cover both with spares. The anchors hold the straps on the two concrete walls; the 3 by 4's straps screw into the craft room wall's studs. Lowe's plan also lists four swivel casters a unit, which the family leaves off, since these units stand strapped against a wall and never need to roll anywhere.
 
 ## Tools
 
-A miter saw, a drill with a driver bit and a pilot bit, a tape measure, a speed square, a pencil. The box shelf adds one. A circular saw rips the OSB. The anchors want the hammer drill borrowed for the D&D room, with a 5/32-inch masonry bit. The D&D room's laser level makes the rail marks faster.
+Nothing to buy: every tool is already the family's. The job takes a miter saw, a circular saw for ripping the OSB, a driver with pilot bits, a hammer drill and 5/32-inch masonry bit for the anchors, a tape, a speed square and a pencil. A laser level makes the rail marks faster.
 
 ## Build steps for the tote shelves
 
