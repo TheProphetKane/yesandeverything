@@ -1,6 +1,6 @@
 # The house plan
 
-The house is ours. The family closed at the end of November. The utilities are in Nick's name now: Ameren, Spire, and the city's water, sewer, and trash. Move-in is Saturday, December 19. This page holds only the work still to do, in order, updated Wednesday, December 2, 2026. The family does every job itself, so each price is materials, tools and fees. The flooring and the paint are already paid for, planned outside this list. Finished work, the sale's papers and the inspection record are on [the closed work page](done/).
+The house is ours. The family closed at the end of November. The utilities are in Nick's name now: Ameren for gas and electric, the city for water and sewer, Meridian Waste for trash. Move-in is Saturday, December 19. This page holds only the work still to do, in order, updated Wednesday, December 2, 2026. The family does every job itself, so each price is materials, tools and fees. The flooring and the paint are already paid for, planned outside this list. Finished work, the sale's papers and the inspection record are on [the closed work page](done/).
 
 {{floor-plans}}
 
@@ -110,7 +110,7 @@ These wait until the basement is done, until the money is there, or until someth
 | Item | Fact | Source |
 |---|---|---|
 | The house | Burkemper Homes' Rockport plan, built in 2003. 2,523 square feet above grade. Four bedrooms, all upstairs, with two full baths and a half. | County assessor, builder's brochure |
-| Ownership | Closed at the end of November 2026 at $330,000. Ameren, Spire and the city's water, sewer and trash are in Nick's name. | The family |
+| Ownership | Closed at the end of November 2026 at $330,000. Every utility is in Nick's name: Ameren bills gas and electric, the City of Wentzville water and sewer by the month, Meridian Waste the trash by the quarter. | The family; Ameren's start-service form and the city's page, December 1 |
 | Roof and siding | The sellers' replacement of both, with transferable warranties, was the sale's condition. The warranty papers go in the house folder. | The contract |
 | Radon | The 48-hour test of November 3 to 5 averaged 10.4 picocuries per liter. The action level is 4.0. No system is in yet. County tests average 3.79, and about one house in three tests over the action level. | BPG's radon report, Missouri residential radon data |
 | Furnace, air conditioner, water heater | The 2003 Carrier furnace failed its combustion analysis on November 4: carbon monoxide showed up in its flue gases. The closing papers say whether the sellers replaced it. The coil and the condenser outside are 3-year-old Carrier units, 4 tons, and passed. The water heater is a 22-year-old 50-gallon A.O. Smith. Both stand about 12 to 15 feet off the garage wall north of the stair landing, the floor drain beside them. | The heating inspection of November 4, the walk-through |
