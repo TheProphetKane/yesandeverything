@@ -8,7 +8,7 @@ The D&D room is the first basement room the family builds, on its own permit, st
 
 The studio is 11.4 by 15.9 feet in the front corner on the far side, through a sound wall from the office. The two rooms share a wall with a closet on each side. A short passage between the closets holds the connecting door, at the foundation end.
 
-- **Foundation walls.** The far wall, about 18.5 feet counting the passage, and the street wall, 11.4 feet with the small high window. Foam board glued to the concrete, a 2x4 wall in front of it, R-15 mineral wool in the bays.
+- **Foundation walls.** The far wall, about 18.5 feet counting the passage, with the room's one small high window; the street wall, 11.4 feet, has none. Foam board glued to the concrete, a 2x4 wall in front of it, R-15 mineral wool in the bays.
 - **Sound walls.** The hall wall, about 16.4 feet with the 36-inch studio door, and the center of the shared wall, about 11.4 feet with the 32-inch door at the foundation end. Staggered 2x4 studs on 2x6 plates, mineral wool, 5/8-inch drywall on both faces.
 - **Closets.** Both 24 inches deep: about 7 feet of front in the studio, between the boxed post and the passage, for the minis; about 8 feet in the office.
 - **Ceiling.** A drop grid with sound-rated tiles and mineral wool between the joists above it. The south steel beam crosses the studio about 2 feet in from the shared wall, right over the closet front, so it gets boxed and the closet front stops under it.
@@ -36,8 +36,8 @@ About 80 feet of wall in all, at 8 feet tall: about 360 square feet of 5/8-inch 
 
 | Part | Length | Build | Drywall |
 |---|---|---|---|
-| Far foundation wall | About 18.5 feet, counting the passage | Foam board, 2x4 studs 16 inches on center, R-15 mineral wool | 1 face, 148 square feet |
-| Street foundation wall | 11.4 feet, small high window | Same as the far wall | 1 face plus window returns, 92 square feet |
+| Far foundation wall | About 18.5 feet, counting the passage, small high window | Foam board, 2x4 studs 16 inches on center, R-15 mineral wool | 1 face plus window returns, 148 square feet |
+| Street foundation wall | 11.4 feet, no window | Same as the far wall | 1 face, 92 square feet |
 | Hall wall | About 16.4 feet, 36-inch door | Staggered 2x4 studs on 2x6 plates, sound batts | 2 faces, 218 square feet of 5/8-inch |
 | Center of the shared wall | About 11.4 feet, 32-inch door at the foundation end | Same as the hall wall | 2 faces, 142 square feet of 5/8-inch |
 | Studio closet | About 7 feet of front, 2-foot end wall | 2x4 studs 16 inches on center, sliding doors | 62 square feet |

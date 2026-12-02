@@ -9,7 +9,8 @@ wall, y runs from the walkout wall toward the street. The basement is a 36 by 33
 9-inch poured walls, plus a 12 by 2 foot bump-out under the front porch that the walk-through of
 November 5, 2026 found real. What the layout keeps where it is: the stair (the run under the loft
 stair, the landing, the run toward the front), the bath rough-in at the stair's foot, the walkout
-slider and the window in the rear wall, the furnace and water heater about 9 feet off the garage
+slider with the full-size window beside it in the rear wall, the two small high windows in the far
+wall (one in the office, one in the studio; none in the front wall, Nick, December 2), the furnace and water heater about 9 feet off the garage
 wall, the sump pit hard in the foundation corner, the finished room at the stair's foot with its reach-in
 closet and its step, the two electrical panels and the two staggered posts under the far beam. Positions
 marked "about" come from Kane's marked-up plan of November 5 at 20:05, the walk-through video and the
@@ -28,7 +29,9 @@ OUT = ROOT / "house-plan" / "basement"
 W, H = 36.0, 33.0
 X0, X1, Y0, Y1 = 0.75, 35.25, 0.75, 32.25
 SLIDER = (12.0, 17.7)
-WINDOW = (26.5, 28.8)
+WINDOW = (26.5, 28.8)             # the full-size window beside the slider, in the rear wall
+OFFICE_WINDOW = (4.2, 6.8)        # the office's small high window in the far wall, over the desk, about
+FRONT_WINDOW = (24.0, 26.6)       # the studio's small high window in the far wall, south of the panel, about
 LANDING = (12.3, 15.9, 15.3, 19.1)
 RUN1 = (15.3, 15.9, 19.7, 19.1)   # from the door under the loft stair, down toward the landing
 RUN2 = (12.3, 19.1, 15.3, 26.0)   # from the landing down toward the front wall
@@ -225,11 +228,11 @@ class Plan:
         out.append(f'<text x="{X(13.8):.1f}" y="{Y(17.7):.1f}" font-size="9" fill="#312e81" text-anchor="middle">landing</text>')
         out.append(f'<text x="{X(13.8):.1f}" y="{Y(22.6):.1f}" font-size="10" fill="#312e81" text-anchor="middle" transform="rotate(90 {X(13.8):.1f} {Y(22.6):.1f})">stairs down</text>')
         out += self.over
-        # the poured walls, the slider and the window
+        # the poured walls, the slider and the full-size window beside it
         bx0, bx1, bd = BUMP
         out.append(f'<path d="M {X(0)} {Y(0)} H {X(W)} V {Y(H)} H {X(bx1)} V {Y(H + bd)} H {X(bx0)} V {Y(H)} H {X(0)} Z '
                    f'M {X(X0)} {Y(Y0)} V {Y(Y1)} H {X(bx0 + 0.75)} V {Y(Y1 + bd)} H {X(bx1 - 0.75)} V {Y(Y1)} H {X(X1)} V {Y(Y0)} Z" fill="#1e293b" fill-rule="evenodd"/>')
-        for (a, b), label in ((SLIDER, "walkout slider"), (WINDOW, "window")):
+        for (a, b), label in ((SLIDER, "walkout slider"), (WINDOW, "full-size window")):
             out.append(f'<rect x="{X(a):.1f}" y="{Y(0):.1f}" width="{(b - a) * S:.1f}" height="{0.75 * S:.1f}" fill="#e0f2fe"/>')
             out.append(f'<line x1="{X(a):.1f}" y1="{Y(0.38):.1f}" x2="{X(b):.1f}" y2="{Y(0.38):.1f}" stroke="#0284c7" stroke-width="3"/>')
             out.append(f'<text x="{X((a + b) / 2):.1f}" y="{Y(0) - 7:.1f}" font-size="11" font-weight="700" fill="#0369a1" text-anchor="middle">{label}</text>')
@@ -427,8 +430,8 @@ def hall(p):
 
 
 def office(p, sound=False, studio_door=False):
-    """The office in the rear corner on the far side: the window behind the desk, two low windows on the far
-    wall, the door off the lane north of the first post, which lands in the office's wall. With the studio
+    """The office in the rear corner on the far side: the full-size window behind the desk, one small high
+    window in the far wall over the desk, the door off the lane north of the first post, which lands in the office's wall. With the studio
     next door, a second door at the far end of the shared wall opens into the office."""
     p.room("Office", "office", [(23.9, Y0, X1, 16.0)], (29.0, 8.4))
     p.wall(23.4, Y0, 23.9, 9.5)
@@ -443,10 +446,8 @@ def office(p, sound=False, studio_door=False):
     p.door(23.65, 12.5, 3.0, 0, -90)
     corner_desk(p)
     p.thing(24.5, 13.4, 30.7, 15.8, "disc golf bags and racks", "#ffe4e6", "#e11d48", 9)
-    for a, b in ((3.5, 5.0), (7.3, 8.8)):
-        p.over.append(f'<rect x="{X(X1):.1f}" y="{Y(a):.1f}" width="{0.75 * S:.1f}" height="{(b - a) * S:.1f}" fill="#e0f2fe"/>')
-        p.over.append(f'<line x1="{X(X1 + 0.38):.1f}" y1="{Y(a):.1f}" x2="{X(X1 + 0.38):.1f}" y2="{Y(b):.1f}" stroke="#0284c7" stroke-width="3"/>')
-    p.note(30.0, 11.2, "two low windows on the far wall, about", 7, "#0369a1")
+    far_window(p, *OFFICE_WINDOW)
+    p.note(30.0, 11.2, "small high window over the desk, about", 7, "#0369a1")
 
 
 def corner_desk(p):
@@ -460,10 +461,17 @@ def corner_desk(p):
     p.note(31.6, 5.8, "chair", 8, "#1e3a8a")
 
 
+def far_window(p, a, b):
+    """A small high window in the far foundation wall, from a to b feet off the rear wall."""
+    p.over.append(f'<rect x="{X(X1):.1f}" y="{Y(a):.1f}" width="{0.75 * S:.1f}" height="{(b - a) * S:.1f}" fill="#e0f2fe"/>')
+    p.over.append(f'<line x1="{X(X1 + 0.38):.1f}" y1="{Y(a):.1f}" x2="{X(X1 + 0.38):.1f}" y2="{Y(b):.1f}" stroke="#0284c7" stroke-width="3"/>')
+
+
 def front_window(p):
-    p.over.append(f'<rect x="{X(27.5):.1f}" y="{Y(Y1):.1f}" width="{2.0 * S:.1f}" height="{0.75 * S:.1f}" fill="#e0f2fe"/>')
-    p.over.append(f'<line x1="{X(27.5):.1f}" y1="{Y(Y1 + 0.38):.1f}" x2="{X(29.5):.1f}" y2="{Y(Y1 + 0.38):.1f}" stroke="#0284c7" stroke-width="3"/>')
-    p.note(28.5, Y1 + 1.5, "small high window, about", 7, "#0369a1")
+    """The front corner's small high window, in the far wall just south of the panel, where photo P08 shows
+    it beside the panel. The front wall has no window."""
+    far_window(p, *FRONT_WINDOW)
+    p.vnote(34.6, (FRONT_WINDOW[0] + FRONT_WINDOW[1]) / 2, "high window", 7, "#0369a1")
 
 
 def front_panel(p):
@@ -499,7 +507,8 @@ def front_studio(p):
     a second door through to the office at the far end of the shared wall.
     The minis closet on the office wall, the second post boxed in the corner by the door, the panel on the far
     wall with its working space clear, the table in the middle west of that space, the game PC desk, 31 by 16
-    inches, under the small high window on the front wall. Speakers on the ceiling."""
+    inches, on the front wall, and the room's small high window in the far wall south of the panel. Speakers on
+    the ceiling."""
     p.room("D&D studio", "studio", [(23.9, 16.4, X1, Y1)], (27.0, 19.6))
     p.wall(23.4, 16.4, 23.9, 20.0, True)
     p.wall(23.4, 23.0, 23.9, Y1, True)
