@@ -1,19 +1,19 @@
 # The D&D room build
 
-The D&D room is the first basement room the family builds, on its own permit, starting the week of December 2, 2026. It comes to about $5,820 to $8,030: $5,510 to $7,580 in materials, $220 to $360 in tools, and the permit at $85 to $90. Nobody is hired. Nick and Bill frame and finish it with the family. AJ, an electrician, wires it. Each line below says where its price came from: most were read at the O'Fallon Lowe's on December 2, a few come from the family's cost sheet of November 2, and the rest are estimates to check on the shelf.
+The D&D room is the first basement room the family builds, on its own permit, starting the week of December 2, 2026. It comes to about $5,390 to $7,360: $5,080 to $6,910 in materials, $220 to $360 in tools, and the permit at $85 to $90. Nobody is hired. Nick and Bill frame and finish it with the family. AJ, an electrician, wires it. Each line below says where its price came from: most were read at the O'Fallon Lowe's on December 2, a few come from the family's cost sheet of November 2, and the rest are estimates to check on the shelf.
 
 {{dnd-room}}
 
 ## What gets built
 
-The studio is 11.4 by 15.9 feet in the front corner on the far side, through a sound wall from the office. The two rooms share a wall with a closet on each side. A short passage between the closets holds the connecting door, at the foundation end.
+The studio is 11.4 by 15.9 feet in the front corner on the far side, beside the office. The two rooms share a wall with a closet on each side. A short passage between the closets holds the connecting door, at the foundation end.
 
 - **Foundation walls.** The far wall, about 18.5 feet counting the passage, with the room's one small high window; the street wall, 11.4 feet, has none. The sellers' 2x4 walls already stand in front of both, so these get no new framing. Foam board is cut to fit between their studs, tight to the concrete, its edges sealed with spray foam. R-15 mineral wool fills the bays.
-- **Sound walls.** The hall wall, about 16.4 feet with the 36-inch studio door, and the center of the shared wall, about 11.4 feet with the 32-inch door at the foundation end. Staggered 2x4 studs on 2x6 plates, each face's row 24 inches on center, mineral wool, 5/8-inch drywall on both faces.
+- **Hall and center walls.** The hall wall, about 16.4 feet with the 36-inch studio door, and the center of the shared wall, about 11.4 feet with the 32-inch door at the foundation end. Plain 2x4 walls, 16 inches on center, sound batts in the bays, 5/8-inch drywall on each face. The bedrooms are two floors up, so the room skips a full sound wall and leaves the quieting to the batts, the heavier drywall, and the acoustic panels hung inside.
 - **Closets.** Both 24 inches deep: about 7 feet of front in the studio, between the boxed post and the passage, for the minis. The office's, about 8 feet, waits for the office build; the drawings keep it so the shared wall leaves room for it.
-- **Ceiling.** A drop grid with sound-rated tiles and mineral wool between the joists above it. The south steel beam crosses the studio about 2 feet in from the shared wall, right over the closet front, so it gets boxed and the closet front stops under it.
+- **Ceiling.** A drop grid with acoustic tiles and mineral wool between the joists above it. The south steel beam crosses the studio about 2 feet in from the shared wall, right over the closet front, so it gets boxed and the closet front stops under it.
 - **Wiring, by AJ.** A 20-amp circuit for the game computer, lights in the grid, outlets every 12 feet, a ceiling outlet over the table, speaker and network cable above the grid.
-- **Air.** One supply and one return. With seals on both doors the room loses the usual return path under the door, so the return is not optional.
+- **Air.** One supply and one return. The return keeps air moving with the door shut and six people at the table.
 - **Finish.** Paint, trim, closet shelves, acoustic panels. The room gets no flooring for now: a large rug on a felt pad goes under the table, on the slab.
 
 The office itself is finished later, on the second permit, and its closet goes in with it. The connecting door goes in now, since it sits in the shared wall.
@@ -27,7 +27,7 @@ The permit comes first, and the city takes 5 to 7 business days to approve one, 
 - Measure the ceiling height in three places. Every amount here assumes 8-foot walls.
 - Tape a 2-foot square of plastic to the slab and another to the far wall for 48 hours. Beads of water under either one mean that surface gets sealed first.
 - Check the sellers' framing on the two foundation walls: plumb studs, nothing loose, the bottom plates pressure-treated or on a sill gasket.
-- File the permit, declared at the materials cost, about $5,500 to $7,600. Wentzville Building answers questions at (636) 327-5101.
+- File the permit, declared at the materials cost, about $5,100 to $6,900. Wentzville Building answers questions at (636) 327-5101.
 - Book AJ for the rough wiring, and ask the city whether he wires under Nick's homeowner permit or his own license.
 
 ## Takeoff
@@ -38,7 +38,7 @@ About 80 feet of wall in all, at 8 feet tall. About 30 feet of it, the two found
 |---|---|---|---|
 | Far foundation wall | About 18.5 feet, counting the passage, small high window | The sellers' 2x4 wall, already up; foam board cut between its studs, R-15 mineral wool | 1 face plus window returns, 148 square feet |
 | Street foundation wall | 11.4 feet, no window | Same as the far wall | 1 face, 92 square feet |
-| Hall wall | About 16.4 feet, 36-inch door | Staggered 2x4 studs on 2x6 plates, sound batts | 2 faces, 218 square feet of 5/8-inch |
+| Hall wall | About 16.4 feet, 36-inch door | 2x4 studs 16 inches on center, sound batts | 2 faces, 218 square feet of 5/8-inch |
 | Center of the shared wall | About 11.4 feet, 32-inch door at the foundation end | Same as the hall wall | 2 faces, 142 square feet of 5/8-inch |
 | Studio closet | About 7 feet of front, 2-foot end wall | 2x4 studs 16 inches on center, sliding doors | 62 square feet |
 | Office closet | About 8 feet of front, 2-foot end wall | Built later, with the office; kept on the drawing | None now |
@@ -49,34 +49,31 @@ About 80 feet of wall in all, at 8 feet tall. About 30 feet of it, the two found
 
 Lowe's means the O'Fallon store's listed price on December 2, 2026. The cost sheet is the family's study of November 2. An estimate is a usual big-box price, so check the tag before buying. Prices move week to week.
 
-### Framing: $500 to $570
+### Framing: $410 to $450
 
-Only the walls off the foundation get new framing, because the sellers' 2x4 walls already stand in front of both foundation walls and stay as they are. Each sound wall carries two rows of 2x4s on its 2x6 plates, one row for each face. The rows run 24 inches on center, offset 12 inches from each other, so no stud touches both faces. That is a stud a foot. The 2x6s at the wall ends and around the two doors have their own line below.
+Only the walls off the foundation get new framing, because the sellers' 2x4 walls already stand in front of both foundation walls and stay as they are. The hall and center walls are plain 2x4 walls, 16 inches on center. Count a stud a foot. That covers each door's framing and header too.
 
 | Where the studs go | Studs |
 |---|---|
-| Hall sound wall, about 16.4 feet less the 36-inch door | 10 |
-| Center sound wall, about 11.4 feet less the 32-inch door | 7 |
+| Hall wall, about 16.4 feet, with the 36-inch door's framing and header | 17 |
+| Center wall, about 11.4 feet, with the 32-inch door's framing and header | 12 |
 | Minis closet: the studs and header around the sliding doors, then the 2-foot end wall | 9 |
 | Post box | 4 |
 | Beam soffit: the runners and the ladder rungs | 8 |
 | Backing at the corners and drywall joints | 4 |
 | Spares for crooked or split studs | 4 |
-| Total | 46 |
+| Total | 58 |
 
 | Item | Quantity | Each | Total | Source |
 |---|---|---|---|---|
-| 2x4 studs, 92-5/8 inch precut, kiln-dried #2 prime | 46 | $3.65 | $168 | Lowe's |
-| 2x4x8 for top plates, blocking and fire blocking | 10 | $3.78 | $38 | Lowe's |
-| 2x6x8 for sound wall ends, door framing and headers | 16 | $6.48 | $104 | Lowe's |
-| 2x6x12 for sound wall top plates | 3 | $10 to $13 | $30 to $39 | Estimate |
-| Pressure-treated 2x4x8 for bottom plates on the slab | 3 | $5.60 | $17 | Lowe's |
-| Pressure-treated 2x6x12 for sound wall bottom plates | 3 | $13 to $16 | $39 to $48 | Estimate |
+| 2x4 studs, 92-5/8 inch precut, kiln-dried #2 prime | 58 | $3.65 | $212 | Lowe's |
+| 2x4x8 for top plates, blocking and fire blocking | 15 | $3.78 | $57 | Lowe's |
+| Pressure-treated 2x4x8 for bottom plates on the slab | 7 | $5.60 | $39 | Lowe's |
 | Powder-actuated nailer with 100 pins and loads | 1 kit | | $60 to $80 | Estimate |
-| Sill seal foam, 3.5 and 5.5 inch rolls | 2 | | $15 to $25 | Estimate |
+| Sill seal foam, 3.5-inch roll | 1 | | $8 to $13 | Estimate |
 | Framing nails or 3-inch construction screws | | | $30 to $50 | Estimate |
 
-### Insulation and sealing: $1,320 to $1,420
+### Insulation and sealing: $1,240 to $1,280
 
 | Item | Quantity | Each | Total | Source |
 |---|---|---|---|---|
@@ -85,16 +82,15 @@ Only the walls off the foundation get new framing, because the sellers' 2x4 wall
 | Foam seam tape | 1 roll | | $10 to $15 | Estimate |
 | Spray foam for the foam board's edges, the rim joist and the gaps | 8 cans | $8 to $10 | $64 to $80 | Estimate |
 | ROCKWOOL Comfortbatt R-15 for 2x4 walls, 59.7 square feet a bag | 4 | $84.98 | $340 | Lowe's |
-| ROCKWOOL Safe'n'Sound, 59.7 square feet a bag | 7 | $84.98 | $595 | Lowe's |
+| ROCKWOOL Safe'n'Sound, 59.7 square feet a bag, for the hall and center walls and the ceiling | 7 | $84.98 | $595 | Lowe's |
 | Support wires for the ceiling batts | 1 pack | | $10 to $15 | Estimate |
 | Fire caulk | 2 tubes | $10 to $15 | $20 to $30 | Estimate |
-| Acoustical sealant, and putty pads for the boxes in the sound walls | | | $80 to $140 | Estimate |
 
 ### Drywall: $590 to $660
 
 | Item | Quantity | Each | Total | Source |
 |---|---|---|---|---|
-| 5/8-inch Type X, 4x8, for the sound walls | 13 | $16.58 | $216 | Lowe's |
+| 5/8-inch Type X, 4x8, for both faces of the hall and center walls | 13 | $16.58 | $216 | Lowe's |
 | 1/2-inch regular, 4x8, for everything else | 13 | $13.98 | $182 | Lowe's |
 | Premixed joint compound, 4.5-gallon box | 3 | $18 to $25 | $54 to $75 | Estimate |
 | Setting compound, 18-pound bag | 1 | | $15 to $20 | Estimate |
@@ -102,7 +98,7 @@ Only the walls off the foundation get new framing, because the sellers' 2x4 wall
 | Drywall screws, 1-1/4 and 1-5/8 inch | 2 boxes | | $40 to $55 | Estimate |
 | Sanding sponges and screens | | | $20 to $30 | Estimate |
 
-Buy 4x8 sheets. The stair turns at a landing, and 12-foot sheets probably won't make the turn.
+The 5/8-inch sheets cost $2.60 more than the 1/2-inch, about $34 across both walls, and they stay, since their extra weight is what blocks the sound. Buy 4x8 sheets. The stair turns at a landing, and 12-foot sheets probably won't make the turn.
 
 ### Ceiling: $590 to $970
 
@@ -139,13 +135,12 @@ One circuit feeds the game computer by itself. The lights, the outlets and the c
 | Supply run: takeoff collar, insulated 6-inch flex duct, boot, register | 1 | $50 to $90 | Estimate |
 | Return: grille, box, insulated flex duct to the return trunk | 1 | $60 to $120 | Estimate |
 
-### Doors, trim and closets: $970 to $1,610
+### Doors, trim and closets: $710 to $1,200
 
 | Item | Quantity | Each | Total | Source |
 |---|---|---|---|---|
-| 36-inch solid-core prehung door, the studio's own | 1 | | $169 to $260 | Lowe's |
-| 32-inch solid-core prehung door, the connecting door | 1 | | $169 to $246 | Lowe's, the same lines in 32 inches |
-| Door seal kits with automatic door bottoms | 2 | $40 to $90 | $80 to $180 | Estimate |
+| 36-inch hollow-core prehung door, the studio's own | 1 | | $80 to $140 | Estimate |
+| 32-inch hollow-core prehung door, the connecting door | 1 | | $80 to $130 | Estimate |
 | Levers | 2 | $20 to $40 | $40 to $80 | Estimate |
 | Sliding doors for the minis closet | 1 set | | $150 to $320 | Estimate |
 | 3/4-inch plywood for the minis shelves | 2 sheets | $55 to $75 | $110 to $150 | Estimate |
@@ -154,7 +149,7 @@ One circuit feeds the game computer by itself. The lights, the outlets and the c
 | Primed baseboard, about 60 feet | | $1.00 to $1.30 a foot | $60 to $80 | Estimate |
 | Trim nails, filler and caulk | | | $20 to $30 | Estimate |
 
-The city wants 28 inches clear through a door, and both doors give more.
+The city wants 28 inches clear through a door, and both doors give more. If the table carries into the lounge, a solid-core studio door is the first thing to add back, about $100 more.
 
 ### Rug: $260 to $570
 
@@ -202,7 +197,7 @@ About $220 to $360 in tools to buy. Borrow the big ones.
 
 ## Why it costs more than the first plan said
 
-The first plan carried the room at $3,740 to $5,860. This build adds the second solid-core door, foam board behind both foundation walls, the wiring and ducts counted item by item, plus the tools. The checked prices also moved: mineral wool came in at $84.98 a bag against the $65 to $80 the estimate used, while foam board came in under it. The foam stays: it keeps the mineral wool off the cold concrete, where a wall would otherwise sweat.
+The first plan carried the room at $3,740 to $5,860. This build adds foam board behind both foundation walls, the wiring and ducts counted item by item, plus the tools. The checked prices also moved: mineral wool came in at $84.98 a bag against the $65 to $80 the estimate used, while foam board came in under it. The foam stays: it keeps the mineral wool off the cold concrete, where a wall would otherwise sweat.
 
 Where it can save: borrow every tool that can be borrowed and make the acoustic panels after the room is in use.
 
@@ -212,15 +207,15 @@ Where it can save: borrow every tool that can be borrowed and make the acoustic 
 2. File the permit and book AJ.
 3. Check the sellers' framing on the two foundation walls. Cut foam board to fit between their studs, tight to the concrete, then seal every edge with spray foam. Cut foam into the rim joist above them the same way.
 4. Snap lines on the slab. Pressure-treated bottom plates go down on sill seal, pinned to the concrete.
-5. The foundation walls are framed already. Frame the rest in this order: the hall sound wall, the center sound wall with the 32-inch door at the foundation end, the studio's closet front, the post box, and the beam soffit. Leave the office closet's footprint clear. Where a top plate runs parallel to the joists, nail blocking between the joists first. Keep the two stud rows of each sound wall from touching anywhere but the plates.
+5. The foundation walls are framed already. Frame the rest in this order: the hall wall, the center wall with the 32-inch door at the foundation end, the studio's closet front, the post box, and the beam soffit. Leave the office closet's footprint clear. Where a top plate runs parallel to the joists, nail blocking between the joists first.
 6. AJ runs the rough wiring. The supply and return ducts go in the same week.
 7. Fire caulk every hole through a plate. Stuff mineral wool where each foundation wall meets the joists, as fire blocking.
 8. The city's rough inspection.
-9. Insulate: R-15 in the foundation walls, sound batts in the sound walls and between the ceiling joists.
-10. Hang drywall. On the sound walls, run a bead of acoustical sealant at the floor, the ceiling and the corners, and put putty pads on the boxes. Then tape and three coats of mud.
+9. Insulate: R-15 in the foundation walls, sound batts in the hall and center walls and between the ceiling joists.
+10. Hang drywall, the 5/8-inch on the hall and center walls. Then tape and three coats of mud.
 11. Prime and paint.
 12. Drop ceiling: wall angle, main tees, cross tees, lights, then the tiles.
-13. The doors with their seals, then the casing and the baseboard.
+13. The doors, then the casing and the baseboard.
 14. Closet shelves and sliding doors.
 15. The final inspection. The city's rule is that nobody uses the room before it passes. Then the acoustic panels, the speakers, the Hue lights and the table go in.
 
