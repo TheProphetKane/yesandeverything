@@ -30,6 +30,28 @@ The permit comes first, and the city takes 5 to 7 business days to approve one, 
 - File the permit, declared at the materials cost, about $2,900 to $3,500. Wentzville Building answers questions at (636) 327-5101.
 - Set a week with AJ for the rough wiring, and ask the city whether he wires under Nick's homeowner permit or his own license.
 
+## First trip: the shelves and the framing
+
+One trip to the O'Fallon Lowe's buys the bin room shelves and this room's framing, about $750 to $780: $375.68 for the shelves and $370 to $410 for the framing. The family owns every tool. The shelves are furniture and can go up right away. The framing waits for the permit.
+
+| Item | Quantity | Each | Total | For |
+|---|---|---|---|---|
+| 2x4x8 | 59 | $3.78 | $223.02 | 44 for the shelves, 15 for this room's plates and blocking |
+| 2x4 precut stud, 92-5/8 inch | 58 | $3.65 | $211.70 | This room's walls |
+| Pressure-treated 2x4x8 | 7 | $5.60 | $39.20 | This room's bottom plates |
+| 2x2x8 furring strip | 19 | $2.88 | $54.72 | Tote shelf rails |
+| 2x4x10 | 2 | $6.15 | $12.30 | Tote shelf braces |
+| 1/2-inch 4x8 OSB | 2 | $14.43 | $28.86 | Box shelf boards |
+| #10 x 2-1/2 inch exterior wood screws, 365 to the box | 2 boxes | $29.98 | $59.96 | Shelves |
+| #8 x 1-5/8 inch deck screws, 160 to the box | 1 box | $9.98 | $9.98 | Box shelf boards |
+| Furniture wall straps, 2 to the pack | 3 packs | $12.52 | $37.56 | Shelves |
+| 3/16 by 1-3/4 inch concrete screw anchors, 8 to the pack | 1 pack | $5.98 | $5.98 | Shelf straps |
+| Sill seal foam, 3.5-inch | 1 roll | | $8 to $13 | This room's bottom plates, estimate |
+| Pins and loads for the powder-actuated nailer, 100 each | | | $25 to $35 | This room's bottom plates, estimate |
+| Framing nails or 3-inch screws | | | $30 to $50 | This room's walls, estimate |
+
+Every Lowe's price is the store's December 2 listing. The two lists together take 59 2x4x8s, past the 50 where Lowe's takes about 5 percent off, so expect roughly $11 less at the register. The Home Depot comes in $1.38 under on the shelf wood alone. That doesn't pay for a second stop. [The bin shelves page](../bins/) has their cut lists and build steps.
+
 ## Takeoff
 
 About 80 feet of wall in all, at 8 feet tall. About 30 feet of it, the two foundation walls, the sellers framed already; only the walls off the foundation get new framing. The room takes about 360 square feet of 5/8-inch drywall, 350 of 1/2-inch, 600 of mineral wool and 260 of foam board. The office closet waits for the office, so none of its studs or drywall are counted here.
