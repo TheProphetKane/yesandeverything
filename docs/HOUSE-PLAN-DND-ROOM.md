@@ -1,6 +1,6 @@
 # The D&D room build
 
-The D&D room is the first basement room the family builds, on its own permit, starting the week of December 2, 2026. It comes to about $2,980 to $3,620: $2,890 to $3,530 in materials and the permit at $85. That puts its walls and doors up. The drywall gets its tape and mud but no paint. One ceiling light goes in, with the family's spare carpet on the slab. The drop ceiling, the closet's fittings, and the acoustic panels come later, about $1,240 to $2,030 more. The family owns every tool. Nobody is hired. Nick and Bill build it with the family. AJ, an electrician, wires it. Each line below says where its price came from: most were read at the O'Fallon Lowe's on December 2, and the rest are estimates to check on the shelf.
+The D&D room is the first basement room the family builds, on its own permit, starting the week of December 2, 2026. It comes to about $2,980 to $3,620: $2,890 to $3,530 in materials and the permit at $85. That puts its walls and doors up. The drywall gets its tape and mud but no paint. One ceiling light goes in, with the family's spare carpet on the slab. The drop ceiling, the closet's fittings, and the acoustic panels come later, about $1,240 to $2,030 more. The family owns every tool. Nobody is hired. Nick and Bill build it with the family. Nick's brother AJ, an electrician, wires it. Each line below says where its price came from: most were read at the O'Fallon Lowe's on December 2, and the rest are estimates to check on the shelf.
 
 {{dnd-room}}
 
@@ -28,7 +28,7 @@ The permit comes first, and the city takes 5 to 7 business days to approve one, 
 - Tape a 2-foot square of plastic to the slab and another to the far wall for 48 hours. Beads of water under either one mean that surface gets sealed first.
 - Check the sellers' framing on the two foundation walls: plumb studs, nothing loose, the bottom plates pressure-treated or on a sill gasket.
 - File the permit, declared at the materials cost, about $2,900 to $3,500. Wentzville Building answers questions at (636) 327-5101.
-- Book AJ for the rough wiring, and ask the city whether he wires under Nick's homeowner permit or his own license.
+- Set a week with AJ for the rough wiring, and ask the city whether he wires under Nick's homeowner permit or his own license.
 
 ## Takeoff
 
@@ -111,7 +111,7 @@ The 5/8-inch sheets cost $2.60 more than the 1/2-inch, about $34 across both wal
 | Cat6 network cable, 250 feet, with jacks and plates | | | $65 to $105 | Estimate |
 | Staples, connectors and wire nuts | | | $20 to $30 | Estimate |
 
-One circuit feeds the game computer by itself. The ceiling light, the outlets and the ceiling outlet share the second. The family's own wall fixtures and Hue strips light the room, and the family wires those fixtures itself on modular wiring that isn't priced here, before the drywall goes up. Code still wants a light on a wall switch in every habitable room, and a ceiling light helps whenever the house sells. One goes in.
+One circuit feeds the game computer by itself. The ceiling light, the outlets and the ceiling outlet share the second. The family's own wall fixtures and Hue strips light the room, and AJ wires those fixtures before the drywall goes up, on modular wiring whose parts aren't priced here. Code still wants a light on a wall switch in every habitable room, and a ceiling light helps whenever the house sells. One goes in.
 
 ### Ducts: $110 to $210
 
@@ -173,11 +173,11 @@ The first plan carried the room at $3,740 to $5,860. This one comes in under it,
 ## Build order
 
 1. Clear, measure, tape the layout, and run the moisture test. Sump pump in, if it isn't.
-2. File the permit and book AJ.
+2. File the permit and set AJ's week.
 3. Check the sellers' framing on the two foundation walls. Cut foam board to fit between their studs, tight to the concrete, then seal every edge with spray foam. Cut foam into the rim joist above them the same way.
 4. Snap lines on the slab. Pressure-treated bottom plates go down on sill seal, pinned to the concrete.
 5. The foundation walls are framed already. Frame the rest in this order: the hall wall, the center wall with the 32-inch door at the foundation end, the studio's closet front, the post box, and the beam soffit. Leave the office closet's footprint clear. Where a top plate runs parallel to the joists, nail blocking between the joists first.
-6. AJ runs the rough wiring while the family sets up the modular wiring for the wall fixtures. The supply and return ducts go in the same week.
+6. AJ runs the rough wiring, including the modular wiring for the wall fixtures. The supply and return ducts go in the same week.
 7. Fire caulk every hole through a plate. Stuff mineral wool where each foundation wall meets the joists, as fire blocking.
 8. The city's rough inspection.
 9. Insulate: R-15 in the foundation walls, sound batts in the hall and center walls.
