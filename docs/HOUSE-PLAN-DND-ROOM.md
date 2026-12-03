@@ -1,6 +1,6 @@
 # The D&D room build
 
-The D&D room is the first basement room the family builds, on its own permit, starting the week of December 2, 2026. It comes to about $5,920 to $8,130: $5,610 to $7,680 in materials, $220 to $360 in tools, and the permit at $85 to $90. Nobody is hired. Nick and Bill frame and finish it with the family. AJ, an electrician, wires it. Each line below says where its price came from: most were read at the O'Fallon Lowe's on December 2, a few come from the family's cost sheet of November 2, and the rest are estimates to check on the shelf.
+The D&D room is the first basement room the family builds, on its own permit, starting the week of December 2, 2026. It comes to about $5,820 to $8,030: $5,510 to $7,580 in materials, $220 to $360 in tools, and the permit at $85 to $90. Nobody is hired. Nick and Bill frame and finish it with the family. AJ, an electrician, wires it. Each line below says where its price came from: most were read at the O'Fallon Lowe's on December 2, a few come from the family's cost sheet of November 2, and the rest are estimates to check on the shelf.
 
 {{dnd-room}}
 
@@ -9,7 +9,7 @@ The D&D room is the first basement room the family builds, on its own permit, st
 The studio is 11.4 by 15.9 feet in the front corner on the far side, through a sound wall from the office. The two rooms share a wall with a closet on each side. A short passage between the closets holds the connecting door, at the foundation end.
 
 - **Foundation walls.** The far wall, about 18.5 feet counting the passage, with the room's one small high window; the street wall, 11.4 feet, has none. The sellers' 2x4 walls already stand in front of both, so these get no new framing. Foam board is cut to fit between their studs, tight to the concrete, its edges sealed with spray foam. R-15 mineral wool fills the bays.
-- **Sound walls.** The hall wall, about 16.4 feet with the 36-inch studio door, and the center of the shared wall, about 11.4 feet with the 32-inch door at the foundation end. Staggered 2x4 studs on 2x6 plates, mineral wool, 5/8-inch drywall on both faces.
+- **Sound walls.** The hall wall, about 16.4 feet with the 36-inch studio door, and the center of the shared wall, about 11.4 feet with the 32-inch door at the foundation end. Staggered 2x4 studs on 2x6 plates, each face's row 24 inches on center, mineral wool, 5/8-inch drywall on both faces.
 - **Closets.** Both 24 inches deep: about 7 feet of front in the studio, between the boxed post and the passage, for the minis. The office's, about 8 feet, waits for the office build; the drawings keep it so the shared wall leaves room for it.
 - **Ceiling.** A drop grid with sound-rated tiles and mineral wool between the joists above it. The south steel beam crosses the studio about 2 feet in from the shared wall, right over the closet front, so it gets boxed and the closet front stops under it.
 - **Wiring, by AJ.** A 20-amp circuit for the game computer, lights in the grid, outlets every 12 feet, a ceiling outlet over the table, speaker and network cable above the grid.
@@ -27,7 +27,7 @@ The permit comes first, and the city takes 5 to 7 business days to approve one, 
 - Measure the ceiling height in three places. Every amount here assumes 8-foot walls.
 - Tape a 2-foot square of plastic to the slab and another to the far wall for 48 hours. Beads of water under either one mean that surface gets sealed first.
 - Check the sellers' framing on the two foundation walls: plumb studs, nothing loose, the bottom plates pressure-treated or on a sill gasket.
-- File the permit, declared at the materials cost, about $5,600 to $7,700. Wentzville Building answers questions at (636) 327-5101.
+- File the permit, declared at the materials cost, about $5,500 to $7,600. Wentzville Building answers questions at (636) 327-5101.
 - Book AJ for the rough wiring, and ask the city whether he wires under Nick's homeowner permit or his own license.
 
 ## Takeoff
@@ -49,13 +49,24 @@ About 80 feet of wall in all, at 8 feet tall. About 30 feet of it, the two found
 
 Lowe's means the O'Fallon store's listed price on December 2, 2026. The cost sheet is the family's study of November 2. An estimate is a usual big-box price, so check the tag before buying. Prices move week to week.
 
-### Framing: $600 to $670
+### Framing: $500 to $570
 
-Only the walls off the foundation: the two sound walls, the minis closet, the post box and the beam soffit. The sellers' walls on the foundation stay, which takes about 37 studs, 8 top plates and 5 treated bottom plates off the first count, the office closet's share among them.
+Only the walls off the foundation get new framing, because the sellers' 2x4 walls already stand in front of both foundation walls and stay as they are. Each sound wall carries two rows of 2x4s on its 2x6 plates, one row for each face. The rows run 24 inches on center, offset 12 inches from each other, so no stud touches both faces. That is a stud a foot. The 2x6s at the wall ends and around the two doors have their own line below.
+
+| Where the studs go | Studs |
+|---|---|
+| Hall sound wall, about 16.4 feet less the 36-inch door | 10 |
+| Center sound wall, about 11.4 feet less the 32-inch door | 7 |
+| Minis closet: the studs and header around the sliding doors, then the 2-foot end wall | 9 |
+| Post box | 4 |
+| Beam soffit: the runners and the ladder rungs | 8 |
+| Backing at the corners and drywall joints | 4 |
+| Spares for crooked or split studs | 4 |
+| Total | 46 |
 
 | Item | Quantity | Each | Total | Source |
 |---|---|---|---|---|
-| 2x4 studs, 92-5/8 inch precut, kiln-dried #2 prime | 73 | $3.65 | $266 | Lowe's |
+| 2x4 studs, 92-5/8 inch precut, kiln-dried #2 prime | 46 | $3.65 | $168 | Lowe's |
 | 2x4x8 for top plates, blocking and fire blocking | 10 | $3.78 | $38 | Lowe's |
 | 2x6x8 for sound wall ends, door framing and headers | 16 | $6.48 | $104 | Lowe's |
 | 2x6x12 for sound wall top plates | 3 | $10 to $13 | $30 to $39 | Estimate |
