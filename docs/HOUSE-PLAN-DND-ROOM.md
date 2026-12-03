@@ -1,6 +1,6 @@
 # The D&D room build
 
-The D&D room is the first basement room the family builds, on its own permit, starting the week of December 2, 2026. It comes to about $5,390 to $7,360: $5,080 to $6,910 in materials, $220 to $360 in tools, and the permit at $85 to $90. Nobody is hired. Nick and Bill frame and finish it with the family. AJ, an electrician, wires it. Each line below says where its price came from: most were read at the O'Fallon Lowe's on December 2, a few come from the family's cost sheet of November 2, and the rest are estimates to check on the shelf.
+The D&D room is the first basement room the family builds, on its own permit, starting the week of December 2, 2026. It comes to about $5,120 to $7,090: $4,810 to $6,640 in materials, $220 to $360 in tools, and the permit at $85 to $90. Nobody is hired. Nick and Bill frame and finish it with the family. AJ, an electrician, wires it. Each line below says where its price came from: most were read at the O'Fallon Lowe's on December 2, a few come from the family's cost sheet of November 2, and the rest are estimates to check on the shelf.
 
 {{dnd-room}}
 
@@ -11,7 +11,7 @@ The studio is 11.4 by 15.9 feet in the front corner on the far side, beside the 
 - **Foundation walls.** The far wall, about 18.5 feet counting the passage, with the room's one small high window; the street wall, 11.4 feet, has none. The sellers' 2x4 walls already stand in front of both, so these get no new framing. Foam board is cut to fit between their studs, tight to the concrete, its edges sealed with spray foam. R-15 mineral wool fills the bays.
 - **Hall and center walls.** The hall wall, about 16.4 feet with the 36-inch studio door, and the center of the shared wall, about 11.4 feet with the 32-inch door at the foundation end. Plain 2x4 walls, 16 inches on center, sound batts in the bays, 5/8-inch drywall on each face. The bedrooms are two floors up, so the room skips a full sound wall and leaves the quieting to the batts, the heavier drywall, and the acoustic panels hung inside.
 - **Closets.** Both 24 inches deep: about 7 feet of front in the studio, between the boxed post and the passage, for the minis. The office's, about 8 feet, waits for the office build; the drawings keep it so the shared wall leaves room for it.
-- **Ceiling.** A drop grid with acoustic tiles and mineral wool between the joists above it. The south steel beam crosses the studio about 2 feet in from the shared wall, right over the closet front, so it gets boxed and the closet front stops under it.
+- **Ceiling.** A drop grid with acoustic tiles, and nothing between the joists above it. If the table carries upstairs, light acoustic panels can lie on the back of the tiles later. The south steel beam crosses the studio about 2 feet in from the shared wall, right over the closet front, so it gets boxed and the closet front stops under it.
 - **Wiring, by AJ.** A 20-amp circuit for the game computer, lights in the grid, outlets every 12 feet, a ceiling outlet over the table, speaker and network cable above the grid.
 - **Air.** One supply and one return. The return keeps air moving with the door shut and six people at the table.
 - **Finish.** Paint, trim, closet shelves, acoustic panels. The room gets no flooring for now: a large rug on a felt pad goes under the table, on the slab.
@@ -27,7 +27,7 @@ The permit comes first, and the city takes 5 to 7 business days to approve one, 
 - Measure the ceiling height in three places. Every amount here assumes 8-foot walls.
 - Tape a 2-foot square of plastic to the slab and another to the far wall for 48 hours. Beads of water under either one mean that surface gets sealed first.
 - Check the sellers' framing on the two foundation walls: plumb studs, nothing loose, the bottom plates pressure-treated or on a sill gasket.
-- File the permit, declared at the materials cost, about $5,100 to $6,900. Wentzville Building answers questions at (636) 327-5101.
+- File the permit, declared at the materials cost, about $4,800 to $6,600. Wentzville Building answers questions at (636) 327-5101.
 - Book AJ for the rough wiring, and ask the city whether he wires under Nick's homeowner permit or his own license.
 
 ## Takeoff
@@ -43,7 +43,7 @@ About 80 feet of wall in all, at 8 feet tall. About 30 feet of it, the two found
 | Studio closet | About 7 feet of front, 2-foot end wall | 2x4 studs 16 inches on center, sliding doors | 62 square feet |
 | Office closet | About 8 feet of front, 2-foot end wall | Built later, with the office; kept on the drawing | None now |
 | Post box and beam soffit | 1-foot square post, 11.4 feet of beam | 2x4 | 46 square feet |
-| Ceiling | 181 square feet | Drop grid, sound batts between the joists above | None |
+| Ceiling | 181 square feet | Drop grid with acoustic tiles, no batts above | None |
 
 ## Materials, with where each price came from
 
@@ -73,7 +73,7 @@ Only the walls off the foundation get new framing, because the sellers' 2x4 wall
 | Sill seal foam, 3.5-inch roll | 1 | | $8 to $13 | Estimate |
 | Framing nails or 3-inch construction screws | | | $30 to $50 | Estimate |
 
-### Insulation and sealing: $1,240 to $1,280
+### Insulation and sealing: $970 to $1,010
 
 | Item | Quantity | Each | Total | Source |
 |---|---|---|---|---|
@@ -82,8 +82,7 @@ Only the walls off the foundation get new framing, because the sellers' 2x4 wall
 | Foam seam tape | 1 roll | | $10 to $15 | Estimate |
 | Spray foam for the foam board's edges, the rim joist and the gaps | 8 cans | $8 to $10 | $64 to $80 | Estimate |
 | ROCKWOOL Comfortbatt R-15 for 2x4 walls, 59.7 square feet a bag | 4 | $84.98 | $340 | Lowe's |
-| ROCKWOOL Safe'n'Sound, 59.7 square feet a bag, for the hall and center walls and the ceiling | 7 | $84.98 | $595 | Lowe's |
-| Support wires for the ceiling batts | 1 pack | | $10 to $15 | Estimate |
+| ROCKWOOL Safe'n'Sound, 59.7 square feet a bag, for the hall and center walls | 4 | $84.98 | $340 | Lowe's |
 | Fire caulk | 2 tubes | $10 to $15 | $20 to $30 | Estimate |
 
 ### Drywall: $590 to $660
@@ -111,7 +110,7 @@ The 5/8-inch sheets cost $2.60 more than the 1/2-inch, about $34 across both wal
 | Hanger wire and eye lags | | | $20 to $30 | Estimate |
 | 2x2 ceiling tiles | 200 square feet | $1.46 to $3.05 a square foot | $292 to $610 | Lowe's |
 
-The batts go between the joists above the grid, held by the support wires, so their weight never sits on the tiles.
+No batts go above the grid. If the noise carries upstairs, acoustic panels laid on the back of the tiles are the fix, added later and not counted here. Keep them light. The tiles carry them.
 
 ### Wiring materials, installed by AJ: $580 to $780
 
@@ -211,7 +210,7 @@ Where it can save: borrow every tool that can be borrowed and make the acoustic 
 6. AJ runs the rough wiring. The supply and return ducts go in the same week.
 7. Fire caulk every hole through a plate. Stuff mineral wool where each foundation wall meets the joists, as fire blocking.
 8. The city's rough inspection.
-9. Insulate: R-15 in the foundation walls, sound batts in the hall and center walls and between the ceiling joists.
+9. Insulate: R-15 in the foundation walls, sound batts in the hall and center walls.
 10. Hang drywall, the 5/8-inch on the hall and center walls. Then tape and three coats of mud.
 11. Prime and paint.
 12. Drop ceiling: wall angle, main tees, cross tees, lights, then the tiles.
