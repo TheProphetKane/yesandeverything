@@ -406,7 +406,8 @@ const PREVIEW_SCALE_CAP = 3.0;
 // and there was nothing to scroll it back. Now we clamp to the actual usable
 // viewport width minus a small inset for the preview-card padding so the
 // label always fits on screen at the largest scale that still fits.
-function previewScaleFor(physWIn) {
+// Exported so the renderer tests can pin the scale against viewport widths.
+export function previewScaleFor(physWIn) {
   const labelPx = physWIn * 96;
   // Available horizontal space inside the preview-card. Reserve 56px for
   // card padding (24px each side) + a couple px breathing room. The
@@ -418,7 +419,8 @@ function previewScaleFor(physWIn) {
   return Math.min(PREVIEW_SCALE_CAP, cap / labelPx);
 }
 
-function pickPrintLayout({ wIn, hIn }, cardCount, paper = { wIn: 8.5, hIn: 11 }, gap = 0.15, pad = 0.25) {
+// Exported so the renderer tests can pin the print layout for every size.
+export function pickPrintLayout({ wIn, hIn }, cardCount, paper = { wIn: 8.5, hIn: 11 }, gap = 0.15, pad = 0.25) {
   if (cardCount <= 1) return 'layout-single';
   const usableW = paper.wIn - 2 * pad;
   const usableH = paper.hIn - 2 * pad;
