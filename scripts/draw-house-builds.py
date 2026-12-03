@@ -106,8 +106,8 @@ def dnd_room():
 
 def tote_shelf():
     k = 4.6  # pixels to the inch
-    post, gap, rail_t, rail_h, beam_h = 1.5, 22.0, 1.5, 3.5, 3.5
-    height, depth = 67.25, 32.0
+    post, gap, rail_t, rail_h, beam_h = 1.5, 22.0, 1.5, 1.5, 3.5  # rails are 2x2 furring
+    height, depth = 67.25, 31.75
     width = 5 * post + 4 * gap
     marks = (15.0, 31.5, 48.0, 64.5)
     fx, base = 70, 470  # the front view's left edge and the floor line
@@ -172,7 +172,7 @@ def tote_shelf():
                    f'fill="{EDGE}" fill-opacity="0.85"/>')
         out.append(text(sx + depth * k + 8, Y(top) + 4, f"rail top at {fraction(m)} in", 11, INK))
     out.append(f'<line x1="{sx:.1f}" y1="{dim_y}" x2="{sx + depth * k:.1f}" y2="{dim_y}" stroke="{QUIET}" stroke-width="1"/>')
-    out.append(text(sx + depth * k / 2, dim_y + 15, "32 in deep", fill=INK, anchor="middle"))
+    out.append(text(sx + depth * k / 2, dim_y + 15, "31-3/4 in deep", fill=INK, anchor="middle"))
     out.append(text(sx, dim_y + 38, "From the post bottom, 16-1/2 in apart.", 11))
     return svg(sx + depth * k + 150, base + 82, "The tote shelf units for 28 Sterilite 27-gallon totes, front and side", out)
 

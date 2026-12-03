@@ -1,6 +1,6 @@
 # The bin room shelves
 
-The bin room holds 28 of the family's Sterilite 27-gallon totes on two tote shelf units, plus a shelf for the cardboard boxes that keep their things better than a tote would. The 4 by 4 unit, 16 totes, stands on the rear wall, to the right coming in the door. The 3 by 4, 12 totes, stands on the wall the bin room shares with the craft room. The box shelf runs along the garage wall, opposite the utilities. All three came to $414.52 at the O'Fallon Lowe's on December 2, 2026, all of it wood, screws and wall hardware with no tools to buy. Plan on $415 to $480, since lumber prices move. The totes and the boxes are already the family's. Nick and Bill build them. They are furniture, not walls. No permit, so they can go up right after move-in.
+The bin room holds 28 of the family's Sterilite 27-gallon totes on two tote shelf units, plus a shelf for the cardboard boxes that keep their things better than a tote would. The 4 by 4 unit, 16 totes, stands on the rear wall, to the right coming in the door. The 3 by 4, 12 totes, stands on the wall the bin room shares with the craft room. The box shelf runs along the garage wall, opposite the utilities. All three come to $374.30 in wood, screws and wall hardware, priced on December 2, 2026, with no tools to buy. Plan on $375 to $430, since lumber prices move. The totes and the boxes are already the family's. Nick and Bill build them. They are furniture, not walls. No permit, so they can go up right after move-in.
 
 {{tote-shelf}}
 
@@ -12,6 +12,8 @@ The design is Lowe's own tote shelf, from its how-to page at [lowes.com/n/how-to
 - the rails sit 16-1/2 inches apart instead of 15, so a lid clears the rail above it;
 - the posts grow to 67-1/4 inches, the top and bottom beams to 95-1/2 on the 4 by 4 and 72 on the 3 by 4.
 
+The rails also change stock. Lowe's cuts them from 2x4s; here they are 2x2 furring strips cut to 31-3/4 inches, three to a strip. A 2x2 is the same 1-1/2 inches thick as a 2x4 laid flat, so every spacing above still holds, and the thinner rail leaves 2 more inches over each lid. A 1x2 would save about $30 more, but at 3/4 inch thick it would move every ladder and carry half the load.
+
 Sterilite sells more than one 27-gallon tote. They are close, not identical. Build one bay first, two ladders and their rails, and hang a real tote in it before cutting the rest. The lip has to rest on both rails, the body has to drop between them, and the lid has to clear the rail above by about an inch. If it rides differently, move the rail marks. Keep them evenly spaced.
 
 Lowe's adds a warning worth keeping: the shelf is meant for sorted storage, and a tote packed to capacity overloads it. Heavy totes go on the bottom row, light ones up top, and every unit is strapped to the wall.
@@ -20,7 +22,7 @@ Lowe's adds a warning worth keeping: the shelf is meant for sorted storage, and 
 
 The bin room is the corner beside the utilities in [the basement layout](../basement/). Coming in from the lounge, the 4 by 4 stands to the right, on the rear wall. It runs from the sump closet toward the door. It is 95-1/2 inches wide, so the bin room's east wall gets framed at least 96 inches past the sump closet. Tape it first. The 3 by 4, 72 inches wide, stands on the craft room wall between the box shelf and the utility room. To make room, the utility door moves up its wall, to the north end. It swings out into the bin room, above the tote shelf.
 
-The box shelf runs 7-1/2 feet along the garage wall, from just past the sump closet's door to the line where the 3 by 4 starts. Past that line its front would face the end of the tote shelf, so the corner behind it stays open, a spot about 2 feet by 2-1/2 for anything tall that fits neither a tote nor a box, like a step ladder or the vacuum. Each tote unit is 32 inches deep and 74-1/4 tall; the box shelf is 27 deep and 73-3/4 tall. Each tote needs about 3 feet of clear floor to slide out. Keep it clear.
+The box shelf runs 7-1/2 feet along the garage wall, from just past the sump closet's door to the line where the 3 by 4 starts. Past that line its front would face the end of the tote shelf, so the corner behind it stays open, a spot about 2 feet by 2-1/2 for anything tall that fits neither a tote nor a box, like a step ladder or the vacuum. Each tote unit is 31-3/4 inches deep and 74-1/4 tall; the box shelf is 27 deep and 73-3/4 tall. Each tote needs about 3 feet of clear floor to slide out. Keep it clear.
 
 ## Cut lists for the tote shelves
 
@@ -31,7 +33,7 @@ Mark both posts of every ladder at 15, 31-1/2, 48 and 64-1/2 inches from the bot
 | Piece | Cut | Count | From |
 |---|---|---|---|
 | Post, the upright of a ladder | 67-1/4 inches | 10 | One 2x4x8 each |
-| Rail, the arm a tote hangs on | 32 inches | 32 | Four to a 2x4x12 |
+| Rail, the arm a tote hangs on | 31-3/4 inches | 32 | Three to a 2x2x8 furring strip |
 | Top and bottom beam | 95-1/2 inches | 4 | One 2x4x8 each |
 | Back brace, corner to corner | About 114 inches, cut to fit | 1 | A 2x4x10 |
 
@@ -40,7 +42,7 @@ Mark both posts of every ladder at 15, 31-1/2, 48 and 64-1/2 inches from the bot
 | Piece | Cut | Count | From |
 |---|---|---|---|
 | Post | 67-1/4 inches | 8 | One 2x4x8 each |
-| Rail | 32 inches | 24 | Four to a 2x4x12 |
+| Rail | 31-3/4 inches | 24 | Three to a 2x2x8 furring strip |
 | Top and bottom beam | 72 inches | 4 | One 2x4x8 each |
 | Back brace, corner to corner | About 95 inches, cut to fit | 1 | A 2x4x10 |
 
@@ -55,25 +57,34 @@ It is a plain 2x4 shelf with OSB boards: 90 inches long, the boards 24 deep, fou
 | Leg | 73 inches | 6 | One 2x4x8 each; each offcut gives one cross piece |
 | Long rail, front and back of a frame | 90 inches | 8 | One 2x4x8 each |
 | Cross piece | 21 inches | 20 | Six from the leg offcuts, the rest four to a 2x4x8 |
-| Board | 24 by 90 inches | 4 | Two OSB sheets, each ripped down the middle |
+| Board | 24 by 90 inches | 4 | Two sheets of 1/2-inch OSB, each ripped down the middle |
 
-The OSB that Lowe's stocks at 23/32 inch is tongue-and-groove subfloor. Ripped down the middle, each half keeps one tongue or groove edge, which goes to the back.
+Plain 1/2-inch OSB sheathing does the job at $14.43 a sheet. The 23/32-inch tongue-and-groove subfloor, $21.74, is made for floors and buys nothing here, since the cross pieces carry the board every 21 inches or so.
 
 ## Shopping list for all three
 
-| Item | Quantity | Each | Total | Source |
-|---|---|---|---|---|
-| 2x4x8 stud: 26 for the tote shelves, 18 for the box shelf | 44 | $3.78 | $166.32 | Lowe's |
-| 2x4x12, for the rails | 14 | $5.72 | $80.08 | Lowe's |
-| 2x4x10, for the braces | 2 | $5.58 | $11.16 | Lowe's |
-| 23/32 inch 4x8 OSB subfloor, tongue and groove | 2 | $21.74 | $43.48 | Lowe's |
-| #10 x 2-1/2 inch exterior wood screws, 365 to the box | 2 boxes | $29.98 | $59.96 | Lowe's |
-| #8 x 1-5/8 inch deck screws, 160 to the box, for the boards | 1 box | $9.98 | $9.98 | Lowe's |
-| Furniture wall straps, 2 to the pack | 3 packs | $12.52 | $37.56 | Lowe's |
-| 3/16 by 1-3/4 inch concrete screw anchors, 8 to the pack | 1 pack | $5.98 | $5.98 | Lowe's |
-| Total | | | $414.52 | |
+Each price is the store's own listing, read the evening of December 2, 2026. The stores are the Home Depot on Highway K in O'Fallon, the O'Fallon Lowe's and the St. Peters Menards on Spencer Road: the three big stores in the county that post prices online.
 
-Lowe's means the O'Fallon store's listed price on December 2, 2026. Every piece of lumber is a plain construction 2x4, whatever species and grade the rack holds cheapest; Lowe's own plan asks for better wood than the job needs. Each 12-foot length yields four rails. An 8-foot stud makes only two once the saw takes its cut. The tote shelves take about 314 of the long screws: four in every rail, two at each end of a beam where it meets a ladder, two wherever the brace crosses one. The box shelf takes about 128 more, so two boxes cover both with spares. The anchors hold the straps on the two concrete walls; the 3 by 4's straps screw into the craft room wall's studs. Lowe's plan also lists four swivel casters a unit, which the family leaves off, since these units stand strapped against a wall and never need to roll anywhere.
+| Item | Quantity | Home Depot, O'Fallon | Lowe's, O'Fallon | Menards, St. Peters |
+|---|---|---|---|---|
+| 2x4x8 stud: 26 for the tote shelves, 18 for the box shelf | 44 | $3.78, $166.32 | $3.78, $166.32 | $4.15, $182.60 |
+| 2x2x8 furring strip, for the 56 rails | 19 | $2.92, $55.48 | $2.88, $54.72 | $2.87, $54.53 |
+| 2x4x10, for the braces | 2 | $4.74, $9.48 | $6.15, $12.30 | $4.74, $9.48 |
+| 1/2-inch 4x8 OSB, for the box shelf | 2 | $14.77, $29.54 | $14.43, $28.86 | $14.43, $28.86 |
+| The wood at one store | | $260.82 | $262.20 | $275.47 |
+
+Buy the wood at the Home Depot, though Lowe's comes within $1.38. The plain stud costs the same $3.78 at both, and both take about 5 percent off at 50 or more, which 44 studs does not reach. Lowe's cheaper 10-foot board, $5.58 in yellow pine, cannot be picked up at the O'Fallon store, so its list carries the $6.15 fir. Menards is dearer on the studs, and its prices here leave out any mail-in rebate. Two lumberyards also sell to the public in the county, Chic Lumber on Terra Lane in O'Fallon and on Main Street in Wentzville, and Hackmann Lumber on St. Peters Parkway. Neither posts lumber prices online, so a quote means a call to Chic at (636) 441-4200 or Hackmann at (636) 441-1155. The same switch to 2x2 rails and plain OSB saves $40.22 against the first list, which ran $414.52 at Lowe's.
+
+| Hardware, from the O'Fallon Lowe's | Quantity | Each | Total |
+|---|---|---|---|
+| #10 x 2-1/2 inch exterior wood screws, 365 to the box | 2 boxes | $29.98 | $59.96 |
+| #8 x 1-5/8 inch deck screws, 160 to the box, for the boards | 1 box | $9.98 | $9.98 |
+| Furniture wall straps, 2 to the pack | 3 packs | $12.52 | $37.56 |
+| 3/16 by 1-3/4 inch concrete screw anchors, 8 to the pack | 1 pack | $5.98 | $5.98 |
+| Hardware | | | $113.48 |
+| All three shelves, the wood from the Home Depot | | | $374.30 |
+
+The tote shelves take about 314 of the long screws: four in every rail, set two at each end along the rail's length, two at each end of a beam where it meets a ladder, two wherever the brace crosses one. The box shelf takes about 128 more, so two boxes cover both with spares. The anchors hold the straps on the two concrete walls; the 3 by 4's straps screw into the craft room wall's studs. Lowe's plan also lists four swivel casters a unit, which the family leaves off, since these units stand strapped against a wall and never need to roll anywhere.
 
 ## Tools
 
