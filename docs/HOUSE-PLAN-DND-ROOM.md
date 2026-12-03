@@ -12,9 +12,9 @@ The studio is 11.4 by 15.9 feet in the front corner on the far side, beside the 
 - **Hall and center walls.** The hall wall, about 16.4 feet with the 36-inch studio door, and the center of the shared wall, about 11.4 feet with the 32-inch door at the foundation end. Plain 2x4 walls, 16 inches on center, sound batts in the bays, 5/8-inch drywall on each face. The bedrooms are two floors up, so the room skips a full sound wall and leaves the quieting to the batts and the heavier drywall, with acoustic panels inside later.
 - **Closets.** Both 24 inches deep: about 7 feet of front in the studio, between the boxed post and the passage, for the minis. The studio's gets framed and drywalled now. Its sliding doors and shelves come later. The office's, about 8 feet, waits for the office build; the drawings keep it so the shared wall leaves room for it.
 - **Ceiling.** Open joists for now, with nothing between them. A drop grid with acoustic tiles comes later, and if the table carries upstairs, light acoustic panels can lie on the back of the tiles. The south steel beam crosses the studio about 2 feet in from the shared wall, right over the closet front, so it gets boxed and the closet front stops under it.
-- **Wiring, by AJ.** A 20-amp circuit for the game computer, one ceiling light on a wall switch, outlets every 12 feet with one up high for the Hue strips, a ceiling outlet over the table, and network cable to a wall jack. The family's own wall fixtures and Hue strips do the rest of the lighting.
+- **Wiring, by AJ.** A 20-amp circuit for the game computer, one ceiling light on a wall switch, outlets every 12 feet with one up high for the Hue strips, a ceiling outlet over the table, and network cable to a wall jack. The family's own wall fixtures and Hue strips do the rest of the lighting. The fixtures are hardwired.
 - **Air.** One supply and one return. The return keeps air moving with the door shut and six people at the table.
-- **Finish.** Tape and three coats of mud, the doors, the casing and the baseboard. The walls stay unpainted for now. No flooring either: the family's spare carpet goes down on the slab.
+- **Finish.** Three coats of mud over the tape, then the doors with their casing and the baseboard. The walls stay unpainted for now. No flooring either: the family's spare carpet goes down on the slab.
 
 The office itself is finished later, on the second permit, and its closet goes in with it. The connecting door goes in now, since it sits in the shared wall.
 
@@ -111,7 +111,7 @@ The 5/8-inch sheets cost $2.60 more than the 1/2-inch, about $34 across both wal
 | Cat6 network cable, 250 feet, with jacks and plates | | | $65 to $105 | Estimate |
 | Staples, connectors and wire nuts | | | $20 to $30 | Estimate |
 
-One circuit feeds the game computer by itself. The ceiling light, the outlets and the ceiling outlet share the second. The family's own wall fixtures and Hue strips light the room, but code still wants a light on a wall switch in every habitable room, and a ceiling light helps whenever the house sells. One goes in.
+One circuit feeds the game computer by itself. The ceiling light, the outlets and the ceiling outlet share the second. The family's own wall fixtures and Hue strips light the room, and the family wires those fixtures itself on modular wiring that isn't priced here, before the drywall goes up. Code still wants a light on a wall switch in every habitable room, and a ceiling light helps whenever the house sells. One goes in.
 
 ### Ducts: $110 to $210
 
@@ -177,7 +177,7 @@ The first plan carried the room at $3,740 to $5,860. This one comes in under it,
 3. Check the sellers' framing on the two foundation walls. Cut foam board to fit between their studs, tight to the concrete, then seal every edge with spray foam. Cut foam into the rim joist above them the same way.
 4. Snap lines on the slab. Pressure-treated bottom plates go down on sill seal, pinned to the concrete.
 5. The foundation walls are framed already. Frame the rest in this order: the hall wall, the center wall with the 32-inch door at the foundation end, the studio's closet front, the post box, and the beam soffit. Leave the office closet's footprint clear. Where a top plate runs parallel to the joists, nail blocking between the joists first.
-6. AJ runs the rough wiring. The supply and return ducts go in the same week.
+6. AJ runs the rough wiring while the family sets up the modular wiring for the wall fixtures. The supply and return ducts go in the same week.
 7. Fire caulk every hole through a plate. Stuff mineral wool where each foundation wall meets the joists, as fire blocking.
 8. The city's rough inspection.
 9. Insulate: R-15 in the foundation walls, sound batts in the hall and center walls.
@@ -194,4 +194,3 @@ Later, in any order: paint from the house's leftovers, the drop ceiling with the
 - Whether the sellers fitted the sump pump.
 - Whether AJ wires under Nick's permit or his own license.
 - How deep the office closet goes. The drawing gives it 24 inches to match the studio's, though a shallower closet would hand those inches back to the office, so the framing on that wall waits on the one number.
-- Whether the wall fixtures plug in or are hardwired. Hardwired ones need their boxes in before the drywall goes up.
