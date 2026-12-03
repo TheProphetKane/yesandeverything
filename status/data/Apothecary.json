@@ -1,10 +1,10 @@
 {
   "project": "Apothecary",
   "displayName": "Yes& Apothecary",
-  "version": "1.4.13",
-  "lastReleaseAt": "2026-12-02T08:58:07-06:00",
-  "lastReleaseMessage": "Twenty-one herbs join the database, from arnica, foxglove and lily of the valley to rock samphire, melilot and wild celery, with 98 aliases and plain warnings on the poisonous ones",
-  "lastCommitAt": "2026-12-02T08:58:07-06:00",
+  "version": "1.4.14",
+  "lastReleaseAt": "2026-12-03T00:12:04-06:00",
+  "lastReleaseMessage": "Renderer tests pin the print layout chosen for every label size and the preview scale on phone, tablet and desktop screens",
+  "lastCommitAt": "2026-12-03T00:12:04-06:00",
   "milestone": {
     "id": "v1.0",
     "label": "v1.0 - core label designer complete",
@@ -15,8 +15,8 @@
     "anchored": "2026-06-23"
   },
   "itemsLeft": {
-    "open": 10,
-    "queue": 0,
+    "open": 13,
+    "queue": 3,
     "backlog": 10,
     "gates": 0,
     "items": []
@@ -49,69 +49,141 @@
     }
   },
   "barRaise": {
-    "latestReportPath": "docs/BAR_RAISE-2026-11-25.md",
-    "latestReportAt": "2026-11-26T00:50:00Z",
+    "latestReportPath": "docs/BAR_RAISE-2026-12-02.md",
+    "latestReportAt": "2026-12-03T00:36:00Z",
     "verdict": "working",
-    "topFinding": "Working at health 89, up from 88 on 2026-11-18. Four releases since then (v1.3.6 to v1.3.9) closed backlog rows B02, B03, B04, B05, B06, B09, B10 and B32, and the 2026-11-25 nightly audit ran all ten gates green with no drift. No lens found breakage. Three medium gaps are queued: normalizeState still checks only that customItems and layoutPresets are arrays, not what is in them (src/util/migrate.js:280-281); the unreadable-data message still says 'starting fresh' although v1.3.6 keeps a copy (src/ui/editor.js:347); and ten source comments still cite backlog rows after v1.3.9 claimed the scrub, with no pattern in test-source-voice.mjs to catch them.",
-    "actionsOpen": 0,
+    "topFinding": "Working at health 90, up from 89 on 2026-11-25, and every hard rule holds: the v1.4.0 tea tin label went in as a template registry entry with no kind-specific branch in the renderer. All three 2026-11-25 medium findings shipped (v1.3.11, v1.3.12, v1.3.13), and the 2026-12-02 nightly audit ran ten gates green. The live problem is cadence, not code: 31 releases in seven days, five of them on 2026-12-02 alone, and only v1.4.0 and v1.4.1 changed what the app does for a person printing labels; the rest are herb batches (234 of the earlier 384 herbs still have no art) and test or voice-check passes. Queued: set a herb target and fold test-only work into content releases, and bring README.md back in line with the seven test suites and the boot.js entry point.",
+    "actionsOpen": 3,
     "actionsClosed": 72,
-    "actions": [],
-    "deferred": [
+    "actions": [
       {
         "id": "strategic-kill-this-01",
         "severity": "MED",
-        "title": "Two of the four releases since 2026-11-18 (v1.3.8, v1.3.9) added only process machinery for a finished app (a mirror-push recovery script and a test suite that polices comment wording across 24 source files), with no user-visible change.",
+        "priority": 12,
         "lens": "strategic-kill-this",
-        "reason": "standing posture rather than a work item: hold the finished app to user-facing fixes and the open P2 backlog rows; nothing for a session to pick up and finish"
+        "title": "Fold test-only and voice-check-only changes into the next content or feature release, and write the release cadence rule into PROJECT_SPEC.md locked decisions."
+      },
+      {
+        "id": "maintainability-01",
+        "severity": "MED",
+        "priority": 10,
+        "lens": "maintainability",
+        "title": "Update the README Tests block to the seven suites in scripts/test-suites.ps1, fix the entry-point line to boot.js, and match the file tree to CLAUDE.md."
+      },
+      {
+        "id": "cost-economics-01",
+        "severity": "MED",
+        "priority": 6,
+        "lens": "cost-economics",
+        "title": "Set a stated herb-count target in BACKLOG.md B21 and batch herb and test work into at most one release a day until it is reached."
       }
     ],
-    "health": 89,
+    "deferred": [
+      {
+        "id": "generative-art-print-fidelity-01",
+        "severity": "MED",
+        "lens": "generative-art-print-fidelity",
+        "title": "No Chrome, Safari or Firefox manual print pass is recorded, now including the 2, 2.5 and 3 inch tea tin cards.",
+        "reason": "needs a physical print in three browsers, which only Kane can run; tracked as BACKLOG.md B20"
+      }
+    ],
+    "health": 90,
     "lensScores": {
       "architecture": 92,
-      "reliability": 87,
-      "security": 94,
-      "performance": 88,
-      "data-integrity": 85,
+      "reliability": 91,
+      "security": 95,
+      "performance": 91,
+      "data-integrity": 93,
       "maintainability": 88,
-      "solo-tool-ux": 87,
-      "cost-economics": 88,
-      "dependency": 93,
-      "observability": 90,
-      "strategic-kill-this": 82,
-      "compliance-data-steward": 84,
-      "generative-art-schema-driven-correctness": 89,
+      "solo-tool-ux": 88,
+      "cost-economics": 80,
+      "dependency": 95,
+      "observability": 86,
+      "strategic-kill-this": 74,
+      "compliance-data-steward": 90,
+      "generative-art-schema-driven-correctness": 94,
       "generative-art-print-fidelity": 88,
-      "generative-art-palette-discipline": 92,
-      "release-pipeline-per-project-ps1-stack": 89,
-      "release-pipeline-discord-notify-wiring": 90,
-      "release-pipeline-version-pill-drift": 97,
-      "release-pipeline-gate-page-publish": 95
+      "generative-art-palette-discipline": 93,
+      "release-pipeline-per-project-ps1-stack": 91,
+      "release-pipeline-discord-notify-wiring": 92,
+      "release-pipeline-version-pill-drift": 98,
+      "release-pipeline-gate-page-publish": 96
     },
-    "openFindings": [],
+    "openFindings": [
+      {
+        "id": "strategic-kill-this-01",
+        "severity": "medium",
+        "priority": 12,
+        "runsOpen": 2,
+        "firstSeen": "2026-11-25"
+      },
+      {
+        "id": "maintainability-01",
+        "severity": "medium",
+        "priority": 10,
+        "runsOpen": 1,
+        "firstSeen": "2026-12-02"
+      },
+      {
+        "id": "cost-economics-01",
+        "severity": "medium",
+        "priority": 6,
+        "runsOpen": 1,
+        "firstSeen": "2026-12-02"
+      }
+    ],
     "tensionsOpen": [
       {
         "lenses": [
           "strategic-kill-this",
           "maintainability"
         ],
-        "runsSeen": 2
-      },
-      {
-        "lenses": [
-          "solo-tool-ux",
-          "data-integrity"
-        ],
-        "runsSeen": 1
+        "runsSeen": 3
       },
       {
         "lenses": [
           "performance",
           "maintainability"
         ],
+        "runsSeen": 2
+      },
+      {
+        "lenses": [
+          "cost-economics",
+          "strategic-kill-this"
+        ],
+        "runsSeen": 1
+      },
+      {
+        "lenses": [
+          "reliability",
+          "solo-tool-ux"
+        ],
+        "runsSeen": 1
+      },
+      {
+        "lenses": [
+          "observability",
+          "solo-tool-ux"
+        ],
+        "runsSeen": 1
+      },
+      {
+        "lenses": [
+          "architecture",
+          "maintainability"
+        ],
+        "runsSeen": 1
+      },
+      {
+        "lenses": [
+          "dependency",
+          "performance"
+        ],
         "runsSeen": 1
       }
     ],
-    "reconcileNote": "2026-11-25: previous openFindings empty; both 2026-11-18 rows (data-integrity-03, maintainability-01) completed in the archive on 2026-11-20 with v1.3.6, verified against BACKLOG.md B32 and src/util/layout-ops.js. Three new medium findings enqueued at P2; strategic-kill-this-01 deferred as a standing posture.",
+    "reconcileNote": "2026-12-02: previous openFindings empty; the three 2026-11-25 rows are completed in the archive and the lenses re-read each fix in code. strategic-kill-this-01 recurred and moved from deferred to an open action; maintainability-01 and cost-economics-01 are new; generative-art-print-fidelity-01 deferred on a physical print run (B20).",
     "closedLog": [
       {
         "date": "2026-09-02",
@@ -411,7 +483,7 @@
       "v": "75"
     }
   ],
-  "workQueueDepth": 0,
+  "workQueueDepth": 3,
   "stale": false,
   "tags": [
     "generative-art",
