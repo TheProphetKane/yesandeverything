@@ -1,6 +1,6 @@
 # The D&D room build
 
-The D&D room is the first basement room the family builds, on its own permit, starting the week of December 2, 2026. It comes to about $2,980 to $3,620: $2,890 to $3,530 in materials and the permit at $85. That puts its walls and doors up. The drywall gets its tape and mud but no paint. One ceiling light goes in, with the family's spare carpet on the slab. The drop ceiling, the closet's fittings, and the acoustic panels come later, about $1,240 to $2,030 more. The family owns every tool. Nobody is hired. Nick and Bill build it with the family. Nick's brother AJ, an electrician, wires it. Each line below says where its price came from: most were read at the O'Fallon Lowe's on December 2, and the rest are estimates to check on the shelf.
+The D&D room is the first basement room the family builds, on its own permit, starting the week of December 2, 2026. It comes to about $2,980 to $3,620: $2,890 to $3,530 in materials and the permit at $85. That puts its walls and doors up. The drywall gets its tape and mud but no paint. One ceiling light goes in, with the family's spare carpet on the slab. The drop ceiling, the closet's fittings, and the acoustic panels come later, about $1,160 to $1,630 more. The family owns every tool. Nobody is hired. Nick and Bill build it with the family. Nick's brother AJ, an electrician, wires it. Each line below says where its price came from: most were read at the O'Fallon Lowe's on December 2, and the rest are estimates to check on the shelf.
 
 {{dnd-room}}
 
@@ -137,11 +137,11 @@ The city wants 28 inches clear through a door, and both doors give more. If the 
 
 No plank and no rug. The family's spare carpet goes down on the slab. The drywall gets taped and mudded, then stays unpainted for a while, until leftover paint from the rest of the house covers it.
 
-## Later: $1,240 to $2,030
+## Later: $1,160 to $1,630
 
-None of this holds up the final inspection, so it waits until the room is in use.
+None of this holds up the final inspection, so it waits until the room is in use, and each piece can go in on a weekend of its own without disturbing the walls or the doors that went up first.
 
-### Drop ceiling: $590 to $970
+### Drop ceiling: $510 to $570
 
 | Item | Quantity | Each | Total | Source |
 |---|---|---|---|---|
@@ -150,9 +150,9 @@ None of this holds up the final inspection, so it waits until the room is in use
 | 2-foot cross tees | 26 | $2.15 to $2.66 | $56 to $69 | Lowe's |
 | 12-foot wall angle | 6 | $6 to $9 | $36 to $54 | Estimate |
 | Hanger wire and eye lags | | | $20 to $30 | Estimate |
-| 2x2 ceiling tiles | 200 square feet | $1.46 to $3.05 a square foot | $292 to $610 | Lowe's |
+| Armstrong Random Textured Contractor 2x2 mineral fiber tiles, 16 to a case | 4 cases, 64 tiles | $53.08 | $212 | Lowe's, December 3 |
 
-No batts go above the grid. If the noise carries upstairs, acoustic panels laid on the back of the tiles are the fix. Keep them light. The tiles carry them. Run the speaker cable before the tiles go in, and lower the ceiling light's box to the tiles.
+The room takes about 50 tiles, border cuts included. Four cases leave spares. No batts go above the grid. If the noise carries upstairs, acoustic panels laid on the back of the tiles are the fix. Keep them light. The tiles carry them. Run the speaker cable before the tiles go in, and lower the ceiling light's box to the tiles.
 
 ### Closet, speakers and panels: $650 to $1,060
 
