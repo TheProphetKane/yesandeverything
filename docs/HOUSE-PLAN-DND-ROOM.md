@@ -1,6 +1,6 @@
 # The D&D room build
 
-The D&D room is the first basement room the family builds, on its own permit, starting the week of December 2, 2026. It comes to about $5,120 to $7,090: $4,810 to $6,640 in materials, $220 to $360 in tools, and the permit at $85 to $90. Nobody is hired. Nick and Bill frame and finish it with the family. AJ, an electrician, wires it. Each line below says where its price came from: most were read at the O'Fallon Lowe's on December 2, a few come from the family's cost sheet of November 2, and the rest are estimates to check on the shelf.
+The D&D room is the first basement room the family builds, on its own permit, starting the week of December 2, 2026. It comes to about $2,980 to $3,620: $2,890 to $3,530 in materials and the permit at $85. That puts its walls and doors up. The drywall gets its tape and mud but no paint. One ceiling light goes in, with the family's spare carpet on the slab. The drop ceiling, the closet's fittings, and the acoustic panels come later, about $1,240 to $2,030 more. The family owns every tool. Nobody is hired. Nick and Bill build it with the family. AJ, an electrician, wires it. Each line below says where its price came from: most were read at the O'Fallon Lowe's on December 2, and the rest are estimates to check on the shelf.
 
 {{dnd-room}}
 
@@ -9,12 +9,12 @@ The D&D room is the first basement room the family builds, on its own permit, st
 The studio is 11.4 by 15.9 feet in the front corner on the far side, beside the office. The two rooms share a wall with a closet on each side. A short passage between the closets holds the connecting door, at the foundation end.
 
 - **Foundation walls.** The far wall, about 18.5 feet counting the passage, with the room's one small high window; the street wall, 11.4 feet, has none. The sellers' 2x4 walls already stand in front of both, so these get no new framing. Foam board is cut to fit between their studs, tight to the concrete, its edges sealed with spray foam. R-15 mineral wool fills the bays.
-- **Hall and center walls.** The hall wall, about 16.4 feet with the 36-inch studio door, and the center of the shared wall, about 11.4 feet with the 32-inch door at the foundation end. Plain 2x4 walls, 16 inches on center, sound batts in the bays, 5/8-inch drywall on each face. The bedrooms are two floors up, so the room skips a full sound wall and leaves the quieting to the batts, the heavier drywall, and the acoustic panels hung inside.
-- **Closets.** Both 24 inches deep: about 7 feet of front in the studio, between the boxed post and the passage, for the minis. The office's, about 8 feet, waits for the office build; the drawings keep it so the shared wall leaves room for it.
-- **Ceiling.** A drop grid with acoustic tiles, and nothing between the joists above it. If the table carries upstairs, light acoustic panels can lie on the back of the tiles later. The south steel beam crosses the studio about 2 feet in from the shared wall, right over the closet front, so it gets boxed and the closet front stops under it.
-- **Wiring, by AJ.** A 20-amp circuit for the game computer, lights in the grid, outlets every 12 feet, a ceiling outlet over the table, speaker and network cable above the grid.
+- **Hall and center walls.** The hall wall, about 16.4 feet with the 36-inch studio door, and the center of the shared wall, about 11.4 feet with the 32-inch door at the foundation end. Plain 2x4 walls, 16 inches on center, sound batts in the bays, 5/8-inch drywall on each face. The bedrooms are two floors up, so the room skips a full sound wall and leaves the quieting to the batts and the heavier drywall, with acoustic panels inside later.
+- **Closets.** Both 24 inches deep: about 7 feet of front in the studio, between the boxed post and the passage, for the minis. The studio's gets framed and drywalled now. Its sliding doors and shelves come later. The office's, about 8 feet, waits for the office build; the drawings keep it so the shared wall leaves room for it.
+- **Ceiling.** Open joists for now, with nothing between them. A drop grid with acoustic tiles comes later, and if the table carries upstairs, light acoustic panels can lie on the back of the tiles. The south steel beam crosses the studio about 2 feet in from the shared wall, right over the closet front, so it gets boxed and the closet front stops under it.
+- **Wiring, by AJ.** A 20-amp circuit for the game computer, one ceiling light on a wall switch, outlets every 12 feet with one up high for the Hue strips, a ceiling outlet over the table, and network cable to a wall jack. The family's own wall fixtures and Hue strips do the rest of the lighting.
 - **Air.** One supply and one return. The return keeps air moving with the door shut and six people at the table.
-- **Finish.** Paint, trim, closet shelves, acoustic panels. The room gets no flooring for now: a large rug on a felt pad goes under the table, on the slab.
+- **Finish.** Tape and three coats of mud, the doors, the casing and the baseboard. The walls stay unpainted for now. No flooring either: the family's spare carpet goes down on the slab.
 
 The office itself is finished later, on the second permit, and its closet goes in with it. The connecting door goes in now, since it sits in the shared wall.
 
@@ -27,7 +27,7 @@ The permit comes first, and the city takes 5 to 7 business days to approve one, 
 - Measure the ceiling height in three places. Every amount here assumes 8-foot walls.
 - Tape a 2-foot square of plastic to the slab and another to the far wall for 48 hours. Beads of water under either one mean that surface gets sealed first.
 - Check the sellers' framing on the two foundation walls: plumb studs, nothing loose, the bottom plates pressure-treated or on a sill gasket.
-- File the permit, declared at the materials cost, about $4,800 to $6,600. Wentzville Building answers questions at (636) 327-5101.
+- File the permit, declared at the materials cost, about $2,900 to $3,500. Wentzville Building answers questions at (636) 327-5101.
 - Book AJ for the rough wiring, and ask the city whether he wires under Nick's homeowner permit or his own license.
 
 ## Takeoff
@@ -40,16 +40,16 @@ About 80 feet of wall in all, at 8 feet tall. About 30 feet of it, the two found
 | Street foundation wall | 11.4 feet, no window | Same as the far wall | 1 face, 92 square feet |
 | Hall wall | About 16.4 feet, 36-inch door | 2x4 studs 16 inches on center, sound batts | 2 faces, 218 square feet of 5/8-inch |
 | Center of the shared wall | About 11.4 feet, 32-inch door at the foundation end | Same as the hall wall | 2 faces, 142 square feet of 5/8-inch |
-| Studio closet | About 7 feet of front, 2-foot end wall | 2x4 studs 16 inches on center, sliding doors | 62 square feet |
+| Studio closet | About 7 feet of front, 2-foot end wall | 2x4 studs 16 inches on center; sliding doors later | 62 square feet |
 | Office closet | About 8 feet of front, 2-foot end wall | Built later, with the office; kept on the drawing | None now |
 | Post box and beam soffit | 1-foot square post, 11.4 feet of beam | 2x4 | 46 square feet |
-| Ceiling | 181 square feet | Drop grid with acoustic tiles, no batts above | None |
+| Ceiling | 181 square feet | Open joists now; a drop grid with acoustic tiles later | None |
 
 ## Materials, with where each price came from
 
-Lowe's means the O'Fallon store's listed price on December 2, 2026. The cost sheet is the family's study of November 2. An estimate is a usual big-box price, so check the tag before buying. Prices move week to week.
+Lowe's means the O'Fallon store's listed price on December 2, 2026. An estimate is a usual big-box price, so check the tag before buying. Prices move week to week. The family owns every tool, bits included, so none are counted.
 
-### Framing: $410 to $450
+### Framing: $370 to $410
 
 Only the walls off the foundation get new framing, because the sellers' 2x4 walls already stand in front of both foundation walls and stay as they are. The hall and center walls are plain 2x4 walls, 16 inches on center. Count a stud a foot. That covers each door's framing and header too.
 
@@ -69,7 +69,7 @@ Only the walls off the foundation get new framing, because the sellers' 2x4 wall
 | 2x4 studs, 92-5/8 inch precut, kiln-dried #2 prime | 58 | $3.65 | $212 | Lowe's |
 | 2x4x8 for top plates, blocking and fire blocking | 15 | $3.78 | $57 | Lowe's |
 | Pressure-treated 2x4x8 for bottom plates on the slab | 7 | $5.60 | $39 | Lowe's |
-| Powder-actuated nailer with 100 pins and loads | 1 kit | | $60 to $80 | Estimate |
+| Pins and loads for the powder-actuated nailer, 100 each | | | $25 to $35 | Estimate |
 | Sill seal foam, 3.5-inch roll | 1 | | $8 to $13 | Estimate |
 | Framing nails or 3-inch construction screws | | | $30 to $50 | Estimate |
 
@@ -99,7 +99,49 @@ Only the walls off the foundation get new framing, because the sellers' 2x4 wall
 
 The 5/8-inch sheets cost $2.60 more than the 1/2-inch, about $34 across both walls, and they stay, since their extra weight is what blocks the sound. Buy 4x8 sheets. The stair turns at a landing, and 12-foot sheets probably won't make the turn.
 
-### Ceiling: $590 to $970
+### Wiring materials, installed by AJ: $460 to $610
+
+| Item | Quantity | Each | Total | Source |
+|---|---|---|---|---|
+| 20-amp combination arc-fault breakers, matched to the panel's brand | 2 | $59.98 to $63.98 | $120 to $128 | Lowe's |
+| 12/2 Romex, 250-foot roll | 1 | | $182 | Lowe's |
+| Boxes, outlets, one switch and plates, with one outlet up high for the Hue strips | | | $45 to $110 | Estimate |
+| Flush-mount ceiling light on a wall switch | 1 | | $15 to $40 | Estimate |
+| Ceiling outlet over the table | 1 | | $10 to $15 | Estimate |
+| Cat6 network cable, 250 feet, with jacks and plates | | | $65 to $105 | Estimate |
+| Staples, connectors and wire nuts | | | $20 to $30 | Estimate |
+
+One circuit feeds the game computer by itself. The ceiling light, the outlets and the ceiling outlet share the second. The family's own wall fixtures and Hue strips light the room, but code still wants a light on a wall switch in every habitable room, and a ceiling light helps whenever the house sells. One goes in.
+
+### Ducts: $110 to $210
+
+| Item | Quantity | Total | Source |
+|---|---|---|---|
+| Supply run: takeoff collar, insulated 6-inch flex duct, boot, register | 1 | $50 to $90 | Estimate |
+| Return: grille, box, insulated flex duct to the return trunk | 1 | $60 to $120 | Estimate |
+
+### Doors and trim: $390 to $630
+
+| Item | Quantity | Each | Total | Source |
+|---|---|---|---|---|
+| 36-inch hollow-core prehung door, the studio's own | 1 | | $80 to $140 | Estimate |
+| 32-inch hollow-core prehung door, the connecting door | 1 | | $80 to $130 | Estimate |
+| Levers | 2 | $20 to $40 | $40 to $80 | Estimate |
+| Primed casing, about 110 feet | | $1.00 to $1.50 a foot | $110 to $165 | Estimate |
+| Primed baseboard, about 60 feet | | $1.00 to $1.30 a foot | $60 to $80 | Estimate |
+| Trim nails, filler and caulk | | | $20 to $30 | Estimate |
+
+The city wants 28 inches clear through a door, and both doors give more. If the table carries into the lounge, a solid-core studio door is the first thing to add back, about $100 more.
+
+### Floor and paint: none for now
+
+No plank and no rug. The family's spare carpet goes down on the slab. The drywall gets taped and mudded, then stays unpainted for a while, until leftover paint from the rest of the house covers it.
+
+## Later: $1,240 to $2,030
+
+None of this holds up the final inspection, so it waits until the room is in use.
+
+### Drop ceiling: $590 to $970
 
 | Item | Quantity | Each | Total | Source |
 |---|---|---|---|---|
@@ -110,95 +152,23 @@ The 5/8-inch sheets cost $2.60 more than the 1/2-inch, about $34 across both wal
 | Hanger wire and eye lags | | | $20 to $30 | Estimate |
 | 2x2 ceiling tiles | 200 square feet | $1.46 to $3.05 a square foot | $292 to $610 | Lowe's |
 
-No batts go above the grid. If the noise carries upstairs, acoustic panels laid on the back of the tiles are the fix, added later and not counted here. Keep them light. The tiles carry them.
+No batts go above the grid. If the noise carries upstairs, acoustic panels laid on the back of the tiles are the fix. Keep them light. The tiles carry them. Run the speaker cable before the tiles go in, and lower the ceiling light's box to the tiles.
 
-### Wiring materials, installed by AJ: $580 to $780
-
-| Item | Quantity | Each | Total | Source |
-|---|---|---|---|---|
-| 20-amp combination arc-fault breakers, matched to the panel's brand | 2 | $59.98 to $63.98 | $120 to $128 | Lowe's |
-| 12/2 Romex, 250-foot roll | 1 | | $182 | Lowe's |
-| Boxes, outlets, a switch, a dimmer and plates | | | $60 to $130 | Estimate |
-| 6-inch canless recessed lights for the grid | 6 | $13 to $16 | $78 to $96 | Cost sheet |
-| Ceiling outlet over the table | 1 | | $10 to $15 | Estimate |
-| In-wall speaker cable, 250 feet | 1 | | $50 to $90 | Estimate |
-| Cat6 network cable, 250 feet, with jacks and plates | | | $65 to $105 | Estimate |
-| Staples, connectors and wire nuts | | | $20 to $30 | Estimate |
-
-One circuit feeds the game computer by itself. The lights, the outlets and the ceiling outlet share the second.
-
-### Ducts: $110 to $210
-
-| Item | Quantity | Total | Source |
-|---|---|---|---|
-| Supply run: takeoff collar, insulated 6-inch flex duct, boot, register | 1 | $50 to $90 | Estimate |
-| Return: grille, box, insulated flex duct to the return trunk | 1 | $60 to $120 | Estimate |
-
-### Doors, trim and closets: $710 to $1,200
+### Closet, speakers and panels: $650 to $1,060
 
 | Item | Quantity | Each | Total | Source |
 |---|---|---|---|---|
-| 36-inch hollow-core prehung door, the studio's own | 1 | | $80 to $140 | Estimate |
-| 32-inch hollow-core prehung door, the connecting door | 1 | | $80 to $130 | Estimate |
-| Levers | 2 | $20 to $40 | $40 to $80 | Estimate |
 | Sliding doors for the minis closet | 1 set | | $150 to $320 | Estimate |
 | 3/4-inch plywood for the minis shelves | 2 sheets | $55 to $75 | $110 to $150 | Estimate |
 | Shelf standards and brackets | | | $60 to $100 | Estimate |
-| Primed casing, about 110 feet | | $1.00 to $1.50 a foot | $110 to $165 | Estimate |
-| Primed baseboard, about 60 feet | | $1.00 to $1.30 a foot | $60 to $80 | Estimate |
-| Trim nails, filler and caulk | | | $20 to $30 | Estimate |
-
-The city wants 28 inches clear through a door, and both doors give more. If the table carries into the lounge, a solid-core studio door is the first thing to add back, about $100 more.
-
-### Rug: $260 to $570
-
-No plank for now. The table sits on the slab, with a rug big enough that the chairs stay on it when they push back.
-
-| Item | Quantity | Each | Total | Source |
-|---|---|---|---|---|
-| Low-pile area rug, 9 by 12 feet | 1 | | $200 to $450 | Estimate |
-| Felt rug pad, 9 by 12 feet | 1 | | $60 to $120 | Estimate |
-
-### Primer and paint: $310 to $390
-
-| Item | Quantity | Total | Source |
-|---|---|---|---|
-| Drywall primer | 5 gallons | $70 to $90 | Estimate |
-| Wall paint | 5 gallons | $160 to $200 | Estimate |
-| Trim paint | 1 gallon | $40 | Estimate |
-| Rollers, brushes and tape | | $40 to $60 | Estimate |
-
-### Last, once the room passes: $280 to $400
-
-| Item | Quantity | Each | Total | Source |
-|---|---|---|---|---|
+| In-wall speaker cable, 250 feet | 1 | | $50 to $90 | Estimate |
 | Acoustic panels, made at home from mineral wool and fabric | 8 | $35 to $50 | $280 to $400 | Estimate |
 
-## Tools
+Until its doors go in, the minis closet is an open nook, framed and drywalled with the rest.
 
-About $220 to $360 in tools to buy. Borrow the big ones.
+## Against the first plan
 
-| Tool | What it's for | Get it how | Cost |
-|---|---|---|---|
-| Miter saw and circular saw | Cutting studs and plates | Borrow | |
-| Framing nailer and compressor | Walls go up much faster than by hand | Borrow, or rent | $45 to $70 a day to rent |
-| Cross-line laser level | Plates, top plates, the grid's height | Buy | $50 to $100 |
-| Hammer drill | Concrete anchors where pins won't set | Borrow | |
-| Impact driver and drill, with a drywall dimpler bit | Screws and drywall | Owned; buy the bit | $8 |
-| Drywall T-square, jab saw and rasp | Hanging drywall | Buy | $40 to $60 |
-| Taping knives, 6, 10 and 12 inch, and a mud pan | Finishing drywall | Buy | $40 to $60 |
-| Pole sander | Sanding | Buy | $15 to $25 |
-| Moisture meter | The slab and wall check before framing | Buy | $25 to $40 |
-| Tin snips | Cutting the grid | Buy | $15 to $20 |
-| Brad nailer | Casing and baseboard | Borrow, or rent | |
-| Respirator, safety glasses, hearing protection | Drywall dust, the powder-actuated nailer | Buy | $30 to $50 |
-| Chalk line, 4-foot level, speed square, stud finder, utility knife | Layout and framing | Probably owned | |
-
-## Why it costs more than the first plan said
-
-The first plan carried the room at $3,740 to $5,860. This build adds foam board behind both foundation walls, the wiring and ducts counted item by item, plus the tools. The checked prices also moved: mineral wool came in at $84.98 a bag against the $65 to $80 the estimate used, while foam board came in under it. The foam stays: it keeps the mineral wool off the cold concrete, where a wall would otherwise sweat.
-
-Where it can save: borrow every tool that can be borrowed and make the acoustic panels after the room is in use.
+The first plan carried the room at $3,740 to $5,860. This one comes in under it, because the drop ceiling, the closet's doors and shelves, the acoustic panels, the paint, and a rug all wait or drop out. The family also owns every tool. It still adds foam board behind both foundation walls and counts the wiring and ducts item by item. Mineral wool came in at $84.98 a bag against the $65 to $80 the estimate used, while foam board came in under it. The foam stays: it keeps the mineral wool off the cold concrete, where a wall would otherwise sweat.
 
 ## Build order
 
@@ -212,11 +182,11 @@ Where it can save: borrow every tool that can be borrowed and make the acoustic 
 8. The city's rough inspection.
 9. Insulate: R-15 in the foundation walls, sound batts in the hall and center walls.
 10. Hang drywall, the 5/8-inch on the hall and center walls. Then tape and three coats of mud.
-11. Prime and paint.
-12. Drop ceiling: wall angle, main tees, cross tees, lights, then the tiles.
-13. The doors, then the casing and the baseboard.
-14. Closet shelves and sliding doors.
-15. The final inspection. The city's rule is that nobody uses the room before it passes. Then the acoustic panels, the speakers, the Hue lights and the table go in.
+11. The doors, then the casing and the baseboard.
+12. AJ sets the outlets, the switch and the ceiling light.
+13. The final inspection. The city's rule is that nobody uses the room before it passes. Then the spare carpet, the Hue strips, the wall fixtures and the table go in.
+
+Later, in any order: paint from the house's leftovers, the drop ceiling with the speaker cable above it, the closet's sliding doors with their shelves, and the acoustic panels.
 
 ## Still open
 
@@ -224,3 +194,4 @@ Where it can save: borrow every tool that can be borrowed and make the acoustic 
 - Whether the sellers fitted the sump pump.
 - Whether AJ wires under Nick's permit or his own license.
 - How deep the office closet goes. The drawing gives it 24 inches to match the studio's, though a shallower closet would hand those inches back to the office, so the framing on that wall waits on the one number.
+- Whether the wall fixtures plug in or are hardwired. Hardwired ones need their boxes in before the drywall goes up.
