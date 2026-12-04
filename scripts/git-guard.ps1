@@ -33,7 +33,7 @@ function Assert-GitSafe {
         $headTxt = [System.IO.File]::ReadAllText($headFile)
         if ($headTxt -match "ref:\s*refs/heads/(\S+)") { $branch = $Matches[1] }
     }
-    $lockNames = @("index.lock", "HEAD.lock", "config.lock")
+    $lockNames = @("index.lock", "HEAD.lock", "config.lock", "MERGE_HEAD.lock", "CHERRY_PICK_HEAD.lock")
     $locks = @($lockNames | ForEach-Object { Join-Path $gitDir $_ })
     $locks += Join-Path $gitDir ("refs\heads\" + $branch + ".lock")
     $deadline = (Get-Date).AddSeconds($WaitSeconds)
@@ -117,7 +117,7 @@ function Confirm-GitIntact {
     if ($bad.Count -gt 0) {
         Write-Host "[git-guard] .git INTEGRITY FAIL after write:" -ForegroundColor Red
         $bad | ForEach-Object { Write-Host "  - $_" -ForegroundColor Yellow }
-        Write-Host "[git-guard] Recover: if this repo has unstick-git.ps1, run it. Otherwise by hand: if HEAD is unborn but packed-refs still has the sha, run 'git update-ref refs/heads/<branch> <sha>'. If config or packed-refs shows NUL bytes (a truncated write), restore that ONE file from git history or a clean clone rather than hand-editing it, and run no further git writes here until Confirm-GitIntact passes again." -ForegroundColor Yellow
+        Write-Host "[git-guard] Recover: use the git-unstick skill. If it is not at hand, by hand: if HEAD is unborn but packed-refs still has the sha, run 'git update-ref refs/heads/<branch> <sha>'. If config or packed-refs shows NUL bytes (a truncated write), restore that ONE file from git history or a clean clone rather than hand-editing it, and run no further git writes here until Confirm-GitIntact passes again." -ForegroundColor Yellow
         $global:LASTEXITCODE = $callerExitCode
         throw "[git-guard] .git corruption detected post-write"
     }
