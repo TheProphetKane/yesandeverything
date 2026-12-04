@@ -1,8 +1,8 @@
 // main.js - bootstrap. Wires data -> state -> editor + saved-labels -> preview.
 //
-// v0.8.0 cache-bust: index.html sets window.__APOTHECARY_BUILD before importing
-// this file with the build as a ?v= query. We propagate that query to every
-// dynamic import so each module URL changes on every release; Cloudflare's
+// Cache-bust: src/boot.js reads the build stamp from its own ?v= URL, sets
+// window.__APOTHECARY_BUILD, then imports this file. We propagate that stamp to
+// every dynamic import so each module URL changes on every release; Cloudflare's
 // edge cache can't serve a stale module graph after a deploy.
 
 const V = "?v=" + (typeof window !== "undefined" && window.__APOTHECARY_BUILD ? window.__APOTHECARY_BUILD : "0");
