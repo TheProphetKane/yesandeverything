@@ -429,6 +429,16 @@ function house(env) {
   return env.HOUSE.get(env.HOUSE.idFromName("house-search"));
 }
 
+// Reads a small JSON body as text and checks its real byte length before parsing, because the
+// Content-Length header is the sender's word and a chunked body carries none. Returns the parsed
+// value, or a Response to send back: 413 past the cap, 400 when it is not JSON.
+export async function readSmallJson(request, cap, unreadable) {
+  let text;
+  try { text = await request.text(); } catch { return json({ error: unreadable }, 400); }
+  if (new TextEncoder().encode(text).length > cap) return json({ error: "That request is too large." }, 413);
+  try { return JSON.parse(text); } catch { return json({ error: unreadable }, 400); }
+}
+
 // The house search route: GET reads every vote, POST {slug, mark, name, set} sets that
 // person's vote or, with an empty mark, clears it. The checks here are shape only; the object
 // applies the bounds. `set` is when the person tapped, by their own clock; a missing or wild
@@ -442,8 +452,8 @@ async function houseRoute(request, env) {
   if (Number(request.headers.get("content-length") || 0) > 1024) {
     return json({ error: "That request is too large." }, 413);
   }
-  let body;
-  try { body = await request.json(); } catch { return json({ error: "That mark could not be read." }, 400); }
+  const body = await readSmallJson(request, 1024, "That mark could not be read.");
+  if (body instanceof Response) return body;
   const slug = body && typeof body.slug === "string" && HOUSE_SLUG.test(body.slug) ? body.slug : null;
   if (!slug) return json({ error: "That house is not on the page." }, 400);
   const mark = body.mark === "" ? "" : HOUSE_MARKS.has(body.mark) ? body.mark : null;
@@ -478,8 +488,8 @@ async function planRoute(request, env) {
   if (Number(request.headers.get("content-length") || 0) > 1024) {
     return json({ error: "That request is too large." }, 413);
   }
-  let body;
-  try { body = await request.json(); } catch { return json({ error: "That change could not be read." }, 400); }
+  const body = await readSmallJson(request, 1024, "That change could not be read.");
+  if (body instanceof Response) return body;
   const job = body && typeof body.job === "string" && PLAN_JOB.test(body.job) ? body.job : null;
   if (!job) return json({ error: "That job is not on the plan." }, 400);
   let value;

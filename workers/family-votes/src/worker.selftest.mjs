@@ -284,6 +284,8 @@ check("the house marks never reach the Thanksgiving vote", !("17-savoy-dr" in j.
   check("a name that is not a name is refused", x.status === 400);
   const r = await worker.fetch(new Request(pbase, { method: "POST", body: "job=job-office" }), env3);
   check("a form post to the plan route is refused", r.status === 415);
+  const big = await worker.fetch(new Request(pbase, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ job: "job-office", field: "done", value: true, pad: "x".repeat(2000) }) }), env3);
+  check("an oversize plan body is refused by its real length, not its header", big.status === 413);
   const codes = [];
   for (let i = 0; i < PLAN_WRITES + 2; i++) codes.push((await ppost({ job: "job-bin-shelving", field: "done", value: i % 2 === 0, set: Date.now() + i }, "198.51.100.9")).status);
   check("one address is cut off after the plan write cap", codes.slice(0, PLAN_WRITES).every(c => c === 200) && codes.slice(PLAN_WRITES).every(c => c === 429));
