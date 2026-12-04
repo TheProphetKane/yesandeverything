@@ -153,6 +153,17 @@ if (-not $auditNewest) {
   if ($auditAge -gt 7) {
     $fail += ("the newest dashboard page audit ({0}) is {1:N0} days old (limit 7); run scripts/audit-dashboard-page.mjs then audit-dashboard-page.py" -f $auditNewest.Name, $auditAge)
   }
+  # observability-01: a fresh report that lists failing rows is still a failing dashboard.
+  $auditText = Get-Content -LiteralPath $auditNewest.FullName -Raw -Encoding UTF8
+  if ($auditText -match 'Rows:\s*(\d+)\.\s*Failing:\s*(\d+)') {
+    $auditRows = [int]$Matches[1]; $auditFailing = [int]$Matches[2]
+    $note += ("{0}: Rows {1}, Failing {2}" -f $auditNewest.Name, $auditRows, $auditFailing)
+    if ($auditFailing -gt 0) {
+      $fail += ("the newest dashboard page audit ({0}) reports Failing: {1} of {2} rows; read its Failing section and fix the rows" -f $auditNewest.Name, $auditFailing, $auditRows)
+    }
+  } else {
+    $fail += ("the newest dashboard page audit ({0}) has no 'Failing: N' line; the report is unreadable" -f $auditNewest.Name)
+  }
 }
 
 # ----- 6: a stuck merge in this repository ---------------------------------------
