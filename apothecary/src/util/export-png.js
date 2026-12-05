@@ -53,9 +53,11 @@ function loadHtml2Canvas() {
   return h2cLoading;
 }
 
-// Per-layout box, lifted from the four #print-stage.layout-* rules in
+// Per-layout box, lifted from the five #print-stage.layout-* rules in
 // styles/label.css. layout-separate drops the page padding and the gap because
-// each card carries its own 0.25in margin instead.
+// each card carries its own 0.25in margin instead. layout-sheet drops them
+// because each .print-sheet page places its own cards, so an exported sheet
+// comes out as its pages one above the other.
 // Exported so test-export-print-parity.mjs can assert this stays in step
 // with the @media print rules in styles/label.css without duplicating the
 // values a third time.
@@ -64,6 +66,7 @@ export const LAYOUT_RULES = {
   'layout-side-by-side': { flexDirection: 'row',    padding: '0.25in', gap: '0.15in' },
   'layout-stacked':      { flexDirection: 'column', padding: '0.25in', gap: '0.15in' },
   'layout-separate':     { flexDirection: 'column', padding: '0',      gap: '0' },
+  'layout-sheet':        { flexDirection: 'column', padding: '0',      gap: '0' },
 };
 
 const LAYOUT_CLASSES = Object.keys(LAYOUT_RULES);

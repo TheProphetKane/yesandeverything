@@ -42,6 +42,7 @@ const [
   { resolveIllustration },
   layoutOps,
   { storageNotice },
+  sheetGeom,
 ] = await Promise.all([
   import('../util/escape-html.js' + ESC_V),
   import('./title-editor.js' + ESC_V),
@@ -60,6 +61,9 @@ const [
   // The status-line wording for a storage failure, and the kept copy of an
   // unreadable entry to offer as a download.
   import('../util/storage-notice.js' + ESC_V),
+  // Paper sizes, label-stock presets, and the layout summary for the Output
+  // section's sheet controls; render.js loads the same versioned address.
+  import('../util/sheet-layout.js' + ESC_V),
 ]);
 
 // Runs a sub-panel mounter and contains a throw to that one panel instead of
@@ -196,7 +200,7 @@ export function mountEditor(root, ctx) {
           <input id="fBackEnabled" type="checkbox" />
           <span>Enable Back Label</span>
         </label>
-        <div class="desc-hint">Optional second label that prints alongside the front on a single 8.5x11 sheet.</div>
+        <div class="desc-hint">Optional second label that prints alongside the front on the same sheet.</div>
       </div>
 
       <div id="back-fields" class="back-fields" hidden>
@@ -327,6 +331,24 @@ export function mountEditor(root, ctx) {
         <div class="desc-hint">All sizes share the same proportions. Print scales the layout uniformly.</div>
       </div>
 
+      <div class="field">
+        <label class="field-label" for="fCopies">Copies</label>
+        <input id="fCopies" class="field-input" type="number" min="1" max="${sheetGeom.COPIES_MAX}" step="1" inputmode="numeric" aria-describedby="copiesHint" />
+        <div id="copiesHint" class="desc-hint">One copy prints as before. More tiles the label across the sheet, as many to a page as fit, up to ${sheetGeom.COPIES_MAX}.</div>
+      </div>
+
+      <div class="field">
+        <label class="field-label" for="fStock">Label Stock</label>
+        <select id="fStock" class="field-input" aria-describedby="stockHint"></select>
+        <div id="stockHint" class="desc-hint">A stock sets the paper and the grid, and each label scales to sit inside the stock's cut lines. Each label kind keeps its own stock and paper.</div>
+      </div>
+
+      <div class="field">
+        <label class="field-label" for="fPaper">Paper Size</label>
+        <select id="fPaper" class="field-input" aria-describedby="sheetSummary"></select>
+        <div id="sheetSummary" class="desc-hint" aria-live="polite"></div>
+      </div>
+
       <button id="btn-print" class="btn-secondary">Print Label</button>
       <button id="btn-export-png" class="btn-secondary" type="button">Export PNG</button>
       <button id="btn-reset" class="btn-ghost" type="button">Reset to Defaults</button>
@@ -348,6 +370,10 @@ export function mountEditor(root, ctx) {
   const autofillBtn = $('btn-autofill');
   const statusMsg  = $('status-msg');
   const printBtn   = $('btn-print');
+  const copiesInput = $('fCopies');
+  const stockSel   = $('fStock');
+  const paperSel   = $('fPaper');
+  const sheetSummary = $('sheetSummary');
   const exportBtn  = $('btn-export-png');
   const resetBtn   = $('btn-reset');
 
@@ -502,6 +528,26 @@ export function mountEditor(root, ctx) {
     }
   }
   fillSizes(state.get().templateId);
+  // Sheet controls: plain paper first, then the stock presets; the paper
+  // list is every size sheet-layout.js knows.
+  {
+    const plain = document.createElement('option');
+    plain.value = '';
+    plain.textContent = 'Plain paper (no stock)';
+    stockSel.appendChild(plain);
+    for (const st of Object.values(sheetGeom.STOCK_PRESETS)) {
+      const opt = document.createElement('option');
+      opt.value = st.id;
+      opt.textContent = st.label;
+      stockSel.appendChild(opt);
+    }
+    for (const p of Object.values(sheetGeom.PAPER_SIZES)) {
+      const opt = document.createElement('option');
+      opt.value = p.id;
+      opt.textContent = p.label;
+      paperSel.appendChild(opt);
+    }
+  }
   // v1.0.4 perf: tiles reference the ~1 KB thumbs in data/textures/thumbs/
   // (scripts/make-texture-thumbs.py), not the 16.6 MB print-res sources that
   // used to attach here and fetch before the Style panel was ever opened.
@@ -628,6 +674,7 @@ export function mountEditor(root, ctx) {
     templateSel.value = s.templateId;
     fillSizes(s.templateId);
     sizeSel.value    = s.sizeId;
+    syncSheetControls(s);
     colorPicker.value = s.accent;
     // normalizeState pads runes to exactly 3, but guard anyway: a malformed
     // snapshot reaching here must not throw and take the whole sync down.
@@ -645,6 +692,33 @@ export function mountEditor(root, ctx) {
     pairingsInput.value  = s.pairings ?? '';
     updateAllCounters();
     updateSwatchSelection();
+  }
+
+  // The page settings shown are the current label kind's own. A stock
+  // fixes the paper, so the paper list is locked while one is picked, and
+  // the summary line says what the print will hold.
+  function syncSheetControls(s) {
+    const page = sheetGeom.pageForTemplate(s.printPage, s.templateId);
+    const copies = sheetGeom.clampCopies(s.printCopies ?? 1);
+    if (document.activeElement !== copiesInput) copiesInput.value = String(copies);
+    stockSel.value = page.stockId ?? '';
+    paperSel.value = page.paperId;
+    paperSel.disabled = !!page.stockId;
+    const t = templates[s.templateId] ?? tmpl;
+    const size = t.sizes.find(z => z.id === s.sizeId) ?? t.sizes.find(z => z.id === t.defaultSize) ?? t.sizes[0];
+    const cardCount = s.backEnabled && (s.layout?.back?.length ?? 0) > 0 ? 2 : 1;
+    const layout = sheetGeom.sheetLayout({ label: size, cardCount, paperId: page.paperId, stockId: page.stockId, copies });
+    sheetSummary.textContent = sheetGeom.describeLayout(layout);
+  }
+
+  // Writes one label kind's page entry. Picking a stock writes its paper
+  // too; picking plain paper keeps the paper already chosen.
+  function setPage(patch) {
+    const s = state.get();
+    const cur = sheetGeom.pageForTemplate(s.printPage, s.templateId);
+    const next = { paper: cur.paperId, stock: cur.stockId, ...patch };
+    if (next.stock) next.paper = sheetGeom.STOCK_PRESETS[next.stock].paper;
+    state.set({ printPage: { ...(s.printPage ?? {}), [s.templateId]: next } });
   }
 
   function counterUpdate(input, counter, max) {
@@ -729,6 +803,15 @@ export function mountEditor(root, ctx) {
   });
   symbolSel.addEventListener('change', () => state.set({ symbol: symbolSel.value }));
   sizeSel.addEventListener('change', () => state.set({ sizeId: sizeSel.value }));
+  // Committed on change (Enter, blur or the spin buttons), so a half-typed
+  // count is not clamped under the cursor.
+  copiesInput.addEventListener('change', () => {
+    const n = sheetGeom.clampCopies(copiesInput.value);
+    copiesInput.value = String(n);
+    state.set({ printCopies: n });
+  });
+  stockSel.addEventListener('change', () => setPage({ stock: stockSel.value || null }));
+  paperSel.addEventListener('change', () => setPage({ paper: paperSel.value }));
   templateSel.addEventListener('change', () => {
     if (templateSel.value === state.get().templateId) return;
     const patch = templatePatch(templateSel.value, templates);

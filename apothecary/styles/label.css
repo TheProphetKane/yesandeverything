@@ -478,6 +478,17 @@
 /* --- Print-stage --- */
 #print-stage { display: none; }
 
+/* One printed page of a sheet. Outside @media print so the offscreen fit
+   pass and the PNG export lay it out the same way the printer does. The
+   static @page rule in the print block below is the fallback; render.js
+   writes the live one, for the chosen paper, into a managed <style>. */
+.print-sheet {
+  position: relative;
+  overflow: hidden;
+  flex-shrink: 0;
+  background: white;
+}
+
 @media print {
   @page { size: 8.5in 11in; margin: 0; }
 
@@ -497,6 +508,19 @@
   #print-stage.layout-side-by-side { flex-direction: row; }
   #print-stage.layout-stacked      { flex-direction: column; }
   #print-stage.layout-separate     { flex-direction: column; padding: 0; gap: 0; }
+  /* A sheet of copies or a label-stock print: each .print-sheet is one page
+     at the paper's size, its cards placed absolutely by render.js from
+     src/util/sheet-layout.js. The stage grows to hold every page. */
+  #print-stage.layout-sheet        { flex-direction: column; padding: 0; gap: 0; height: auto; }
+
+  #print-stage.layout-sheet .print-sheet {
+    page-break-after: always;
+    break-after: page;
+  }
+  #print-stage.layout-sheet .print-sheet:last-child {
+    page-break-after: auto;
+    break-after: auto;
+  }
 
   #print-stage.layout-separate .label-card {
     page-break-after: always;
@@ -569,3 +593,48 @@
   pointer-events: none;
 }
 
+/* The print page preview: the page drawn at print scale in inches, the unit the print uses, with
+   every card where the print stage puts it. The scroll box keeps a page wider
+   than the panel reachable instead of shrinking it. */
+.print-preview {
+  width: 100%;
+  margin-top: 16px;
+}
+.print-preview .preview-section-body { display: block; }
+.print-preview-scroll {
+  width: 100%;
+  max-height: 80vh;
+  overflow: auto;
+  padding: 12px;
+  box-sizing: border-box;
+  background: rgba(0, 0, 0, 0.25);
+  border: 1px solid var(--moss-dark);
+  border-radius: var(--radius);
+}
+.print-preview-scroll:focus-visible {
+  outline: 2px solid var(--gold-bright);
+  outline-offset: 2px;
+}
+.print-preview-figure { margin: 0 0 16px; }
+.print-preview-figure:last-child { margin-bottom: 0; }
+.print-preview-caption {
+  font-family: var(--font-body);
+  font-size: 12px;
+  color: var(--gold);
+  margin: 0 0 6px;
+}
+.print-preview-page {
+  position: relative;
+  overflow: hidden;
+  flex-shrink: 0;
+  background: white;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
+}
+.print-preview-page .label-card { border-radius: 0; }
+/* A stock's cut lines, drawn in the preview only, never printed. */
+.print-preview-cut {
+  position: absolute;
+  box-sizing: border-box;
+  border: 1px dashed rgba(60, 60, 60, 0.45);
+  pointer-events: none;
+}

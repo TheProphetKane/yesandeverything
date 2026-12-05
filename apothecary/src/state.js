@@ -220,7 +220,18 @@ export function defaultState(templates, defaultTemplateId, herbs = null) {
 
     // v0.14.2: per-side preview collapse. Drives the wrapper around each
     // preview card in render.js. UI preference, persists across reloads.
-    previewCollapse: { front: false, back: false },
+    // The print page preview, drawn at print scale under the label preview,
+    // starts collapsed, since it can hold a full sheet of copies.
+    previewCollapse: { front: false, back: false, sheet: true },
+
+    // Sheet printing. printCopies is how many copies one print lays out
+    // (src/util/sheet-layout.js caps it). printPage holds the page settings
+    // per label kind, { [templateId]: { paper, stock } }, so the jar label
+    // and the tea label can each keep their own stock. A kind with no entry
+    // prints on US Letter with no stock, the same page every label used
+    // before these fields existed.
+    printCopies: 1,
+    printPage: {},
 
     parchmentTexture: 'parchment-01',
     // shopColor paints the dark editor header only. The printed shop name

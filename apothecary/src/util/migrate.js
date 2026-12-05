@@ -125,6 +125,36 @@ export function normalizeLayoutPresets(presets, ctx) {
   return out;
 }
 
+// The copy count is a whole number from 1 to the cap sheet-layout.js sets,
+// which arrives as ctx.copiesMax. Anything else prints one copy, and a count
+// over the cap prints the cap.
+export function normalizePrintCopies(n, ctx = {}) {
+  const max = Number.isInteger(ctx.copiesMax) && ctx.copiesMax >= 1 ? ctx.copiesMax : 1;
+  if (typeof n !== 'number' || !Number.isInteger(n) || n < 1) return 1;
+  return Math.min(n, max);
+}
+
+// The per-template page map keeps only entries for templates that exist,
+// each { paper, stock } with a known paper id and a known stock id or null.
+// A stock sets its own paper. The id lists arrive as ctx.paperSizes and
+// ctx.stockPresets, forwarded from sheet-layout.js; with neither wired, every
+// entry falls back to US Letter with no stock rather than trusting a value
+// no picker wrote.
+export function normalizePrintPage(map, ctx = {}) {
+  const papers = isPlainObject(ctx.paperSizes) ? ctx.paperSizes : {};
+  const stocks = isPlainObject(ctx.stockPresets) ? ctx.stockPresets : {};
+  const out = {};
+  if (!isPlainObject(map)) return out;
+  for (const [templateId, entry] of Object.entries(map)) {
+    if (!ctx.templates?.[templateId] || !isPlainObject(entry)) continue;
+    const stock = typeof entry.stock === 'string' && Object.hasOwn(stocks, entry.stock) ? entry.stock : null;
+    let paper = typeof entry.paper === 'string' && Object.hasOwn(papers, entry.paper) ? entry.paper : 'letter';
+    if (stock && typeof stocks[stock].paper === 'string') paper = stocks[stock].paper;
+    out[templateId] = { paper, stock };
+  }
+  return out;
+}
+
 // Build a v0.9 layout from a pre-v0.9 saved state. Reads state.placement
 // (per-item front/back booleans) and state.notesSplit (combined vs three-col
 // back-bottom-row) to reconstruct what the user had, then maps onto the new
@@ -370,6 +400,14 @@ export function normalizeState(initial, ctx) {
   }
   if (typeof initial.previewCollapse.front !== 'boolean') initial.previewCollapse.front = false;
   if (typeof initial.previewCollapse.back  !== 'boolean') initial.previewCollapse.back  = false;
+  // The print page preview starts collapsed, including for a save older
+  // than the preview.
+  if (typeof initial.previewCollapse.sheet !== 'boolean') initial.previewCollapse.sheet = true;
+
+  // Sheet printing (2026-12-04). A save older than these fields prints as it
+  // did: one copy, US Letter, no stock.
+  initial.printCopies = normalizePrintCopies(initial.printCopies, ctx);
+  initial.printPage = normalizePrintPage(initial.printPage, ctx);
 
   // v0.11: backfill zone.align (default 'center') on any pre-existing layout.
   // An item entry can be an object { key, color?, glow? }

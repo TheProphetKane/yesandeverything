@@ -30,6 +30,12 @@
 const ESC_V = '?v=' + (typeof window !== 'undefined' && window.__APOTHECARY_BUILD
   ? window.__APOTHECARY_BUILD : '0');
 const { escapeHtml: esc } = await import('./util/escape-html.js' + ESC_V);
+// The sheet geometry arrives the same way. The print stage and the print
+// preview both draw from one sheetLayout() result built in render(), so the
+// preview cannot place a label anywhere the print does not.
+const {
+  sheetLayout, pickPlainLayout, pageForTemplate, pageRuleCss, inches, PAPER_SIZES,
+} = await import('./util/sheet-layout.js' + ESC_V);
 
 function wavyDivider(color) {
   return `<svg width="60" height="6" viewBox="0 0 60 6" xmlns="http://www.w3.org/2000/svg">
@@ -420,13 +426,10 @@ export function previewScaleFor(physWIn) {
 }
 
 // Exported so the renderer tests can pin the print layout for every size.
-export function pickPrintLayout({ wIn, hIn }, cardCount, paper = { wIn: 8.5, hIn: 11 }, gap = 0.15, pad = 0.25) {
-  if (cardCount <= 1) return 'layout-single';
-  const usableW = paper.wIn - 2 * pad;
-  const usableH = paper.hIn - 2 * pad;
-  if (cardCount * wIn + (cardCount - 1) * gap <= usableW) return 'layout-side-by-side';
-  if (cardCount * hIn + (cardCount - 1) * gap <= usableH) return 'layout-stacked';
-  return 'layout-separate';
+// The choice itself lives in src/util/sheet-layout.js, beside the rest of the
+// page geometry.
+export function pickPrintLayout(size, cardCount, paper = PAPER_SIZES.letter, gap, pad) {
+  return pickPlainLayout(size, cardCount, paper, gap, pad);
 }
 
 // v0.15: an item entry is either a bare string (legacy) or an object
@@ -529,23 +532,32 @@ function zonesCarryInteractionInfo(zones) {
   }));
 }
 
-function printCardHtml({ state, fullCtx, designSize, phys, side, zones, theme }) {
+// rect, when given, places the card absolutely on a sheet page at that
+// rectangle (inches), which a scaled copy on label stock needs; without it
+// the card keeps the flex flow and the chosen size, as the plain layouts
+// always have. variant picks the texture copy, 'screen' for the print preview.
+function printCardHtml({ state, fullCtx, designSize, phys, side, zones, theme, rect = null, variant = 'print' }) {
   const { wIn: designW, hIn: designH } = designSize;
-  const physicalScale = phys.wIn / designW;
+  const cardW = rect ? rect.w : phys.wIn;
+  const cardH = rect ? rect.h : phys.hIn;
+  const physicalScale = cardW / designW;
   const qualifier = zonesCarryInteractionInfo(zones)
     ? `<div class="print-qualifier">${esc(PRINT_QUALIFIER_TEXT)}</div>`
     : '';
-  return `
-    <div class="label-card label-card--${side}" style="
+  const size = rect
+    ? `position:absolute; left:${inches(rect.x)}; top:${inches(rect.y)}; width:${inches(cardW)}; height:${inches(cardH)};`
+    : `
       width:${phys.wIn}in;
       height:${phys.hIn}in;
-    ">
+    `;
+  return `
+    <div class="label-card label-card--${side}" style="${size}">
       <div class="label-design label-design--${side} label-design--${state.sizeId}" style="
         width:${designW}in;
         height:${designH}in;
         transform: scale(${physicalScale});
       ">
-        ${parchmentBg(state, theme, fullCtx)}
+        ${parchmentBg(state, theme, fullCtx, variant)}
         ${borderSvg(state.accent, theme, designSize, state.borderStyle)}
         <div class="label-interior label-interior--${side}" style="width:${designW}in; height:${designH}in;">
           ${zonesHtml(zones, state, fullCtx)}
@@ -597,10 +609,12 @@ function wireImageFallback(el) {
 export function render(state, mounts, ctx) {
   wireImageFallback(mounts.preview);
   wireImageFallback(mounts.printStage);
+  wireImageFallback(mounts.printPreview);
   const tmpl = ctx.templates[state.templateId];
   if (!tmpl) {
     mounts.preview.innerHTML = `<div style="color:var(--warn)">Unknown template: ${esc(state.templateId)}</div>`;
     if (mounts.printStage) mounts.printStage.innerHTML = '';
+    if (mounts.printPreview) mounts.printPreview.innerHTML = '';
     return;
   }
   const theme = ctx.themes[tmpl.theme];
@@ -614,6 +628,21 @@ export function render(state, mounts, ctx) {
 
   const showBack = !!state.backEnabled && backZones.length > 0;
   const cardCount = showBack ? 2 : 1;
+
+  // One layout for the print stage and the print preview alike: the page,
+  // and where each card sits on it. With one copy, US Letter and no stock it
+  // is the plain flex layout every print used before sheets existed.
+  const page = pageForTemplate(state.printPage, state.templateId);
+  const sheet = sheetLayout({
+    label: phys, cardCount, paperId: page.paperId, stockId: page.stockId, copies: state.printCopies ?? 1,
+  });
+  // The @page rule follows the chosen paper. It is written here, on every
+  // render, rather than with the coalesced stage, so it is in place before
+  // any print starts. Only a changed rule touches the element.
+  if (mounts.pageRule) {
+    const css = pageRuleCss(sheet);
+    if (mounts.pageRule.textContent !== css) mounts.pageRule.textContent = css;
+  }
 
   // v0.14.2 + v0.15.1: wrap each preview card in a collapsible section. When
   // collapsed, the card HTML isn't even generated - cheaper and avoids fighting
@@ -644,11 +673,23 @@ export function render(state, mounts, ctx) {
 
   // Wire collapse toggles. Each click flips state.previewCollapse[side] and
   // triggers a re-render via the existing state.subscribe wiring.
-  mounts.preview.querySelectorAll('[data-preview-toggle]').forEach(btn => {
+  // The print page preview: the page at print scale, in the inches the print uses, with
+  // every card where the sheet layout puts it. Collapsed, it builds nothing.
+  if (mounts.printPreview) {
+    const sheetOpen = !isCollapsed(collapse, 'sheet');
+    const body = sheetOpen
+      ? printPreviewHtml(sheet, { state, fullCtx, tmpl, phys, frontZones, backZones, theme })
+      : '';
+    mounts.printPreview.innerHTML = previewSection('sheet', 'Print Page at Actual Size', sheetOpen, body);
+  }
+
+  const toggles = [mounts.preview, mounts.printPreview].filter(Boolean)
+    .flatMap(m => Array.from(m.querySelectorAll('[data-preview-toggle]')));
+  toggles.forEach(btn => {
     btn.addEventListener('click', () => {
       const side = btn.dataset.previewToggle;
       const cur = state.previewCollapse ?? { front: false, back: false };
-      const next = { ...cur, [side]: !cur[side] };
+      const next = { ...cur, [side]: !isCollapsed(cur, side) };
       // ctx.setPreviewCollapse is provided by main.js as a hook into the state
       // setter so render.js doesn't need to know the createState API directly.
       if (typeof ctx.setPreviewCollapse === 'function') {
@@ -668,10 +709,11 @@ export function render(state, mounts, ctx) {
   // before they act - a print or export can never read a stage still waiting
   // on a queued frame.
   if (mounts.printStage) {
-    schedulePrintStage({ mounts, state, fullCtx, tmpl, phys, frontZones, backZones, showBack, cardCount, theme, ctx });
+    schedulePrintStage({ mounts, state, fullCtx, tmpl, phys, frontZones, backZones, showBack, cardCount, theme, ctx, sheet });
   }
 
-  const fits = mounts.preview.querySelectorAll('[data-autofit]');
+  const fits = [mounts.preview, mounts.printPreview].filter(Boolean)
+    .flatMap(m => Array.from(m.querySelectorAll('[data-autofit]')));
   if (fontsReady) {
     fits.forEach(el => ctx.autofitText(el));
   } else {
@@ -686,20 +728,62 @@ export function render(state, mounts, ctx) {
   }
 }
 
+// A side reads as collapsed when its flag is true. The print page preview
+// has no flag in a state saved before it existed, and starts collapsed.
+function isCollapsed(collapse, side) {
+  const v = collapse ? collapse[side] : undefined;
+  return side === 'sheet' ? v !== false : v === true;
+}
+
+// The pages of a sheet layout as markup, one string per page: a box at the
+// paper's size with the cards inside it at their layout rectangles. The print
+// stage and the print preview both build from here; the preview adds the
+// stock's cut lines and loads the screen-size texture.
+function sheetPagesHtml(sheet, { state, fullCtx, tmpl, phys, frontZones, backZones, theme }, { pageClass, variant, cuts }) {
+  const { paper } = sheet;
+  return sheet.pages.map(pg => {
+    const cutHtml = cuts
+      ? pg.slots.map(c => `<div class="print-preview-cut" style="left:${inches(c.x)}; top:${inches(c.y)}; width:${inches(c.w)}; height:${inches(c.h)};"></div>`).join('')
+      : '';
+    const cards = pg.cells.map(cell => printCardHtml({
+      state, fullCtx, designSize: tmpl.designSize, phys, side: cell.side,
+      zones: cell.side === 'back' ? backZones : frontZones, theme, rect: cell.rect, variant,
+    })).join('');
+    return `<div class="${pageClass}" style="width:${paper.cssW}; height:${paper.cssH};">${cutHtml}${cards}</div>`;
+  });
+}
+
+function printPreviewHtml(sheet, args) {
+  const pages = sheetPagesHtml(sheet, args, { pageClass: 'print-preview-page', variant: 'screen', cuts: !!sheet.stock });
+  const figures = pages.map((html, i) => `<figure class="print-preview-figure">
+      <figcaption class="print-preview-caption">Page ${i + 1} of ${pages.length}, ${esc(sheet.paper.label)}</figcaption>
+      ${html}
+    </figure>`).join('');
+  return `<div class="print-preview-scroll" role="region" aria-label="Print page at actual size" tabindex="0">${figures}</div>`;
+}
+
 // --- Print-stage coalescing ---------------------
 // Builds the print-stage's HTML + layout class and runs its fit pass. Broken
 // out of render() so it can run either on the next animation frame
 // (schedulePrintStage) or immediately (flushPrintStage).
-function commitPrintStage({ mounts, state, fullCtx, tmpl, phys, frontZones, backZones, showBack, cardCount, theme, ctx }) {
+function commitPrintStage({ mounts, state, fullCtx, tmpl, phys, frontZones, backZones, showBack, cardCount, theme, ctx, sheet }) {
   if (!mounts.printStage) return;
-  const printCards = [
-    printCardHtml({ state, fullCtx, designSize: tmpl.designSize, phys, side: 'front',
-                    zones: frontZones, theme }),
-    ...(showBack ? [printCardHtml({ state, fullCtx, designSize: tmpl.designSize, phys,
-                    side: 'back', zones: backZones, theme })] : []),
-  ].join('');
-  mounts.printStage.innerHTML = printCards;
-  mounts.printStage.className = pickPrintLayout(phys, cardCount);
+  if (sheet && sheet.mode !== 'plain') {
+    // A sheet: one fixed-size page box per printed page, each card placed
+    // absolutely at the rectangle the layout gives it.
+    mounts.printStage.innerHTML = sheetPagesHtml(sheet, { state, fullCtx, tmpl, phys, frontZones, backZones, theme },
+      { pageClass: 'print-sheet', variant: 'print', cuts: false }).join('');
+    mounts.printStage.className = sheet.layoutClass;
+  } else {
+    const printCards = [
+      printCardHtml({ state, fullCtx, designSize: tmpl.designSize, phys, side: 'front',
+                      zones: frontZones, theme }),
+      ...(showBack ? [printCardHtml({ state, fullCtx, designSize: tmpl.designSize, phys,
+                      side: 'back', zones: backZones, theme })] : []),
+    ].join('');
+    mounts.printStage.innerHTML = printCards;
+    mounts.printStage.className = sheet ? sheet.layoutClass : pickPrintLayout(phys, cardCount);
+  }
   if (fontsReady) {
     fitPrintStage(mounts, ctx.autofitText);
   } else {

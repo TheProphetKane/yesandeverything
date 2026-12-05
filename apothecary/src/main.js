@@ -28,6 +28,7 @@ const [
   suggestMod,
   resolveIllustrationMod,
   swatchesMod,
+  sheetLayoutMod,
 ] = await Promise.all([
   import("./state.js" + V),
   import("./render.js" + V),
@@ -66,6 +67,10 @@ const [
   import("./util/resolve-illustration.js" + V),
   // The editor's preset colours, kept in data so the contrast check reads them.
   import("../data/swatches.js" + V),
+  // Paper sizes, label-stock presets, and the copy cap, for the saved-state
+  // check below. render.js and editor.js load the same versioned address, so all
+  // three share one instance.
+  import("./util/sheet-layout.js" + V),
 ]);
 
 const { createState, defaultState, defaultLayout, templatePatch, makeZone, ZONE_LAYOUT_MODES, ZONE_WIDTHS, DEFAULT_SECTION_TITLES } = stateMod;
@@ -88,6 +93,7 @@ const { truncateAtWordBoundary } = truncateMod;
 const { rankSuggestions } = suggestMod;
 const { resolveIllustration } = resolveIllustrationMod;
 const { ACCENT_SWATCHES, ITEM_COLOR_PRESETS, ITEM_GLOW_PRESETS } = swatchesMod;
+const { PAPER_SIZES, STOCK_PRESETS, COPIES_MAX } = sheetLayoutMod;
 
 // v1.1.9: inject persist.js's notifyStorageError into saved-labels.js instead
 // of letting saved-labels.js statically import persist.js itself (same
@@ -133,6 +139,9 @@ async function main() {
     // The zone layout modes the renderer styles, so a tampered
     // layoutMode never reaches zoneHtml's class attribute.
     zoneLayoutModes: ZONE_LAYOUT_MODES,
+    // The known paper and stock ids, and the copy cap, so a tampered or
+    // retired page setting falls back to one copy on US Letter.
+    paperSizes: PAPER_SIZES, stockPresets: STOCK_PRESETS, copiesMax: COPIES_MAX,
   };
   // The flush was exported in v1.1.14 and
   // never called. These two wrappers are its only call sites; the editor gets
@@ -204,6 +213,13 @@ async function main() {
 
   const previewMount = document.querySelector('[data-preview]');
   const printStageMount = document.querySelector('[data-print-stage]');
+  const printPreviewMount = document.querySelector('[data-print-preview]');
+  // The @page rule has to follow the chosen paper, and a rule in a stylesheet
+  // cannot read state. render.js writes it into this one element, appended
+  // after the stylesheets so it wins over the fallback rule in label.css.
+  const pageRuleMount = document.createElement('style');
+  pageRuleMount.dataset.printPageRule = '';
+  document.head.appendChild(pageRuleMount);
   const ctx = {
     templates: TEMPLATES,
     themes: THEMES,
@@ -224,7 +240,9 @@ async function main() {
     // resolution order, same instance the illustration picker uses.
     resolveIllustration,
   };
-  function paint(s) { render(s, { preview: previewMount, printStage: printStageMount }, ctx); }
+  function paint(s) {
+    render(s, { preview: previewMount, printStage: printStageMount, printPreview: printPreviewMount, pageRule: pageRuleMount }, ctx);
+  }
   state.subscribe(paint);
   paint(state.get());
 
