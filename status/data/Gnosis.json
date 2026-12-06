@@ -6,26 +6,26 @@
     "pct": 55,
     "anchored": "2026-10-08"
   },
-  "version": "0.3.960",
+  "version": "0.3.961",
   "lastCommit": {
-    "message": "Wire seven missing entity links and mint 2 new questions with proposals (Rushfold, Mother Ilsabet)",
-    "at": "2026-12-05T17:53:50-06:00",
-    "sha": "284a14c4"
+    "message": "Portraits for Edwin Ludden and Branilmund Eastshade",
+    "at": "2026-12-06T00:00:14-06:00",
+    "sha": "e9adcbb5"
   },
   "liveUrl": "https://gnosis.yesandeverything.com",
   "repoUrl": "https://github.com/TheProphetKane/yesandgnosis",
-  "lastReleaseAt": "2026-12-05T17:53:50-06:00",
-  "lastReleaseMessage": "Wire seven missing entity links and mint 2 new questions with proposals (Rushfold, Mother Ilsabet)",
-  "workTreeClean": true,
+  "lastReleaseAt": "2026-12-06T00:00:14-06:00",
+  "lastReleaseMessage": "Portraits for Edwin Ludden and Branilmund Eastshade",
+  "workTreeClean": false,
   "stale": false,
-  "updatedAt": "2026-12-05T17:54:57-06:00",
+  "updatedAt": "2026-12-06T00:01:49-06:00",
   "backlog": {
     "count": 0,
     "items": []
   },
   "itemsLeft": {
-    "open": 4,
-    "queue": 0,
+    "open": 5,
+    "queue": 1,
     "backlog": 0,
     "gates": 4,
     "items": [
@@ -50,14 +50,14 @@
     },
     {
       "k": "changelog entries",
-      "v": "960"
+      "v": "961"
     },
     {
       "k": "build.mjs lines",
       "v": "7115"
     }
   ],
-  "workQueueDepth": 0,
+  "workQueueDepth": 1,
   "tags": [
     "worker",
     "cloud-edge",
@@ -65,91 +65,93 @@
     "release-pipeline"
   ],
   "barRaise": {
-    "latestReportPath": "docs/audits/markdown files/BAR_RAISE-2026-11-28.md",
-    "latestReportAt": "2026-11-29T00:36:58Z",
+    "latestReportPath": "docs/audits/markdown files/BAR_RAISE-2026-12-05.md",
+    "latestReportAt": "2026-12-06T00:45:00Z",
     "verdict": "working",
-    "topFinding": "Gnosis is working at health 89, level with 2026-11-21, after 129 commits and 69 releases (v0.3.813 to v0.3.881). All four mediums from last week closed in code, and three were re-verified this run: the notifier writes its mark only on a clean post, worker.js fell to 1,135 lines and build.mjs to 7,174. The new medium that matters most is in the release gate: a DM page, hook fragment or catalog asset that stops answering 401 makes release.ps1 throw and leave the ungated deploy live, while only the /api/answers leak rolls back (scripts/release.ps1:474-495 against :612-630). The other three are a missing shape check on the sheet save and the two file-size budgets.",
-    "actionsOpen": 0,
+    "topFinding": "Gnosis is working at health 91, up two from 89 on 2026-11-28, after 160 commits and about 80 releases (v0.3.881 to v0.3.960). All four mediums from last week closed in code and were re-read: the release rolls back on a failed 401 probe, worker.js fell to 700 lines and build.mjs to 7,115, and the sheet save has a shape check. The one new medium is that the check stops at the top level: a backpack holding a null saves and then throws in the party endpoint's backpack map (web/worker.js:502), failing the whole party view.",
+    "actionsOpen": 1,
     "actionsClosed": 106,
-    "health": 89,
+    "health": 91,
     "lensScores": {
-      "architecture": 87,
-      "reliability": 89,
-      "security": 94,
-      "performance": 90,
-      "data-integrity": 84,
-      "maintainability": 80,
-      "solo-tool-ux": 86,
+      "architecture": 88,
+      "reliability": 90,
+      "security": 93,
+      "performance": 92,
+      "data-integrity": 86,
+      "maintainability": 86,
+      "solo-tool-ux": 91,
       "cost-economics": 88,
-      "dependency": 94,
-      "observability": 90,
-      "strategic-kill-this": 88,
-      "compliance-data-steward": 94,
-      "cloud-edge-worker-cpu-budget": 88,
-      "cloud-edge-kv-data-shape": 86,
+      "dependency": 93,
+      "observability": 92,
+      "strategic-kill-this": 91,
+      "compliance-data-steward": 93,
+      "cloud-edge-worker-cpu-budget": 90,
+      "cloud-edge-kv-data-shape": 88,
       "cloud-edge-auth-token-hygiene": 90,
       "release-pipeline-ps1-stack": 88,
-      "release-pipeline-discord-notify": 92,
-      "release-pipeline-version-pill-drift": 94,
-      "release-pipeline-gate-page-publish": 88
+      "release-pipeline-discord-notify": 95,
+      "release-pipeline-version-pill-drift": 96,
+      "release-pipeline-gate-page-publish": 91
     },
-    "actions": [],
+    "actions": [
+      {
+        "id": "data-integrity-01-v2",
+        "severity": "MED",
+        "priority": 12,
+        "lens": "data-integrity",
+        "title": "Extend pcShapeError to check backpack elements and equipped values, and guard the party map so one bad record is skipped."
+      }
+    ],
     "deferred": [],
-    "openFindings": [],
+    "openFindings": [
+      {
+        "id": "data-integrity-01-v2",
+        "severity": "medium",
+        "priority": 12,
+        "runsOpen": 1,
+        "firstSeen": "2026-12-05"
+      }
+    ],
     "tensionsOpen": [
       {
         "lenses": [
           "architecture",
           "maintainability"
         ],
-        "runsSeen": 9
-      },
-      {
-        "lenses": [
-          "performance",
-          "reliability"
-        ],
-        "runsSeen": 5
-      },
-      {
-        "lenses": [
-          "release-pipeline-gate-page-publish",
-          "solo-tool-ux"
-        ],
-        "runsSeen": 1
+        "runsSeen": 10
       },
       {
         "lenses": [
           "data-integrity",
+          "reliability"
+        ],
+        "runsSeen": 1
+      },
+      {
+        "lenses": [
+          "security",
           "solo-tool-ux"
         ],
         "runsSeen": 1
       },
       {
         "lenses": [
-          "observability",
-          "solo-tool-ux"
+          "cost-economics",
+          "performance"
         ],
-        "runsSeen": 3
-      },
-      {
-        "lenses": [
-          "release-pipeline-ps1-stack",
-          "solo-tool-ux"
-        ],
-        "runsSeen": 3
-      },
-      {
-        "lenses": [
-          "reliability",
-          "strategic-kill-this"
-        ],
-        "runsSeen": 3
+        "runsSeen": 1
       },
       {
         "lenses": [
           "cloud-edge-kv-data-shape",
           "cost-economics"
+        ],
+        "runsSeen": 2
+      },
+      {
+        "lenses": [
+          "dependency",
+          "solo-tool-ux"
         ],
         "runsSeen": 1
       }
@@ -512,7 +514,7 @@
       }
     ],
     "closedThisRun": [],
-    "reconcileNote": "2026-11-28 18:30 evening full pass (no report dated today; last was 2026-11-21). Close leg: openFindings was empty, so nothing to close; the four 2026-11-21 mediums were already completed in the queue archive and counted (actionsClosed 102), and this run re-verified three in code: notify-once.ps1:33-39, worker.js 1,203 to 1,135, build.mjs 7,503 to 7,174, plus data-integrity-01 recorded at PROJECT_SPEC.md:481-492. Enqueue leg: four new mediums, none with a live queue row."
+    "reconcileNote": "2026-12-05 18:30 evening full pass (no report dated today; last was 2026-11-28). Close leg: openFindings was empty; the four 11-28 mediums were already completed in the queue archive and counted (actionsClosed 106), and this run re-read all four in code: release.ps1:475-499 rollback via live-rollback.ps1, worker.js 700 lines, build.mjs 7,115, web/pc-shape.mjs. Enqueue leg: one new medium, data-integrity-01-v2, superseding the completed data-integrity-01 row."
   },
   "audit": {
     "latestReportPath": "docs/audits/markdown files/CANONICAL_AUDIT-2026-12-05.md",
