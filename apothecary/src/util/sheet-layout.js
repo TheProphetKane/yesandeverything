@@ -78,12 +78,13 @@ export function clampCopies(n) {
 }
 
 // The page settings saved for one label kind, with every unknown id sent to
-// the default: US Letter, no stock. A stock carries its own paper, so a stock
+// the default: US Letter, no stock. Only a registry's own keys count, so a
+// name every object inherits, such as toString, is unknown here too. A stock carries its own paper, so a stock
 // always wins over a paper saved beside it.
 export function pageForTemplate(printPage, templateId) {
   const entry = printPage && typeof printPage === 'object' ? printPage[templateId] : null;
-  const stockId = entry && typeof entry.stock === 'string' && STOCK_PRESETS[entry.stock] ? entry.stock : null;
-  let paperId = entry && typeof entry.paper === 'string' && PAPER_SIZES[entry.paper] ? entry.paper : DEFAULT_PAPER_ID;
+  const stockId = entry && typeof entry.stock === 'string' && Object.hasOwn(STOCK_PRESETS, entry.stock) ? entry.stock : null;
+  let paperId = entry && typeof entry.paper === 'string' && Object.hasOwn(PAPER_SIZES, entry.paper) ? entry.paper : DEFAULT_PAPER_ID;
   if (stockId) paperId = STOCK_PRESETS[stockId].paper;
   return { paperId, stockId };
 }
@@ -172,8 +173,9 @@ function fillPages(slotsPerPage, copies, cardCount, place) {
 // The whole print layout. label is the chosen physical size { wIn, hIn };
 // cardCount is 1 for a front alone or 2 for a front and a back.
 export function sheetLayout({ label, cardCount = 1, paperId = DEFAULT_PAPER_ID, stockId = null, copies = 1 }) {
-  const stock = stockId && STOCK_PRESETS[stockId] ? STOCK_PRESETS[stockId] : null;
-  const paper = PAPER_SIZES[stock ? stock.paper : paperId] ?? PAPER_SIZES[DEFAULT_PAPER_ID];
+  const stock = typeof stockId === 'string' && Object.hasOwn(STOCK_PRESETS, stockId) ? STOCK_PRESETS[stockId] : null;
+  const pickId = stock ? stock.paper : paperId;
+  const paper = typeof pickId === 'string' && Object.hasOwn(PAPER_SIZES, pickId) ? PAPER_SIZES[pickId] : PAPER_SIZES[DEFAULT_PAPER_ID];
   const n = clampCopies(copies);
   const cards = cardCount >= 2 ? 2 : 1;
   const base = { paper, stock, copies: n, cardCount: cards };
