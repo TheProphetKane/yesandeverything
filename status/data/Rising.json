@@ -1,9 +1,9 @@
 {
   "project": "Rising",
   "displayName": "Brackish Rising",
-  "version": "0.98.131",
-  "lastReleaseAt": "2026-12-07T06:48:40-06:00",
-  "lastReleaseMessage": "The last public functions no test called by name get a check of their own. The enemy index rebuild and its nearest-record query, three unit setters, the footprint check every building placement asks, the wave director stop, the mission tier name, the objective panel line, the saved coral clearings and the autoload lookup are each called directly against today's values. A run with the director stop, the tier fallback and the noise reach setter broken fails four of the new checks. No game value changed. The suite stands at 11670 passed.",
+  "version": "0.98.132",
+  "lastReleaseAt": "2026-12-08T00:51:32-06:00",
+  "lastReleaseMessage": "Three scripts near the line limit each give one piece to a module of their own. The per-frame shader push leaves the fog script, which drops from 968 lines to 881. The chase of a target the player gave a unit leaves the unit script, 924 to 850. A fresh enemy's numbers, route and pinned target leave the enemy pool, 964 to 919; its target scan stayed, because moving it cost frame time in a paired bench. The save script joins the line ratchet at 924. Paired benches before and after read within noise. Each module has checks of its own, and a run with one line broken in each fails them. No game value changed. The suite stands at 11704 passed.",
   "milestone": {
     "id": "M6",
     "label": "Art Integration",
@@ -47,179 +47,188 @@
     }
   },
   "barRaise": {
-    "latestReportPath": "docs/BAR_RAISE-2026-11-23.md",
-    "latestReportAt": "2026-11-24T00:40:00Z",
+    "latestReportPath": "docs/BAR_RAISE-2026-12-07.md",
+    "latestReportAt": "2026-12-08T00:50:00Z",
     "verdict": "in-progress",
-    "topFinding": "Brackish Rising is in good order at v0.98.30: all three findings from 2026-11-16 are closed on evidence (OPTIMIZATION_LOG.md rows 22 to 28 carry release-build frame traces after the hitch fixes, and the 2026-11-23 canonical audit shows the Godot gates running rather than skipping). The two open actions are in the release pipeline: a bounced hub dashboard push and a failed Discord post both print to the console and never reach the release warn log, which is how YesAndEverything's local main came to sit 11 ahead and 3 behind its origin since 00:12 today with no release reporting it. The larger question is direction: 22 releases since 2026-11-21 are design-document parity tests while the critical path waits on the artist, the composers and the owner's rulings.",
-    "actionsOpen": 0,
+    "topFinding": "The code is in good shape and the milestone is not moving. 115 commits since 2026-11-23 (v0.98.36 to v0.98.131) added leak-at-exit gates, a certified Windows release export, Spanish plumbing and per-function tests (suite 11670), but no art or audio, so M6 Art Integration stands still: nine units and enemies are single frame, no death clips, all audio is placeholder, and the default mission has not been played since its waves were tuned. Two engineering actions are open: split the three files nearest the 1000-line cap, and trace the roaming-units case running about 23 ms a frame against a 16.67 ms budget.",
+    "actionsOpen": 2,
     "actionsClosed": 153,
-    "actions": [],
+    "actions": [
+      {
+        "id": "maintainability-01",
+        "severity": "MED",
+        "priority": 12,
+        "lens": "maintainability",
+        "title": "Extract one preloaded module each from fog_of_war.gd, enemy_pool.gd and unit.gd, and ratchet save_load.gd in the baseline."
+      },
+      {
+        "id": "game-design-scale-architecture-01",
+        "severity": "MED",
+        "priority": 12,
+        "lens": "game-design-scale-architecture",
+        "title": "Trace the roaming-units-plus-horde case and find what per-frame work scales with moving units."
+      }
+    ],
     "deferred": [
       {
         "id": "game-design-asset-pipeline-01",
         "severity": "MED",
         "lens": "game-design-asset-pipeline",
-        "title": "Three of six units and six of eight enemies still render a frozen single frame, and no rig has a death clip.",
-        "reason": "Waiting on the artist's rig deliveries."
+        "title": "Nine units and enemies render a frozen single frame and no rig has a death clip.",
+        "reason": "waiting on the artist's rigs"
       },
       {
         "id": "game-design-asset-pipeline-02",
         "severity": "MED",
         "lens": "game-design-asset-pipeline",
-        "title": "The Leviathan fights on the Brinecaster's acid blob and a scaffold explosion sheet, both owed replacements.",
-        "reason": "Waiting on the artist's Leviathan kit."
-      },
-      {
-        "id": "game-design-sound-design-discipline-01",
-        "severity": "MED",
-        "lens": "game-design-sound-design-discipline",
-        "title": "All 158 audio cues are free-licence placeholders; the commissioned set is blocked on outside composers with nothing delivered.",
-        "reason": "Waiting on the commissioned composers."
+        "title": "The Leviathan fights on the borrowed acid blob and scaffold explosion sheet.",
+        "reason": "waiting on the artist's Leviathan kit"
       },
       {
         "id": "game-design-art-direction-consistency-01",
         "severity": "MED",
         "lens": "game-design-art-direction-consistency",
-        "title": "The acid projectile and impact sheet on the Brinecaster, Leviathan and Bilgemaw are Here Be Hordes scaffold files, accepted as placeholders by the 2026-10-26 ruling.",
-        "reason": "Waiting on the artist's acid replacement."
+        "title": "Brinecaster, Leviathan and Bilgemaw effects use the sibling-project placeholder sheet.",
+        "reason": "waiting on the artist"
       },
       {
         "id": "game-design-art-direction-consistency-02",
         "severity": "MED",
         "lens": "game-design-art-direction-consistency",
-        "title": "Towers and gates render the old test House sprite and both wall tiers wear the wooden rig.",
-        "reason": "Waiting on the artist's tower, gate and Stone Wall rigs. game-design-asset-pipeline-03 (2026-11-23) restates this finding and is folded in here."
+        "title": "Towers, gates and the Brood Mound render the test House sprite; the stone wall wears the wooden rig.",
+        "reason": "waiting on the artist"
+      },
+      {
+        "id": "game-design-sound-design-discipline-01",
+        "severity": "MED",
+        "lens": "game-design-sound-design-discipline",
+        "title": "Every audio cue is free-licence placeholder material.",
+        "reason": "waiting on composers"
       },
       {
         "id": "game-design-playability-02",
         "severity": "MED",
         "lens": "game-design-playability",
-        "title": "No played run of the default mission is on record since the wave schedule was last tuned; wave_director.gd:30-31 still calls the cadence first-pass.",
-        "reason": "A played run on his machine is Kane's hands (D52)."
+        "title": "The default mission has not been played since its waves were tuned; wave_director.gd:30-31 still says first-pass.",
+        "reason": "a played run on Kane's machine is his hands (D52)"
       },
       {
         "id": "strategic-kill-this-03",
         "severity": "MED",
         "lens": "strategic-kill-this",
-        "title": "The last 22 releases (v0.98.9 to v0.98.30) are design-document parity tests plus a review of the previous patch, while the critical path waits on the artist, the composers and the owner's rulings.",
-        "reason": "Lane cadence: the Rising lane's orders live in the foreman outside the repository, which the constellation pass owns."
+        "title": "115 commits of coverage, gate and parity work while art, audio and the played run did not move.",
+        "reason": "lane cadence is set in the foreman lane config outside this repository; the constellation pass owns it"
       },
       {
         "id": "strategic-kill-this-04",
         "severity": "LOW",
         "lens": "strategic-kill-this",
-        "title": "The two sale gates, the Spine editor licence (BACKLOG.md:47) and the signed artist agreement (queue row br-legal-sign-artist-agreement), have no decision date.",
-        "reason": "Money and hands: a licence purchase and a signature are Kane's."
+        "title": "The Spine editor licence and the signed artist agreement have no decision date.",
+        "reason": "money and Kane's hands"
+      },
+      {
+        "id": "dependency-01",
+        "severity": "MED",
+        "lens": "dependency",
+        "title": "Godot, the Spine runtime and the Spine editor form one coupled pin with an undated licence decision.",
+        "reason": "money: the Spine editor licence"
+      },
+      {
+        "id": "performance-01",
+        "severity": "MED",
+        "lens": "performance",
+        "title": "Every frame figure comes from one high-end machine; the combined case sits on the budget.",
+        "reason": "needs a mid-tier machine; check once before milestone M4"
       }
     ],
     "health": 88,
     "lensScores": {
-      "architecture": 89,
-      "reliability": 91,
-      "security": 95,
-      "performance": 92,
-      "data-integrity": 93,
+      "architecture": 90,
+      "reliability": 92,
+      "security": 96,
+      "performance": 91,
+      "data-integrity": 92,
       "maintainability": 90,
       "solo-tool-ux": 87,
-      "cost-economics": 92,
-      "dependency": 92,
-      "observability": 87,
-      "strategic-kill-this": 80,
-      "compliance-data-steward": 94,
-      "release-pipeline-per-project-ps1-stack": 80,
-      "release-pipeline-discord-notify-wiring": 80,
+      "cost-economics": 86,
+      "dependency": 91,
+      "observability": 89,
+      "strategic-kill-this": 76,
+      "compliance-data-steward": 93,
+      "release-pipeline-per-project-ps1-stack": 92,
+      "release-pipeline-discord-notify-wiring": 86,
       "release-pipeline-version-pill-drift": 96,
       "release-pipeline-gate-page-publish": 95,
       "game-design-playability": 80,
-      "game-design-scope-discipline": 90,
-      "game-design-scale-architecture": 90,
-      "game-design-asset-pipeline": 82,
+      "game-design-scope-discipline": 88,
+      "game-design-scale-architecture": 87,
+      "game-design-asset-pipeline": 62,
       "game-design-voice-and-tone": 93,
-      "game-design-sound-design-discipline": 78,
-      "game-design-art-direction-consistency": 88,
-      "game-design-save-format-stability": 90
+      "game-design-sound-design-discipline": 79,
+      "game-design-art-direction-consistency": 86,
+      "game-design-save-format-stability": 88
     },
-    "openFindings": [],
+    "openFindings": [
+      {
+        "id": "maintainability-01",
+        "severity": "MED",
+        "priority": 12,
+        "runsOpen": 1,
+        "firstSeen": "2026-12-07"
+      },
+      {
+        "id": "game-design-scale-architecture-01",
+        "severity": "MED",
+        "priority": 12,
+        "runsOpen": 1,
+        "firstSeen": "2026-12-07"
+      }
+    ],
     "tensionsOpen": [
       {
         "lenses": [
           "architecture",
           "maintainability"
         ],
-        "runsSeen": 4
+        "runsSeen": 5
       },
       {
         "lenses": [
           "maintainability",
           "strategic-kill-this"
         ],
-        "runsSeen": 2
+        "runsSeen": 3
       },
       {
         "lenses": [
           "cost-economics",
           "strategic-kill-this"
         ],
-        "runsSeen": 1
-      },
-      {
-        "lenses": [
-          "observability",
-          "release-pipeline-per-project-ps1-stack"
-        ],
-        "runsSeen": 1
-      },
-      {
-        "lenses": [
-          "observability",
-          "release-pipeline-discord-notify-wiring"
-        ],
-        "runsSeen": 1
+        "runsSeen": 2
       },
       {
         "lenses": [
           "game-design-scale-architecture",
           "maintainability"
         ],
-        "runsSeen": 1
+        "runsSeen": 2
       },
       {
         "lenses": [
-          "maintainability",
-          "security"
+          "performance",
+          "strategic-kill-this"
         ],
         "runsSeen": 1
       },
       {
         "lenses": [
           "reliability",
-          "solo-tool-ux"
-        ],
-        "runsSeen": 1
-      },
-      {
-        "lenses": [
-          "game-design-sound-design-discipline",
-          "performance"
-        ],
-        "runsSeen": 1
-      },
-      {
-        "lenses": [
-          "architecture",
           "observability"
-        ],
-        "runsSeen": 1
-      },
-      {
-        "lenses": [
-          "observability",
-          "performance"
         ],
         "runsSeen": 1
       }
     ],
-    "reconcileNote": "2026-11-23 per-project pass: previous openFindings was empty; observability-01, performance-01 and performance-02 had been closed by the reconciler, and this run re-verified each against the code and logs (audit gates ran, OPTIMIZATION_LOG.md rows 22 to 28). Two MEDIUM findings enqueued. The one other Rising row is br-legal-sign-artist-agreement (blocked-on-user, hands).",
+    "reconcileNote": "2026-12-07: the two 2026-11-23 rows are completed in the archive (v0.98.36, 1cf083a) and the release-pipeline lenses re-verified both fixes in release.ps1 and release-steps.ps1. Enqueued maintainability-01 and game-design-scale-architecture-01 as P2.",
     "closedLog": [
       {
         "date": "2026-09-22",
@@ -748,7 +757,7 @@
     },
     {
       "k": "tests",
-      "v": "169"
+      "v": "170"
     },
     {
       "k": "scenes",
