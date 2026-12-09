@@ -16,3 +16,9 @@
 #     & npx --yes "wrangler@$WranglerVersion" deploy
 
 $WranglerVersion = "4.139.0"
+
+# Wrangler 4.139 asks "your Cloudflare skills might be out of date, update them?" after a
+# deploy, but only in an interactive terminal. On 2026-12-09 that question held a hand-run
+# family-votes deploy open after the upload, so the live check never ran. A deploy script
+# answers no questions, so every script that reads this file turns the prompt off.
+$env:WRANGLER_NO_SKILLS_UPDATE_PROMPTS = "true"

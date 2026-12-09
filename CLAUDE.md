@@ -85,6 +85,15 @@ Pull the remote with `python scripts/pull-safe.py`, not a bare `git pull --rebas
 
 Raw git is the escape hatch only. It skips every integrity guard above, so reserve it for one-off recovery when the release script itself is the thing being fixed. Scope it with an explicit pathspec even then: an unscoped commit here sweeps another session's staged work, which is decision D5 and has already happened.
 
+Each Worker ships through its own `deploy.ps1`, and the session that changed it runs it (Kane,
+2026-12-09: "Deploy needs to always be run by you"). Type the command exactly as the allow
+rules in `C:\Users\Kane\.claude\settings.json` spell it, alone in its Bash call:
+`powershell -NoProfile -File X:/YesAndEverything/workers/family-votes/deploy.ps1`, with the same
+shape for `workers/coiled-guardian/deploy.ps1` and `dashboard-api/deploy.ps1`. A rule matches one
+exact command. A `cd` in front, a pipe after, backslashes or `-ExecutionPolicy Bypass` each make a
+different command, which the auto-mode check judges as a production deploy and refuses, as it did
+on 2026-12-08. `python X:\Claude\allow-deploys.py --check` says whether the three rules are in place.
+
 Design documents are not published from this repo. The `workers/gated-docs` Worker serves them from the `GATED_DOCS` key-value store, and each game repo's `scripts/publish-gdd.ps1` writes to that store, so do **not** edit this repo for a design document.
 
 ## House site (Nick, 2026-12-02)
