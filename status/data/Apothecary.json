@@ -1,10 +1,10 @@
 {
   "project": "Apothecary",
   "displayName": "Yes& Apothecary",
-  "version": "1.5.3",
-  "lastReleaseAt": "2026-12-09T02:23:59-06:00",
-  "lastReleaseMessage": "Rosemary, lavender, peppermint and sage now carry cited sources for their properties, historic uses and compounds",
-  "lastCommitAt": "2026-12-09T02:23:59-06:00",
+  "version": "1.5.4",
+  "lastReleaseAt": "2026-12-10T02:32:02-06:00",
+  "lastReleaseMessage": "Thyme and yarrow now carry cited sources for their properties, historic uses and compounds",
+  "lastCommitAt": "2026-12-10T02:32:02-06:00",
   "milestone": {
     "id": "v1.0",
     "label": "v1.0 - core label designer complete",
@@ -15,8 +15,8 @@
     "anchored": "2026-06-23"
   },
   "itemsLeft": {
-    "open": 5,
-    "queue": 0,
+    "open": 7,
+    "queue": 2,
     "backlog": 5,
     "gates": 0,
     "items": []
@@ -44,84 +44,100 @@
     }
   },
   "barRaise": {
-    "latestReportPath": "docs/BAR_RAISE-2026-12-02.md",
-    "latestReportAt": "2026-12-03T00:36:00Z",
+    "latestReportPath": "docs/BAR_RAISE-2026-12-09.md",
+    "latestReportAt": "2026-12-10T00:50:00Z",
     "verdict": "working",
-    "topFinding": "Working at health 90, up from 89 on 2026-11-25, and every hard rule holds: the v1.4.0 tea tin label went in as a template registry entry with no kind-specific branch in the renderer. All three 2026-11-25 medium findings shipped (v1.3.11, v1.3.12, v1.3.13), and the 2026-12-02 nightly audit ran ten gates green. The live problem is cadence, not code: 31 releases in seven days, five of them on 2026-12-02 alone, and only v1.4.0 and v1.4.1 changed what the app does for a person printing labels; the rest are herb batches (234 of the earlier 384 herbs still have no art) and test or voice-check passes. Queued: set a herb target and fold test-only work into content releases, and bring README.md back in line with the seven test suites and the boot.js entry point.",
-    "actionsOpen": 0,
+    "topFinding": "Apothecary is working at health 90, level with 2026-12-02. The cadence lock of 2026-12-03 is holding: five releases from v1.4.20 to v1.5.3, each one user-visible, and none test-only. Two new medium findings lead the list. The hidden print stage is rebuilt, with an autofit pass on every card, after every state change, so a 100-copy sheet pays that cost on each burst of typing instead of only at print or export (src/render.js:711-713, 769-795). The nightly content lane has moved from herb growth, stopped at 550, to B31 sourcing at about four herbs a night, with 546 left and no label that shows a citation (BACKLOG.md:39). The one thing waiting on Kane is still B20: no sheet, Avery stock or A4 page has ever been printed on a real printer.",
+    "actionsOpen": 2,
     "actionsClosed": 75,
-    "actions": [],
+    "actions": [
+      {
+        "id": "performance-01",
+        "severity": "MED",
+        "priority": 12,
+        "lens": "performance",
+        "title": "Build the print stage only when printing or exporting: mark it dirty in render() and let flushPrintStage do the rebuild, so a 100-copy sheet stops rebuilding and autofitting on every state change."
+      },
+      {
+        "id": "strategic-kill-this-01",
+        "severity": "MED",
+        "priority": 12,
+        "lens": "strategic-kill-this",
+        "title": "Make B31 herb sourcing demand-driven: keep the schema and the four sourced records, record in BACKLOG.md B31 that a herb is sourced only when a label needs it or a user asks, and bring the foreman apothecary lane brief to match."
+      }
+    ],
     "deferred": [
       {
         "id": "generative-art-print-fidelity-01",
         "severity": "MED",
         "lens": "generative-art-print-fidelity",
-        "title": "No Chrome, Safari or Firefox manual print pass is recorded, now including the 2, 2.5 and 3 inch tea tin cards.",
-        "reason": "needs a physical print in three browsers, which only Kane can run; tracked as BACKLOG.md B20"
+        "title": "No Chrome, Safari or Firefox manual print pass is recorded, and the v1.5.0 sheet printing (Avery 5160, 5163, 8164 and A4) has never run on a printer (B20).",
+        "reason": "needs a physical print in three browsers that only Kane can run; tracked as BACKLOG.md B20"
+      },
+      {
+        "id": "strategic-kill-this-02",
+        "severity": "MED",
+        "lens": "strategic-kill-this",
+        "title": "No record that anyone has printed a label or visited the page, so the project's value rests on no number.",
+        "reason": "the print half is B20 (Kane's hands); the visitor count needs a read of the Cloudflare web analytics dashboard, an account portal"
       }
     ],
     "health": 90,
     "lensScores": {
-      "architecture": 92,
-      "reliability": 91,
+      "architecture": 91,
+      "reliability": 94,
       "security": 95,
-      "performance": 91,
-      "data-integrity": 93,
-      "maintainability": 88,
-      "solo-tool-ux": 88,
-      "cost-economics": 80,
-      "dependency": 95,
-      "observability": 86,
-      "strategic-kill-this": 74,
-      "compliance-data-steward": 90,
-      "generative-art-schema-driven-correctness": 94,
+      "performance": 84,
+      "data-integrity": 92,
+      "maintainability": 90,
+      "solo-tool-ux": 86,
+      "cost-economics": 82,
+      "dependency": 93,
+      "observability": 84,
+      "strategic-kill-this": 66,
+      "compliance-data-steward": 92,
+      "generative-art-schema-driven-correctness": 95,
       "generative-art-print-fidelity": 88,
-      "generative-art-palette-discipline": 93,
-      "release-pipeline-per-project-ps1-stack": 91,
-      "release-pipeline-discord-notify-wiring": 92,
+      "generative-art-palette-discipline": 92,
+      "release-pipeline-per-project-ps1-stack": 94,
+      "release-pipeline-discord-notify-wiring": 90,
       "release-pipeline-version-pill-drift": 98,
       "release-pipeline-gate-page-publish": 96
     },
-    "openFindings": [],
+    "openFindings": [
+      {
+        "id": "performance-01",
+        "severity": "medium",
+        "priority": 12,
+        "runsOpen": 1,
+        "firstSeen": "2026-12-09"
+      },
+      {
+        "id": "strategic-kill-this-01",
+        "severity": "medium",
+        "priority": 12,
+        "runsOpen": 1,
+        "firstSeen": "2026-12-09"
+      }
+    ],
     "tensionsOpen": [
       {
         "lenses": [
           "strategic-kill-this",
           "maintainability"
         ],
-        "runsSeen": 3
+        "runsSeen": 4
       },
       {
         "lenses": [
           "performance",
           "maintainability"
         ],
-        "runsSeen": 2
+        "runsSeen": 3
       },
       {
         "lenses": [
           "cost-economics",
-          "strategic-kill-this"
-        ],
-        "runsSeen": 1
-      },
-      {
-        "lenses": [
-          "reliability",
-          "solo-tool-ux"
-        ],
-        "runsSeen": 1
-      },
-      {
-        "lenses": [
-          "observability",
-          "solo-tool-ux"
-        ],
-        "runsSeen": 1
-      },
-      {
-        "lenses": [
-          "architecture",
           "maintainability"
         ],
         "runsSeen": 1
@@ -131,10 +147,31 @@
           "dependency",
           "performance"
         ],
+        "runsSeen": 2
+      },
+      {
+        "lenses": [
+          "architecture",
+          "maintainability"
+        ],
+        "runsSeen": 2
+      },
+      {
+        "lenses": [
+          "observability",
+          "solo-tool-ux"
+        ],
+        "runsSeen": 2
+      },
+      {
+        "lenses": [
+          "compliance-data-steward",
+          "solo-tool-ux"
+        ],
         "runsSeen": 1
       }
     ],
-    "reconcileNote": "2026-12-02: previous openFindings empty; the three 2026-11-25 rows are completed in the archive and the lenses re-read each fix in code. strategic-kill-this-01 recurred and moved from deferred to an open action; maintainability-01 and cost-economics-01 are new; generative-art-print-fidelity-01 deferred on a physical print run (B20).",
+    "reconcileNote": "2026-12-09: previous openFindings empty, so nothing to close. The live queue holds no Apothecary row. The three 2026-12-02 rows (strategic-kill-this-01, maintainability-01, cost-economics-01) are completed in the archive; the maintainability lens re-read README.md:29-49 and found the eight suites and boot.js named, and the cost lens found no test-only release since the 2026-12-03 lock. cost-economics-01 of this run is merged into strategic-kill-this-01 (same driver, same fix).",
     "closedLog": [
       {
         "date": "2026-09-02",
@@ -434,7 +471,7 @@
       "v": "75"
     }
   ],
-  "workQueueDepth": 0,
+  "workQueueDepth": 2,
   "stale": false,
   "tags": [
     "generative-art",
