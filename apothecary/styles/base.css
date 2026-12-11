@@ -281,7 +281,10 @@ button { font-family: var(--font-body); }
   flex-direction: column;
   position: relative;
   z-index: 1;
-  animation: appReveal var(--dur-slow) var(--ease-snap) both;
+  /* backwards, not both: a transform kept after the entrance makes .app the
+     box its fixed ::before and ::after layers sit in, so their drift and
+     twinkle ran the page up to 16px wider than the window. */
+  animation: appReveal var(--dur-slow) var(--ease-snap) backwards;
 }
 
 @keyframes appReveal {

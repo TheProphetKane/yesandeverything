@@ -1637,7 +1637,9 @@ select.field-input:focus {
   from { opacity: 0; transform: translateY(2px); }
   to   { opacity: 1; transform: translateY(0); }
 }
-.app { animation: appWake 360ms var(--easing-soft) both; }
+/* backwards leaves no transform on .app once the entrance ends, so its fixed
+   ::before and ::after layers stay pinned to the window (see base.css). */
+.app { animation: appWake 360ms var(--easing-soft) backwards; }
 
 /* Themed scrollbars throughout the editor and saved panel. */
 .editor-card::-webkit-scrollbar,

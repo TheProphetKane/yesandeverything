@@ -421,16 +421,37 @@ const PREVIEW_SCALE_CAP = 3.0;
 // viewport width minus a small inset for the preview-card padding so the
 // label always fits on screen at the largest scale that still fits.
 // Exported so the renderer tests can pin the scale against viewport widths.
-export function previewScaleFor(physWIn) {
+// v1.6.2: the label is sized from the preview column it sits in, passed as
+// columnW (the card's content width in CSS pixels). Between 1101 and 1440
+// pixels the column is narrower than the window, so sizing from the window
+// drew the label wider than its column and the card scrolled sideways.
+// Without a measured column (tests, a card not laid out yet) it falls back
+// to the window width less the card padding. The label is never drawn
+// narrower than MIN_PREVIEW_PX; only a window under about 270 pixels wide
+// reaches that floor, and the card scrolls there instead.
+const MIN_PREVIEW_PX = 220;
+export function previewScaleFor(physWIn, columnW) {
   const labelPx = physWIn * 96;
-  // Available horizontal space inside the preview-card. Reserve 56px for
-  // card padding (24px each side) + a couple px breathing room. The
-  // window.innerWidth fallback covers SSR / test environments where window
-  // is undefined.
-  const viewportW = typeof window !== 'undefined' ? window.innerWidth : 1024;
-  const availableW = Math.max(220, viewportW - 56);
-  const cap = Math.min(MAX_PREVIEW_PX, availableW);
+  let availableW;
+  if (Number.isFinite(columnW) && columnW > 0) {
+    availableW = columnW;
+  } else {
+    // Reserve 56px for card padding (24px each side) plus a little room.
+    const viewportW = typeof window !== 'undefined' ? window.innerWidth : 1024;
+    availableW = viewportW - 56;
+  }
+  const cap = Math.min(MAX_PREVIEW_PX, Math.max(MIN_PREVIEW_PX, availableW));
   return Math.min(PREVIEW_SCALE_CAP, cap / labelPx);
+}
+
+// The content width of the preview card that holds the mount, or undefined
+// when there is no laid-out card to measure.
+function previewColumnWidth(mount) {
+  const card = mount && typeof mount.closest === 'function' ? mount.closest('.preview-card') : null;
+  if (!card || typeof getComputedStyle !== 'function') return undefined;
+  const cs = getComputedStyle(card);
+  const w = card.clientWidth - parseFloat(cs.paddingLeft || 0) - parseFloat(cs.paddingRight || 0);
+  return w > 0 ? Math.floor(w) : undefined;
 }
 
 // v0.15: an item entry is either a bare string (legacy) or an object
@@ -645,7 +666,7 @@ export function render(state, mounts, ctx) {
   const fullCtx = { ...ctx, theme };
 
   const phys = ctx.resolveSize(tmpl, state.sizeId);
-  const previewScale = previewScaleFor(phys.wIn);
+  const previewScale = previewScaleFor(phys.wIn, previewColumnWidth(mounts.preview));
 
   const frontZones = zonesForSide(state, tmpl, 'front');
   const backZones  = zonesForSide(state, tmpl, 'back');
