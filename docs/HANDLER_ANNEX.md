@@ -127,6 +127,18 @@ storage in `workers/family-votes` (votes and device ids), and keep the Worker fo
 marks, the house plan and the Golden's Guzzlers board. The removal happens on that date; this entry is the instruction. The
 Worker stays after the house search ends, since the house plan's state lives in it.
 
+## Stalled cards and their Launch links (decided 2026-12-10)
+
+The 2026-12-10 hub review found the Budget and Chains cards reading Stalled with live Launch
+links. Chains keeps its link: yesandchains.com is a live paid service, and
+Stalled describes the development pace, not the service. Budget loses its link and takes the
+same disabled Launch the Here Be Hordes card carries. The `/budget/` page is only a launcher
+for a copy running on localhost, behind a soft passphrase, and the repository behind it is
+private, so no visitor can reach a working app through it. The page itself stays where it is
+for the one machine that runs Budget. Both `/budget/` and `/terms/` left `sitemap.xml` on the
+same day, because each page carries noindex and a sitemap should list only what a search
+engine is asked to index.
+
 ## Hard-won hazards (moved from CLAUDE.md, 2026-11-06)
 
 These are bug patterns that have eaten 5+ patch cycles each on Nick's projects. Apply preemptively.

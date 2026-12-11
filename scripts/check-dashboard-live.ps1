@@ -295,6 +295,25 @@ try {
 # The house search retired on 2026-12-02, when the family had closed and Nick asked for one house site;
 # its scan record, its data and its pages are gone, so nothing here reads them any more.
 
+# ----- drift-fix ledger age (a note, never a failure) -------------------------
+# The nightly sweep appends one line per project to X:\PortfolioOps\status\drift-fix-runs.jsonl
+# and nothing live read it, so a sweep that stopped writing it went unseen (hub review
+# 2026-12-10). This prints how old the newest line is. It stays a note: a quiet night
+# writes nothing new, and the private ops tree is absent on any other machine.
+$driftLog = "X:\PortfolioOps\status\drift-fix-runs.jsonl"
+if (Test-Path -LiteralPath $driftLog) {
+  try {
+    $driftLast = Get-Content -LiteralPath $driftLog -Tail 20 -Encoding UTF8 | Where-Object { $_.Trim() } | Select-Object -Last 1
+    $driftAt = [DateTimeOffset]::Parse(($driftLast | ConvertFrom-Json).at)
+    $driftHrs = ([DateTimeOffset]::UtcNow - $driftAt).TotalHours
+    $note += ("newest drift-fix run: {0:yyyy-MM-dd HH:mm}Z, {1:N1} hours old" -f $driftAt.UtcDateTime, $driftHrs)
+  } catch {
+    $note += "newest drift-fix run: drift-fix-runs.jsonl has no readable last line ($($_.Exception.Message))"
+  }
+} else {
+  $note += "newest drift-fix run: drift-fix-runs.jsonl not found on this machine"
+}
+
 # ----- verdict ---------------------------------------------------------------
 $note | ForEach-Object { Write-Host "  $_" -ForegroundColor DarkGray }
 
