@@ -18,7 +18,9 @@ export const SOURCE_FIELDS = [
 // half-typed name must not borrow another herb's citations.
 export function exactHerb(herbDB, aliasMap, raw) {
   if (!raw || !herbDB) return null;
-  let q = String(raw).toLowerCase().trim().replace(/\./g, '');
+  // Dots go before the trim, the same order lookup.js uses, so "rosemary ."
+  // finds the record Auto-Fill fills.
+  let q = String(raw).toLowerCase().replace(/\./g, '').trim();
   if (aliasMap && Object.prototype.hasOwnProperty.call(aliasMap, q)) q = aliasMap[q];
   return Object.prototype.hasOwnProperty.call(herbDB, q) ? { key: q, record: herbDB[q] } : null;
 }
