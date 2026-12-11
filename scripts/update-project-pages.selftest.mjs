@@ -118,19 +118,31 @@ try {
     }
     return out;
   };
-  const pages = ["index.html", "budget/index.html", "terms/index.html", "status/index.html", ...walk("projects")];
+  const pages = ["index.html", "budget/index.html", "terms/index.html", "status/index.html", ...walk("projects"),
+    "projects/here-there-be-hordes/gdd.html", ...walk("house-plan"), "thanksgiving-2026/index.html", "work/index.html"];
   const text = (rel) => readFileSync(join(REAL, rel), "utf8");
 
   // Without an icon link a browser asks for /favicon.ico, which the site does not serve.
   const noIcon = pages.filter((p) => !/<link\s+rel="icon"/.test(text(p)));
   ok(noIcon.length === 0, "every stamped or hand-kept page declares an icon", noIcon.join(", "));
 
-  // A bare table wider than a phone makes the browser draw the whole page smaller.
+  // A bare table wider than a phone makes the browser draw the whole page smaller. A table is
+  // wrapped when the div just before it scrolls sideways, by its own style attribute or by a
+  // class the page's stylesheet gives overflow-x: auto (the house plan's .table-wrap and the
+  // Thanksgiving page's .scroll). A noscript block between the div and the table is allowed.
   const bareTable = pages.filter((p) => {
     const t = text(p);
-    const tables = (t.match(/<table\b/g) || []).length;
-    const wrapped = (t.match(/<div[^>]*overflow-x:\s*auto[^>]*>\s*<table\b/g) || []).length;
-    return tables !== wrapped;
+    const scrollers = new Set();
+    for (const m of t.matchAll(/([^{}]+)\{[^}]*overflow-x:\s*auto[^}]*\}/g)) {
+      for (const c of m[1].matchAll(/\.([\w-]+)\s*(?:,|$)/g)) scrollers.add(c[1]);
+    }
+    const scrolls = (tag) => /style="[^"]*overflow-x:\s*auto/.test(tag)
+      || ((tag.match(/class="([^"]*)"/) || [, ""])[1].split(/\s+/).some((c) => scrollers.has(c)));
+    return [...t.matchAll(/<table\b/g)].some((m) => {
+      const before = t.slice(0, m.index).replace(/(?:\s*<noscript>[\s\S]*?<\/noscript>)*\s*$/, "");
+      const tag = before.match(/<div\b[^>]*>$/);
+      return !tag || !scrolls(tag[0]);
+    });
   });
   ok(bareTable.length === 0, "every table sits in a sideways-scrolling block", bareTable.join(", "));
 
@@ -147,6 +159,36 @@ try {
   const css = text("status/index.html");
   const dimmed = [...css.matchAll(/\.card\.(retired|missing)\s*\{[^}]*\}/g)].filter((m) => /opacity/.test(m[0])).map((m) => m[1]);
   ok(dimmed.length === 0, "retired and missing status cards keep full-strength text", dimmed.join(", "));
+}
+
+// Everything's version is the hub's own commit, and the status publisher commits public copies
+// here many times a night. The writer names the newest commit that is not a status publish,
+// so the page carrying the version is not always one publish behind it. Run on a scratch repo
+// with the status folder pointed at scratch, so nothing real is written.
+{
+  const repo = mkdtempSync(join(tmpdir(), "yae-version-writer-"));
+  try {
+    const git = (...a) => spawnSync("git", ["-C", repo, "-c", "user.name=t", "-c", "user.email=t@example.invalid", ...a], { encoding: "utf8" });
+    mkdirSync(join(repo, "scripts"));
+    copyFileSync(join(REAL, "scripts", "write-dashboard-status.ps1"), join(repo, "scripts", "write-dashboard-status.ps1"));
+    git("init", "-q");
+    writeFileSync(join(repo, "a.txt"), "a\n");
+    git("add", "-A");
+    git("commit", "-q", "-m", "Pages: a hand commit");
+    const hand = git("log", "-1", "--format=%h").stdout.trim();
+    writeFileSync(join(repo, "b.txt"), "b\n");
+    git("add", "-A");
+    git("commit", "-q", "-m", "status: public copies published from canonical (Rising; pills in 3 pages)");
+    const out = join(repo, "out");
+    const run = spawnSync("powershell", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", join(repo, "scripts", "write-dashboard-status.ps1")],
+      { encoding: "utf8", env: { ...process.env, EVERYTHING_STATUS_DIR: out } });
+    const doc = existsSync(join(out, "Everything.json")) ? JSON.parse(readFileSync(join(out, "Everything.json"), "utf8")) : {};
+    ok(run.status === 0 && doc.version === hand, "Everything's version skips status-publish commits",
+      `exit ${run.status}, version ${doc.version}, hand commit ${hand} ${run.stderr || ""}`.trim());
+    ok(doc.lastReleaseMessage === "Pages: a hand commit", "Everything's release message is the hand commit's", doc.lastReleaseMessage);
+  } finally {
+    rmSync(repo, { recursive: true, force: true });
+  }
 }
 
 if (failed) { console.log("\nselftest FAILED: " + failed); process.exit(1); }

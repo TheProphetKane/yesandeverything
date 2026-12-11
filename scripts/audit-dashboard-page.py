@@ -248,6 +248,15 @@ for pid, c in sorted(canon.items()):
         try:
             hit = bool(v) and repo_names(repo, v)
             row("repo", pid + " version " + v + " named in the repo", "yes" if hit else "no", "yes", hit, "a commit subject or the version source, here or upstream")
+            # Everything's version is a commit of the hub, and write-dashboard-status.ps1 names the
+            # newest one that is not a status publish. One rule on both sides: a version naming a
+            # status publish was written by the old rule, and the page carrying it trails it.
+            if pid == "Everything" and hit:
+                subj = subprocess.run(["git", "-C", repo, "log", "-1", "--format=%s", v], capture_output=True, text=True,
+                                      encoding="utf-8", errors="replace").stdout.strip()
+                pub = subj.startswith("status: public copies")
+                row("repo", "Everything version " + v + " is not a status publish", "status publish" if pub else "hand commit",
+                    "hand commit", not pub, "write-dashboard-status.ps1 skips status-publish commits")
         except Exception as e:
             row("repo", pid + " version", "git failed: %s" % e, "readable", False)
 gen = datetime.strptime(usage["generatedAt"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
