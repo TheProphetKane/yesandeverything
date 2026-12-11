@@ -202,7 +202,7 @@ check("the house marks never reach the Thanksgiving vote", !("17-savoy-dr" in j.
 {
   const env2 = makeEnv(new FakeKV());
   const vpost = body => worker.fetch(new Request(hbase, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }), env2).then(async r => ({ status: r.status, j: await r.json() }));
-  const vget = () => worker.fetch(new Request(hbase), env2).then(r => r.json());
+  const vget = (who = "Kane") => worker.fetch(new Request(hbase, { headers: { "x-viewer-name": encodeURIComponent(who) } }), env2).then(r => r.json());
   const t = Date.now();
   let x = await vpost({ slug: "121-oak-valley-dr", mark: "view", name: "Kane", set: t });
   check("a named vote saves under that name", x.status === 200 && x.j.votes["121-oak-valley-dr"]["n:kane"].mark === "view" && x.j.votes["121-oak-valley-dr"]["n:kane"].name === "Kane");
@@ -220,6 +220,9 @@ check("the house marks never reach the Thanksgiving vote", !("17-savoy-dr" in j.
   check("a tick that arrives after its own later clear stays cleared", x.j.stale === true && !("623-hunt-run-dr" in x.j.votes));
   const j2 = await vget();
   check("every change is in the log, newest first", j2.log.length === 5 && j2.log[0].slug === "223-destiny-ct" && j2.log[0].to === "view" && j2.log.some(e => e.name === "Jane" && e.to === "no"));
+  const anon = await vget("");
+  check("an anonymous read of the house marks carries no names and no per-person votes", !("votes" in anon) && anon.marks["223-destiny-ct"] === "view" && anon.log.every(e => !("name" in e) && !("why" in e)) && !/Kane|Jane|n:/.test(JSON.stringify(anon)));
+  check("a reader not in the house log reads no names", !/Kane|Jane/.test(JSON.stringify(await vget("Stranger"))));
   check("the log carries no address or device id", !JSON.stringify(j2.log).includes("device") && !JSON.stringify(j2).includes("203.0.113"));
   await vpost({ slug: "513-kent-dr", mark: "no", device: "deviceDDDDDDDDDDDDDDDD", set: t });
   check("a device id sent with a vote is never stored or sent back", !JSON.stringify(await vget()).includes("deviceDDDD"));
@@ -236,7 +239,7 @@ check("the house marks never reach the Thanksgiving vote", !("17-savoy-dr" in j.
   const hm = new HouseMarks({ storage });
   const call = (body) => hm.fetch(new Request("https://housemarks" + HOUSE_ROUTE, body ? { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) } : undefined)).then(r => r.json());
   let u = await call();
-  check("old marks carry over as unnamed votes", u.votes["314-evening-star-ct"].earlier.mark === "view" && u.marks["513-kent-dr"] === "no");
+  check("old marks carry over as unnamed votes", (await storage.get("v:314-evening-star-ct")).earlier.mark === "view" && u.marks["314-evening-star-ct"] === "view" && u.marks["513-kent-dr"] === "no");
   check("the old records are kept as a backup", (await storage.get("bak:m:314-evening-star-ct")).mark === "view" && !(await storage.get("m:314-evening-star-ct")));
   u = await call({ slug: "314-evening-star-ct", mark: "view", name: "Kane", set: Date.now() });
   check("the first person to set the same mark claims the carried-over one", !("earlier" in u.votes["314-evening-star-ct"]) && u.votes["314-evening-star-ct"]["n:kane"].mark === "view" && u.log.some(e => e.from === "view" && e.to === "" && e.why === "claimed by Kane"));
@@ -244,7 +247,7 @@ check("the house marks never reach the Thanksgiving vote", !("17-savoy-dr" in j.
   check("a different mark sits beside a carried-over one and never removes it", u.votes["513-kent-dr"].earlier.mark === "no" && u.votes["513-kent-dr"]["n:jane"].mark === "view");
   await storage.put("m:17-savoy-dr", { mark: "view", at: 1 });
   u = await call();
-  check("the carry-over runs once", !("17-savoy-dr" in u.votes));
+  check("the carry-over runs once", !("17-savoy-dr" in u.marks) && !(await storage.get("v:17-savoy-dr")));
 }
 
 // The house plan's state: a Needed or Wanted switch and a Done box per job, shared by every viewer.
@@ -264,6 +267,17 @@ check("the house marks never reach the Thanksgiving vote", !("17-savoy-dr" in j.
   check("a job ticked done by mistake can be unticked", x.j.jobs["job-d-d-room"].done === false);
   check("the log keeps the tick and the untick, newest first, with who did each",
     x.j.log.length === 3 && x.j.log[0].to === false && x.j.log[0].name === "Kane" && x.j.log[1].to === true && x.j.log[1].name === "Lexi");
+  const pread = who => worker.fetch(new Request(pbase, who === undefined ? undefined : { headers: { "x-viewer-name": encodeURIComponent(who) } }), env3).then(r => r.json());
+  g = await pread();
+  check("an anonymous read of the plan carries no first names", g.log.length === 3 && g.log.every(e => !("name" in e) && e.at > 0) && !/Kane|Lexi/.test(JSON.stringify(g)));
+  g = await pread("Stranger");
+  check("a reader whose name is not in the log reads no first names", g.log.every(e => !("name" in e)) && !/Kane|Lexi/.test(JSON.stringify(g)));
+  g = await pread("Zo\u00eb");
+  check("an accented name not in the log is read and still sees no names", g.log.length === 3 && g.log.every(e => !("name" in e)));
+  g = await pread("lexi");
+  check("a reader whose name is in the log reads who did each change", g.log[0].name === "Kane" && g.log[1].name === "Lexi");
+  g = await worker.fetch(new Request(pbase, { headers: { "x-viewer-name": "%E0%A4%A" } }), env3).then(r => r.json());
+  check("a malformed name header reads as anonymous", g.log.every(e => !("name" in e)));
   x = await ppost({ job: "job-d-d-room", field: "done", value: true, name: "Kane", set: t0 + 1 });
   check("an old tap that waited offline cannot undo a newer one", x.j.stale === true && x.j.jobs["job-d-d-room"].done === false);
   x = await ppost({ job: "job-d-d-room", field: "mark", value: "need", name: "Kane", set: t0 + 5 });

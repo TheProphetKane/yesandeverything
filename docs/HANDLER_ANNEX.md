@@ -100,6 +100,8 @@ job row ends its Job cell on `{#short-name}`, the card's pinned id, so renaming 
 on a row with no pin, a pin used twice, or one past 80 characters, the Worker's limit. A new row takes a new pin; never
 change or reuse one the family has used. `PlanState` goes at the plan's retirement below.
 
+Who sees the names (decided 2026-12-10, closing the open half of bar-raise security-01): the state route sends first names only to a reader whose own name is already in the change log. The page sends the name it keeps in local storage in the `x-viewer-name` header, URI-encoded. A reader with no name, or a name nobody has changed anything under, gets the jobs and an unnamed log, and the page shows Someone for each change. Dropping the names outright was turned down: the family asked to see who moved what. Keeping them for every reader was turned down too, since this repository is public and names the route, and the plan runs to 2027-06-02, well past the Thanksgiving date. The gate does not stop anyone who guesses a family first name, or who makes a change to put their own name in the log; a change shows in Recent changes, so the family sees it. The retired `/house-search/api/marks` route takes the same rule: an unnamed reader gets the one-line marks and an unnamed log, with no per-person votes, since those are keyed by name. Nothing stored was changed or deleted.
+
 ### Retirement: house plan, due 2027-06-02 (2026-11-06)
 
 The plan's last dated job is the lounge and hall, Move-in + 105 to 135 days, which ends Monday 2027-05-03 on the planned

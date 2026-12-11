@@ -517,7 +517,8 @@ PLAN_SCRIPT = r"""
   showWho();
   render();
   if (typeof fetch === 'function') {
-    fetch(API, { cache: 'no-store' })
+    // The Worker names who made each change only to a reader whose own name is already in the log.
+    fetch(API, { cache: 'no-store', headers: name ? { 'x-viewer-name': encodeURIComponent(name) } : {} })
       .then(r => (r.ok ? r.json() : Promise.reject(new Error('the saved changes did not load.'))))
       .then(j => {
         take(j);

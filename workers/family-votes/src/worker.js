@@ -113,6 +113,23 @@ export function voterKey(name) {
   return name ? "n:" + name.toLowerCase() : "unnamed";
 }
 
+// Who is reading. The house plan page sends the first name it keeps in local storage in the
+// x-viewer-name header, URI-encoded so a name with an accent survives a header.
+export function viewerName(request) {
+  const raw = request.headers.get("x-viewer-name") || "";
+  try { return cleanName(decodeURIComponent(raw)); } catch { return ""; }
+}
+
+// First names go only to a reader whose own name is already in the change log, so a stranger
+// who finds the route reads what changed and when but never who changed it (decided
+// 2026-12-10, docs/HANDLER_ANNEX.md, House plan).
+export function knownName(entries, viewer) {
+  if (!viewer) return false;
+  const want = viewer.toLowerCase();
+  for (const e of entries) if (e && e.name && e.name.toLowerCase() === want) return true;
+  return false;
+}
+
 // The one-line answer older pages and the live checks read: a house is "view" while anyone has
 // it marked to view, otherwise "no" while anyone has it marked no.
 export function summary(votes) {
@@ -263,7 +280,9 @@ export class HouseMarks {
     await this.storage.put("upgraded", Date.now());
   }
 
-  async view() {
+  // A reader whose name is in the log is sent who, what and when; anyone else is sent the
+  // one-line marks and an unnamed log, and no per-person votes, since those are keyed by name.
+  async view(viewer = "") {
     const votes = {};
     let at = 0;
     const all = await this.storage.list({ prefix: "v:" });
@@ -275,17 +294,19 @@ export class HouseMarks {
       }
       if (Object.keys(out).length) votes[k.slice(2)] = out;
     }
-    const logged = await this.storage.list({ prefix: "log:" });
-    // The page is sent who, what and when.
-    const log = [...logged.values()].slice(-HOUSE_LOG_SEND).reverse()
-      .map(e => ({ slug: e.slug, name: e.name || "", from: e.from, to: e.to, at: e.at, ...(e.why ? { why: e.why } : {}) }));
-    return { votes, marks: summary(votes), at, log, count: all.size };
+    const logged = [...(await this.storage.list({ prefix: "log:" })).values()];
+    const named = knownName(logged, viewer);
+    const log = logged.slice(-HOUSE_LOG_SEND).reverse()
+      .map(e => named
+        ? { slug: e.slug, name: e.name || "", from: e.from, to: e.to, at: e.at, ...(e.why ? { why: e.why } : {}) }
+        : { slug: e.slug, from: e.from, to: e.to, at: e.at });
+    return { ...(named ? { votes } : {}), marks: summary(votes), at, log, count: all.size };
   }
 
   async fetch(request) {
     await this.upgrade();
     if (request.method === "GET") {
-      const { votes, marks, at, log } = await this.view();
+      const { votes, marks, at, log } = await this.view(viewerName(request));
       return json({ votes, marks, at, log });
     }
     const { slug, mark, name, set } = await request.json();
@@ -310,7 +331,7 @@ export class HouseMarks {
     // A change made on this person's other phone after this tap wins over it, so an old tap
     // that waited offline cannot undo a newer one when it finally goes up.
     if (mine && mine.set > set) {
-      const state = await this.view();
+      const state = await this.view(name);
       return json({ ok: true, stale: true, votes: state.votes, marks: state.marks, at: state.at, log: state.log });
     }
     if (!stored && mark) {
@@ -342,7 +363,7 @@ export class HouseMarks {
       const extra = logged.size - HOUSE_LOG_KEEP;
       if (extra > 0) for (const k of [...logged.keys()].slice(0, extra)) await this.storage.delete(k);
     }
-    const state = await this.view();
+    const state = await this.view(name);
     return json({ ok: true, votes: state.votes, marks: state.marks, at: state.at, log: state.log });
   }
 }
@@ -356,7 +377,8 @@ export class PlanState {
     this.storage = ctx.storage;
   }
 
-  async view() {
+  // The log carries first names only for a reader whose own name is already in it.
+  async view(viewer = "") {
     const jobs = {};
     let at = 0;
     const all = await this.storage.list({ prefix: "j:" });
@@ -367,15 +389,16 @@ export class PlanState {
       if (Object.keys(out).length) jobs[k.slice(2)] = out;
       if (rec.at > at) at = rec.at;
     }
-    const logged = await this.storage.list({ prefix: "log:" });
-    const log = [...logged.values()].slice(-PLAN_LOG_SEND).reverse()
-      .map(e => ({ job: e.job, field: e.field, from: e.from, to: e.to, name: e.name || "", at: e.at }));
+    const logged = [...(await this.storage.list({ prefix: "log:" })).values()];
+    const named = knownName(logged, viewer);
+    const log = logged.slice(-PLAN_LOG_SEND).reverse()
+      .map(e => ({ job: e.job, field: e.field, from: e.from, to: e.to, ...(named ? { name: e.name || "" } : {}), at: e.at }));
     return { jobs, at, log, count: all.size };
   }
 
   async fetch(request) {
     if (request.method === "GET") {
-      const { jobs, at, log } = await this.view();
+      const { jobs, at, log } = await this.view(viewerName(request));
       return json({ jobs, at, log });
     }
     const { job, field, value, name, set } = await request.json();
@@ -396,7 +419,7 @@ export class PlanState {
     const stored = await this.storage.get(key);
     const rec = { ...(stored || {}), sets: { ...((stored && stored.sets) || {}) } };
     if (rec.sets[field] && rec.sets[field] > set) {
-      const state = await this.view();
+      const state = await this.view(name);
       return json({ ok: true, stale: true, jobs: state.jobs, at: state.at, log: state.log });
     }
     if (!stored) {
@@ -416,7 +439,7 @@ export class PlanState {
       const extra = logged.size - PLAN_LOG_KEEP;
       if (extra > 0) for (const k of [...logged.keys()].slice(0, extra)) await this.storage.delete(k);
     }
-    const state = await this.view();
+    const state = await this.view(name);
     return json({ ok: true, jobs: state.jobs, at: state.at, log: state.log });
   }
 }
@@ -444,7 +467,7 @@ export async function readSmallJson(request, cap, unreadable) {
 // applies the bounds. `set` is when the person tapped, by their own clock; a missing or wild
 // value is read as now.
 async function houseRoute(request, env) {
-  if (request.method === "GET") return house(env).fetch(new Request("https://housemarks" + HOUSE_ROUTE));
+  if (request.method === "GET") return house(env).fetch(new Request("https://housemarks" + HOUSE_ROUTE, { headers: { "x-viewer-name": request.headers.get("x-viewer-name") || "" } }));
   if (request.method !== "POST") return json({ error: "Method not allowed." }, 405);
   if (!(request.headers.get("content-type") || "").includes("application/json")) {
     return json({ error: "Send the mark as JSON." }, 415);
@@ -480,7 +503,7 @@ function plan(env) {
 // The house plan route: GET reads every job's state, POST {job, field, value, name, set} sets one
 // field of one job: field "mark" with value "need" or "want", or field "done" with true or false.
 async function planRoute(request, env) {
-  if (request.method === "GET") return plan(env).fetch(new Request("https://planstate" + PLAN_ROUTE));
+  if (request.method === "GET") return plan(env).fetch(new Request("https://planstate" + PLAN_ROUTE, { headers: { "x-viewer-name": request.headers.get("x-viewer-name") || "" } }));
   if (request.method !== "POST") return json({ error: "Method not allowed." }, 405);
   if (!(request.headers.get("content-type") || "").includes("application/json")) {
     return json({ error: "Send the change as JSON." }, 415);
