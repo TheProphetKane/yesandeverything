@@ -161,31 +161,48 @@ try {
   ok(dimmed.length === 0, "retired and missing status cards keep full-strength text", dimmed.join(", "));
 }
 
-// Everything's version is the hub's own commit, and the status publisher commits public copies
-// here many times a night. The writer names the newest commit that is not a status publish,
-// so the page carrying the version is not always one publish behind it. Run on a scratch repo
-// with the status folder pointed at scratch, so nothing real is written.
+// Everything's version is the hub's own commit, but the hub's main also carries commits about
+// other things: the status publisher's public copies (many a night), Apothecary's release
+// mirror, and the data sync the Actions bot pushes. The writer names the newest commit whose
+// subject starts with none of the prefixes in scripts/everything-version-skip.json, and the
+// dashboard audit reads the same file through scripts/hub_version.py. The rule reads the
+// subject only: a hand commit whose body has a line starting with a skipped prefix still
+// counts. Run on a scratch repo with the status folder pointed at scratch, so nothing real is
+// written.
 {
   const repo = mkdtempSync(join(tmpdir(), "yae-version-writer-"));
   try {
     const git = (...a) => spawnSync("git", ["-C", repo, "-c", "user.name=t", "-c", "user.email=t@example.invalid", ...a], { encoding: "utf8" });
     mkdirSync(join(repo, "scripts"));
-    copyFileSync(join(REAL, "scripts", "write-dashboard-status.ps1"), join(repo, "scripts", "write-dashboard-status.ps1"));
+    for (const f of ["write-dashboard-status.ps1", "everything-version-skip.json"]) {
+      if (existsSync(join(REAL, "scripts", f))) copyFileSync(join(REAL, "scripts", f), join(repo, "scripts", f));
+    }
     git("init", "-q");
-    writeFileSync(join(repo, "a.txt"), "a\n");
-    git("add", "-A");
-    git("commit", "-q", "-m", "Pages: a hand commit");
-    const hand = git("log", "-1", "--format=%h").stdout.trim();
-    writeFileSync(join(repo, "b.txt"), "b\n");
-    git("add", "-A");
-    git("commit", "-q", "-m", "status: public copies published from canonical (Rising; pills in 3 pages)");
+    const commit = (file, ...msg) => {
+      writeFileSync(join(repo, file), file + "\n");
+      git("add", "-A");
+      git("commit", "-q", ...msg.flatMap((m) => ["-m", m]));
+      return git("log", "-1", "--format=%h").stdout.trim();
+    };
+    commit("a.txt", "Pages: hand commit A");
+    const hand = commit("b.txt", "Pages: hand commit B", "The release wraps a sentence about publishes onto a new line:\nstatus: public copies keep their own commits.");
+    commit("c.txt", "apothecary: v9.9.9: x");
+    commit("d.txt", "dashboard data sync: pick up the live KV payload");
+    commit("e.txt", "status: public copies published from canonical (Rising; pills in 3 pages)");
     const out = join(repo, "out");
     const run = spawnSync("powershell", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", join(repo, "scripts", "write-dashboard-status.ps1")],
       { encoding: "utf8", env: { ...process.env, EVERYTHING_STATUS_DIR: out } });
     const doc = existsSync(join(out, "Everything.json")) ? JSON.parse(readFileSync(join(out, "Everything.json"), "utf8")) : {};
-    ok(run.status === 0 && doc.version === hand, "Everything's version skips status-publish commits",
+    ok(run.status === 0 && doc.version === hand, "Everything's version is the newest hub hand commit",
       `exit ${run.status}, version ${doc.version}, hand commit ${hand} ${run.stderr || ""}`.trim());
-    ok(doc.lastReleaseMessage === "Pages: a hand commit", "Everything's release message is the hand commit's", doc.lastReleaseMessage);
+    ok(doc.lastReleaseMessage === "Pages: hand commit B", "Everything's release message is the hand commit's", doc.lastReleaseMessage);
+    // The audit's side of the rule, run on the same repo: it names the same commit, and it
+    // counts that commit's subject as a hand commit.
+    const audit = spawnSync("python", [join(REAL, "scripts", "hub_version.py"), repo], { encoding: "utf8" });
+    ok(audit.status === 0 && audit.stdout.trim() === `${hand} hand`, "the dashboard audit's rule names the same commit as a hand commit",
+      `exit ${audit.status}, ${(audit.stdout + audit.stderr).trim()}`);
+    const skipped = spawnSync("python", [join(REAL, "scripts", "hub_version.py"), repo, git("log", "-1", "--format=%h", "HEAD~1").stdout.trim()], { encoding: "utf8" });
+    ok(skipped.stdout.trim().endsWith(" skipped"), "the dashboard audit's rule counts the bot's data sync as skipped", (skipped.stdout + skipped.stderr).trim());
   } finally {
     rmSync(repo, { recursive: true, force: true });
   }

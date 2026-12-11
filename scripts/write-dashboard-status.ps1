@@ -24,13 +24,22 @@ $JsonPath = Join-Path $DataDir "Everything.json"
 $ctx = $null
 try { $ctx = Get-Content -Raw -Encoding utf8 (Join-Path $RepoRoot ".project-context.json") | ConvertFrom-Json } catch { $ctx = $null }
 
-# The newest commit that is not a status publish. The status publisher commits public copies
-# here many times a night, so HEAD named a commit the page carrying it could never be, and
-# the dashboard audit read the version one publish behind. The audit holds the same rule:
-# the version it is shown must name a commit that is not a status publish.
-$headRaw = (& git -C $RepoRoot log -1 --invert-grep "--grep=^status: public copies" --pretty="%h|%cI|%s" 2>$null)
+# The newest hub commit about the hub. Main here also carries the status publisher's public
+# copies (many a night), Apothecary's release mirror and the Actions bot's data sync; naming
+# any of those put another project's release, or a commit no published page could carry, on
+# Everything's card. The subjects to pass over live in everything-version-skip.json, which the
+# dashboard audit reads too (scripts/hub_version.py), so the two cannot drift. The rule reads
+# the subject only: a hand commit whose body has a line starting with a listed prefix counts.
+$skipFile = Join-Path $PSScriptRoot "everything-version-skip.json"
+$skip = @((Get-Content -Raw -Encoding utf8 $skipFile | ConvertFrom-Json).skipSubjectsStartingWith)
+if ($skip.Count -eq 0) { throw "no skip prefixes read from $skipFile" }
 $head = @("", "", "")
-if ($headRaw) { $head = $headRaw -split "\|", 3 }
+foreach ($line in @(& git -C $RepoRoot log -n 60 --pretty="%h|%cI|%s" 2>$null)) {
+  $parts = $line -split "\|", 3
+  if ($parts.Count -lt 3) { continue }
+  $subj = $parts[2]
+  if (-not ($skip | Where-Object { $subj.StartsWith($_, [StringComparison]::Ordinal) })) { $head = $parts; break }
+}
 
 $existing = $null
 if (Test-Path $JsonPath) {

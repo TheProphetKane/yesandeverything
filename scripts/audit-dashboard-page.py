@@ -6,7 +6,7 @@ files behind the feeds. Writes docs/DASHBOARD_AUDIT-<date>.md. Exit 1 when any r
    node scripts/audit-dashboard-page.mjs scripts/.audit-capture.json
    python scripts/audit-dashboard-page.py scripts/.audit-capture.json
 """
-import glob, io, json, math, os, re, subprocess, sys, urllib.request
+import glob, importlib.util, io, json, math, os, re, subprocess, sys, urllib.request
 from datetime import datetime, timezone, timedelta
 from decimal import Decimal, ROUND_HALF_UP
 
@@ -249,14 +249,16 @@ for pid, c in sorted(canon.items()):
             hit = bool(v) and repo_names(repo, v)
             row("repo", pid + " version " + v + " named in the repo", "yes" if hit else "no", "yes", hit, "a commit subject or the version source, here or upstream")
             # Everything's version is a commit of the hub, and write-dashboard-status.ps1 names the
-            # newest one that is not a status publish. One rule on both sides: a version naming a
-            # status publish was written by the old rule, and the page carrying it trails it.
+            # newest one whose subject is on none of the skip prefixes in
+            # everything-version-skip.json (status publishes, Apothecary's mirror, the bot's data
+            # sync). hub_version.py reads the same file, so the row and the writer hold one rule.
             if pid == "Everything" and hit:
-                subj = subprocess.run(["git", "-C", repo, "log", "-1", "--format=%s", v], capture_output=True, text=True,
-                                      encoding="utf-8", errors="replace").stdout.strip()
-                pub = subj.startswith("status: public copies")
-                row("repo", "Everything version " + v + " is not a status publish", "status publish" if pub else "hand commit",
-                    "hand commit", not pub, "write-dashboard-status.ps1 skips status-publish commits")
+                _hs = importlib.util.spec_from_file_location("hub_version", os.path.join(os.path.dirname(os.path.abspath(__file__)), "hub_version.py"))
+                _hv = importlib.util.module_from_spec(_hs)
+                _hs.loader.exec_module(_hv)
+                pub = _hv.skipped(_hv.subject(repo, v))
+                row("repo", "Everything version " + v + " is a hub hand commit", "skipped subject" if pub else "hand commit",
+                    "hand commit", not pub, "write-dashboard-status.ps1 skips the subjects in everything-version-skip.json")
         except Exception as e:
             row("repo", pid + " version", "git failed: %s" % e, "readable", False)
 gen = datetime.strptime(usage["generatedAt"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
