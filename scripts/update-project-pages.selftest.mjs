@@ -295,6 +295,25 @@ try {
       `${why}, writer ${doc && doc.version}, audit ${(audit.stdout + audit.stderr).trim()}, merge ${merge.stdout.trim()}, expected ${hand}`);
   });
 
+  // A hand commit may open on the word "Merge" with one parent. Only the subjects git writes
+  // for a merge are skipped, so the card names that hand commit, and a real merge on top of it
+  // still passes over to it.
+  writerCase("a hand subject opening on Merge", stockList, (commit, git) => {
+    handThenBots(commit);
+    git("checkout", "-q", "-b", "side");
+    commit("f.txt", "status: public copies published from canonical (side)");
+    git("checkout", "-q", "-");
+    const hand = commit("g.txt", "Merge the two status writers into one script");
+    git("merge", "-q", "--no-ff", "--no-edit", "-m", "Merge branch 'side'", "side");
+    return hand;
+  }, ({ made: hand, run, doc, hub, git, why }) => {
+    const audit = hub();
+    const merge = hub(git("log", "-1", "--format=%h", "HEAD").stdout.trim());
+    ok(run.status === 0 && doc && doc.version === hand && audit.status === 0 && audit.stdout.trim() === `${hand} hand` && merge.stdout.trim().endsWith(" skipped"),
+      "both sides name a one-parent hand commit whose subject opens on Merge, and still pass over the merge above it",
+      `${why}, writer ${doc && doc.version}, audit ${(audit.stdout + audit.stderr).trim()}, merge ${merge.stdout.trim()}, expected ${hand}`);
+  });
+
   // Windows PowerShell 5.1 can hand back a one-element array as a bare value, so the list check
   // must still pass a list holding one prefix. With only the status prefix skipped, the newest
   // hand commit is the data sync, and both sides name it.
