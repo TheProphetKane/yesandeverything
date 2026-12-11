@@ -72,4 +72,18 @@ function fitLines(el) {
     if (el.scrollHeight <= limit) lo = mid; else hi = mid;
   }
   set(cut(lo));
+  // Japanese or Chinese text, or words joined by commas and hyphens, has no
+  // space to cut at, so the one-word floor can still run past the last line.
+  // Then the same search runs over whole characters.
+  if (el.scrollHeight > limit) {
+    const chars = Array.from(full);
+    const cutc = n => chars.slice(0, n).join('').replace(/[\s.,;:!?\u3001\u3002\uff0c\u2014\u2013-]+$/, '') + ELLIPSIS;
+    let a = 1, b = chars.length;
+    while (b - a > 1) {
+      const mid = (a + b) >> 1;
+      set(cutc(mid));
+      if (el.scrollHeight <= limit) a = mid; else b = mid;
+    }
+    set(cutc(a));
+  }
 }
