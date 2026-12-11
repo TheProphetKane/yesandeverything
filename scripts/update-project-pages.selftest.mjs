@@ -52,6 +52,12 @@ try {
     w(`projects/${s}/index.html`, `<!doctype html><html><body><span><!--live:version:${id}-->v0.0.1<!--/live--></span> <em><!--live:milestone:${id}-->old<!--/live--></em></body></html>\n`);
   }
 
+  // The sitemap's static pages: two carry a noindex robots meta, one does not.
+  const robots = '<meta name="robots" content="noindex, nofollow, noarchive" />';
+  w("budget/index.html", `<!doctype html><html><head>${robots}</head><body></body></html>\n`);
+  w("terms/index.html", `<!doctype html><html><head>${robots}</head><body></body></html>\n`);
+  w("apothecary/index.html", "<!doctype html><html><head></head><body></body></html>\n");
+
   const realBefore = readFileSync(join(REAL, "index.html"), "utf8");
   const run = () => spawnSync(process.execPath, [join(tmp, "scripts", "update-project-pages.mjs")], { encoding: "utf8" });
   const first = run();
@@ -71,9 +77,23 @@ try {
   ok(b.includes("<!--live:version:Beta-->v0.9.0<!--/live-->"), "Beta page carries the version");
   ok(b.includes("<!--live:milestone:Beta-->Beta polish<!--/live-->"), "Beta page carries the milestone");
 
+  const map = r("sitemap.xml");
+  const has = (loc) => map.includes(`<loc>https://yesandeverything.com${loc}</loc>`);
+  ok(has("/") && has("/apothecary/"), "sitemap lists the indexable static pages");
+  ok(has("/projects/alpha/") && has("/projects/beta/"), "sitemap lists both project pages");
+  ok(!has("/budget/") && !has("/terms/"), "sitemap leaves out the noindex pages", map);
+
   const second = run();
   ok(second.status === 0 && /0 file\(s\) rewritten/.test(second.stdout), "a second run rewrites nothing (idempotent)", second.stdout);
   ok(readFileSync(join(REAL, "index.html"), "utf8") === realBefore, "the real index.html was not touched");
+
+  // A copy that lacks a static page (the status publisher once stamped one with no budget/
+  // folder and its commit put /budget/ back) stops the run and leaves the sitemap alone.
+  const mapBefore = r("sitemap.xml");
+  rmSync(join(tmp, "budget"), { recursive: true, force: true });
+  const short = run();
+  ok(short.status !== 0 && /refusing to guess/.test(short.stderr), "a missing static page stops the run", short.stderr);
+  ok(r("sitemap.xml") === mapBefore, "a stopped run leaves the sitemap as it was");
 } finally {
   rmSync(tmp, { recursive: true, force: true });
 }
