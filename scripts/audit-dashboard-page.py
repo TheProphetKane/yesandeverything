@@ -154,15 +154,18 @@ def block_stamp(d, block):
 
 
 def repo_names(repo, v):
-    # Off the collecting machine the clones here are mirrors that trail their upstream: the
-    # Gnosis clone sat 45 commits behind on 2026-11-20 and failed a version that was released
-    # and pushed. So there the upstream's history and version files count too, after a fetch.
+    # A clone here can trail its upstream: the Gnosis clone sat 45 commits behind on 2026-11-20
+    # and failed a version that was released and pushed, and a release cut from a worktree or the
+    # second computer lands on the upstream first. So the upstream's history and version files
+    # count too, after a fetch, on every machine.
     refs = ["HEAD"]
-    if not ON_COLLECTOR:
-        subprocess.call(["git", "-C", repo, "fetch", "-q"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=120)
-        if subprocess.call(["git", "-C", repo, "rev-parse", "-q", "--verify", "@{u}"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) == 0:
-            refs.append("@{u}")
-    log = subprocess.check_output(["git", "-C", repo, "log", "-40", "--format=%s"] + refs, text=True, encoding="utf-8", errors="replace")
+    subprocess.call(["git", "-C", repo, "fetch", "-q"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=120)
+    if subprocess.call(["git", "-C", repo, "rev-parse", "-q", "--verify", "@{u}"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) == 0:
+        refs.append("@{u}")
+    # Any commit subject that names the version counts, however far back. The last 40 subjects
+    # were the window until 2026-12-10, and a run of automated commits pushed a release subject
+    # out of it within hours, so the live check read red on versions that were shipped.
+    log = subprocess.check_output(["git", "-C", repo, "log", "-1", "--fixed-strings", "--grep=" + v, "--format=%s"] + refs, text=True, encoding="utf-8", errors="replace")
     if v in log:
         return True
     if re.fullmatch(r"[0-9a-f]{7,12}", v) and subprocess.call(["git", "-C", repo, "cat-file", "-e", v], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) == 0:
@@ -175,6 +178,13 @@ def repo_names(repo, v):
             up = subprocess.run(["git", "-C", repo, "show", "@{u}:" + cand], capture_output=True, text=True, encoding="utf-8", errors="replace")
             if up.returncode == 0 and v in up.stdout:
                 return True
+    # A version file stamped with this version and then stamped again by the next release still
+    # names it in its history: Gnosis writes its pill into PROJECT_SPEC.md and never into a
+    # commit subject, so the next release erased the only current mention.
+    for cand in ("PROJECT_SPEC.md", "package.json", "project.godot"):
+        hit = subprocess.run(["git", "-C", repo, "log", "-1", "--format=%h", "-S", v] + refs + ["--", cand], capture_output=True, text=True, encoding="utf-8", errors="replace")
+        if hit.returncode == 0 and hit.stdout.strip():
+            return True
     return False
 
 
@@ -237,7 +247,7 @@ for pid, c in sorted(canon.items()):
         v = str(ref["release"].get("version") or "").lstrip("v")
         try:
             hit = bool(v) and repo_names(repo, v)
-            row("repo", pid + " version " + v + " named in the repo", "yes" if hit else "no", "yes", hit, "last 40 commit subjects or the version source" + ("" if ON_COLLECTOR else ", here or upstream"))
+            row("repo", pid + " version " + v + " named in the repo", "yes" if hit else "no", "yes", hit, "a commit subject or the version source, here or upstream")
         except Exception as e:
             row("repo", pid + " version", "git failed: %s" % e, "readable", False)
 gen = datetime.strptime(usage["generatedAt"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
