@@ -315,7 +315,7 @@ export const ITEM_RENDERERS = {
   description: (s, ctx, inst) => {
     const color = (inst && inst.color) || ctx.theme.descColor;
     const glow  = instanceGlow(inst);
-    return `<div class="lbl-desc" style="color:${color}${glow ? `;text-shadow:${textGlow(glow)}` : ''}">${esc(s.description)}</div>`;
+    return `<div class="lbl-desc" data-autofit="lines" data-lines="2" style="color:${color}${glow ? `;text-shadow:${textGlow(glow)}` : ''}">${esc(s.description)}</div>`;
   },
   'rune-1': (s, ctx, inst) => runeItem(s.runes[0], instanceColor(s, inst), instanceGlow(inst)),
   'rune-2': (s, ctx, inst) => runeItem(s.runes[1], instanceColor(s, inst), instanceGlow(inst)),

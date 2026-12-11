@@ -15,6 +15,7 @@
 
 export function autofitText(el, { maxFs = 17, minFs = 7, step = 0.5 } = {}) {
   if (!el || !el.parentElement) return;
+  if (el.dataset && el.dataset.autofit === 'lines') { fitLines(el); return; }
   if (el.dataset && el.dataset.autofit === 'shrink' && typeof getComputedStyle === 'function') {
     el.style.fontSize = '';
     const own = parseFloat(getComputedStyle(el).fontSize);
@@ -35,4 +36,40 @@ export function autofitText(el, { maxFs = 17, minFs = 7, step = 0.5 } = {}) {
     if (fits(mid)) hi = mid; else lo = mid;
   }
   el.style.fontSize = sizeAt(hi) + 'px';
+}
+
+// An element marked data-autofit="lines" holds at most data-lines lines at
+// its stylesheet size. The stylesheet's line clamp alone hides the text past
+// the last line by clipping the box, so the tall letters of the next line
+// still showed along the bottom edge. Instead the text itself is cut after
+// the last word that fits, with one ellipsis, so the preview, the print and
+// the export all hold the same whole lines and nothing past them. The font
+// size is left alone, so the printed text stays at its designed size. The
+// full text is kept in data-full so a second fit pass starts from it.
+const ELLIPSIS = '\u2026';
+function fitLines(el) {
+  const full = el.dataset.full != null ? el.dataset.full : el.textContent;
+  const cs = typeof getComputedStyle === 'function' ? getComputedStyle(el) : null;
+  const lines = parseInt(el.dataset.lines, 10) || parseInt(cs && cs.webkitLineClamp, 10) || 2;
+  let lh = cs ? parseFloat(cs.lineHeight) : NaN;
+  if (!(lh > 0)) lh = (cs ? parseFloat(cs.fontSize) : 0) * 1.2;
+  if (!(lh > 0)) return;
+  // scrollHeight is a whole number of pixels, so allow the rounding up of
+  // the last line box.
+  const limit = Math.ceil(lines * lh) + 0.5;
+  const set = t => { if (el.textContent !== t) el.textContent = t; };
+  set(full);
+  if (el.scrollHeight <= limit) { delete el.dataset.full; return; }
+  el.dataset.full = full;
+  const words = full.split(/\s+/).filter(Boolean);
+  const cut = n => words.slice(0, n).join(' ').replace(/[\s.,;:!?\u2014\u2013-]+$/, '') + ELLIPSIS;
+  // Fewer words never take more lines, so the counts that fit form one run
+  // at the low end. lo fits (or is the one-word floor), hi does not.
+  let lo = 1, hi = words.length;
+  while (hi - lo > 1) {
+    const mid = (lo + hi) >> 1;
+    set(cut(mid));
+    if (el.scrollHeight <= limit) lo = mid; else hi = mid;
+  }
+  set(cut(lo));
 }
