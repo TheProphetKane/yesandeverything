@@ -263,6 +263,49 @@ try {
           `${why}, writer wrote ${JSON.stringify(doc && doc.version)}, audit exit ${audit.status} ${(audit.stdout + audit.stderr).trim().split(/\r?\n/).pop()}`);
       });
   }
+
+  // A list written as one bare string: Python's list() splits it into single letters and
+  // PowerShell's @() wraps it as one prefix, so the two sides would name different commits.
+  // An object or a null is no list either. Both sides refuse anything that is not a list.
+  for (const [label, bad] of [["a bare string", '"status: public copies"'], ["an object", '{ "a": "status: public copies" }'], ["a null", "null"]]) {
+    writerCase(`a skip list written as ${label}`, `{\n  "skipSubjectsStartingWith": ${bad}\n}\n`, handThenBots,
+      ({ run, doc, hub, why }) => {
+        const audit = hub();
+        ok(run.status !== 0 && doc === null && audit.status === 2 && /refused/.test(audit.stdout),
+          `both sides refuse a skip list written as ${label}`,
+          `${why}, writer wrote ${JSON.stringify(doc && doc.version)}, audit exit ${audit.status} ${(audit.stdout + audit.stderr).trim().split(/\r?\n/).pop()}`);
+      });
+  }
+
+  // A pull that cannot fast-forward leaves a merge whose subject git writes itself. The card
+  // names the hand commit beneath it, on both sides, rather than a merge line.
+  writerCase("a merge over a hand commit", stockList, (commit, git) => {
+    handThenBots(commit);
+    git("checkout", "-q", "-b", "side");
+    commit("f.txt", "status: public copies published from canonical (side)");
+    git("checkout", "-q", "-");
+    const hand = commit("g.txt", "Pages: hand commit G");
+    git("merge", "-q", "--no-ff", "--no-edit", "-m", "Merge remote-tracking branch 'origin/main'", "side");
+    return hand;
+  }, ({ made: hand, run, doc, hub, git, why }) => {
+    const audit = hub();
+    const merge = hub(git("log", "-1", "--format=%h", "HEAD").stdout.trim());
+    ok(run.status === 0 && doc && doc.version === hand && audit.status === 0 && audit.stdout.trim() === `${hand} hand` && merge.stdout.trim().endsWith(" skipped"),
+      "both sides pass over a merge and name the hand commit beneath it",
+      `${why}, writer ${doc && doc.version}, audit ${(audit.stdout + audit.stderr).trim()}, merge ${merge.stdout.trim()}, expected ${hand}`);
+  });
+
+  // Windows PowerShell 5.1 can hand back a one-element array as a bare value, so the list check
+  // must still pass a list holding one prefix. With only the status prefix skipped, the newest
+  // hand commit is the data sync, and both sides name it.
+  writerCase("a skip list holding one prefix", '{\n  "skipSubjectsStartingWith": [ "status: public copies" ]\n}\n', handThenBots,
+    ({ run, doc, hub, git, why }) => {
+      const sync = git("log", "-1", "--format=%h", "HEAD~1").stdout.trim();
+      const audit = hub();
+      ok(run.status === 0 && doc && doc.version === sync && audit.status === 0 && audit.stdout.trim() === `${sync} hand`,
+        "both sides accept a skip list holding one prefix and name the same commit",
+        `${why}, writer ${doc && doc.version}, audit exit ${audit.status} ${(audit.stdout + audit.stderr).trim().split(/\r?\n/).pop()}, expected ${sync}`);
+    });
 }
 
 if (failed) { console.log("\nselftest FAILED: " + failed); process.exit(1); }

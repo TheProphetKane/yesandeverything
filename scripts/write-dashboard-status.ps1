@@ -31,7 +31,12 @@ try { $ctx = Get-Content -Raw -Encoding utf8 (Join-Path $RepoRoot ".project-cont
 # dashboard audit reads too (scripts/hub_version.py), so the two cannot drift. The rule reads
 # the subject only: a hand commit whose body has a line starting with a listed prefix counts.
 $skipFile = Join-Path $PSScriptRoot "everything-version-skip.json"
-$skip = @((Get-Content -Raw -Encoding utf8 $skipFile | ConvertFrom-Json).skipSubjectsStartingWith)
+$raw = (Get-Content -Raw -Encoding utf8 $skipFile | ConvertFrom-Json).skipSubjectsStartingWith
+# A bare string would pass @() as one prefix, while the audit's list() splits it into single
+# letters, so the two sides would name different commits. A list holding one prefix still reads
+# back as an array here.
+if (-not ($raw -is [System.Array])) { throw "skipSubjectsStartingWith in $skipFile is not a list" }
+$skip = @($raw)
 if ($skip.Count -eq 0) { throw "no skip prefixes read from $skipFile" }
 # An empty prefix matches every subject, and the audit's side would then skip the whole history.
 foreach ($p in $skip) { if (-not ($p -is [string]) -or $p.Length -eq 0) { throw "a skip prefix in $skipFile is empty or not a string" } }

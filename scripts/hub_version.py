@@ -19,7 +19,11 @@ def prefixes():
     # utf-8-sig: Windows PowerShell 5.1 saves the list with a byte order mark, and the writer
     # reads it either way.
     with io.open(os.path.join(HERE, "everything-version-skip.json"), encoding="utf-8-sig") as f:
-        pre = list(json.load(f)["skipSubjectsStartingWith"])
+        pre = json.load(f)["skipSubjectsStartingWith"]
+    # A bare string would split into single letters under list(), while the writer would read it
+    # as one prefix, so the two sides would name different commits.
+    if not isinstance(pre, list):
+        raise ValueError("skipSubjectsStartingWith in everything-version-skip.json is not a list")
     if not pre:
         raise ValueError("no skip prefixes in everything-version-skip.json")
     # An empty prefix matches every subject, so this side would skip the whole history.
