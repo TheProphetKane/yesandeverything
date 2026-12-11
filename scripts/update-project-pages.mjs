@@ -147,12 +147,18 @@ for (const [slug, id] of Object.entries(SLUGS)) {
 // (cattery/gnosis/ring shipped cards in c7231e8 and never reached it). Static
 // top-level URLs are listed explicitly; each projects/<slug>/ entry is derived
 // from SLUGS and emitted only when its directory actually exists on disk. Runs
-// in the Pages deploy workflow, so it self-heals on every release.
+// in the Pages deploy workflow, so it self-heals on every release. A page whose
+// robots meta says noindex is left out (2026-12-10: /budget/ and /terms/ both carry it,
+// and a sitemap asks a search engine to index what it lists).
 {
+  const noindex = (loc) => {
+    const f = join(ROOT, loc, "index.html");
+    return existsSync(f) && /<meta\s+name="robots"\s+content="[^"]*noindex/i.test(readFileSync(f, "utf8"));
+  };
   const STATIC = ["/", "/budget/", "/terms/", "/apothecary/"];
-  const locs = [...STATIC];
+  const locs = STATIC.filter((l) => !noindex(l));
   for (const slug of Object.keys(SLUGS)) {
-    if (existsSync(join(ROOT, "projects", slug, "index.html"))) locs.push(`/projects/${slug}/`);
+    if (existsSync(join(ROOT, "projects", slug, "index.html")) && !noindex(`/projects/${slug}/`)) locs.push(`/projects/${slug}/`);
   }
   const body = locs.map((l) => `  <url><loc>https://yesandeverything.com${l}</loc></url>`).join("\n");
   const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${body}\n</urlset>\n`;
