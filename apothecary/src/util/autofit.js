@@ -73,11 +73,12 @@ function fitLines(el) {
   }
   set(cut(lo));
   // A word wider than the column wraps inside itself, so the whole-word cut
-  // can stop a line or more short of it. Then the cut runs on into that word,
-  // starting from the whole-word cut that is known to fit.
+  // can stop a line or more short of it. A word that fills one line by itself
+  // has no room left for the ellipsis, so it counts the same way. Then the cut
+  // runs on into that word, starting from the whole-word cut that is known to fit.
   let into = '';
   if (el.scrollHeight <= limit && lo < words.length) {
-    set(words[lo]);
+    set(words[lo] + ELLIPSIS);
     if (el.scrollHeight > Math.ceil(lh) + 0.5) into = words.slice(0, lo + 1).join(' ');
     set(cut(lo));
   }
