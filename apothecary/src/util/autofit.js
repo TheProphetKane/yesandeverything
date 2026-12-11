@@ -9,9 +9,17 @@
 // that fit form one run at the small end, and a binary search over the
 // candidate index finds the largest fitting size in about five reflows
 // instead of up to twenty. When nothing fits, the element ends at minFs.
+//
+// An element marked data-autofit="shrink" never grows: its stylesheet size
+// is the maximum, so a short shop name keeps its 10px and a long one shrinks.
 
 export function autofitText(el, { maxFs = 17, minFs = 7, step = 0.5 } = {}) {
   if (!el || !el.parentElement) return;
+  if (el.dataset && el.dataset.autofit === 'shrink' && typeof getComputedStyle === 'function') {
+    el.style.fontSize = '';
+    const own = parseFloat(getComputedStyle(el).fontSize);
+    if (own > 0) { maxFs = own; minFs = Math.min(minFs, own); }
+  }
   const sizeAt = i => Math.max(minFs, maxFs - i * step);
   const fits = i => {
     el.style.fontSize = sizeAt(i) + 'px';

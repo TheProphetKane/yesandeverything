@@ -293,7 +293,7 @@ export const ITEM_RENDERERS = {
     const color = (inst && inst.color) || ctx.theme.shopColor;
     const glow  = instanceGlow(inst);
     const shadow = glow ? textGlow(glow) : ctx.theme.shopShadow;
-    return `<div class="lbl-shop" style="color:${color}; text-shadow:${shadow}">${esc(s.shopName)}</div>`;
+    return `<div class="lbl-shop" data-autofit="shrink" style="color:${color}; text-shadow:${shadow}">${esc(s.shopName)}</div>`;
   },
   'divider-top': (s, ctx, inst) => wavyDivider(instanceColor(s, inst)),
   'divider-bot': (s, ctx, inst) => wavyDivider(instanceColor(s, inst)),

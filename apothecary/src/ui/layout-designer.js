@@ -242,10 +242,12 @@ export function mountLayoutDesigner(root, state, deps) {
     const dots = (fromZoneId === 'hidden') ? '' : `
       <button type="button" class="layout-chip-dot layout-chip-dot--color"
               data-color-pick data-from-zone="${esc(fromZoneId)}" data-from-index="${fromIndex}"
-              title="Set color (current: ${esc(inst.color || 'default')})" ${colorDot}>&nbsp;</button>
+              title="Set color (current: ${esc(inst.color || 'default')})"
+              aria-label="Set color (current: ${esc(inst.color || 'default')})" ${colorDot}>&nbsp;</button>
       <button type="button" class="layout-chip-dot layout-chip-dot--glow"
               data-glow-pick data-from-zone="${esc(fromZoneId)}" data-from-index="${fromIndex}"
-              title="Set glow (current: ${esc(inst.glow || 'none')})" ${glowDot}>*</button>
+              title="Set glow (current: ${esc(inst.glow || 'none')})"
+              aria-label="Set glow (current: ${esc(inst.glow || 'none')})" ${glowDot}>*</button>
     `;
     // A chip is focusable and carries a
     // keyboard path (Enter or Space opens the move list, Delete hides) and a
@@ -504,32 +506,38 @@ export function mountLayoutDesigner(root, state, deps) {
     if (left < 8) left = 8;
     pop.style.left = `${left}px`;
 
+    // Same keyboard contract as the move popover: focus lands on the first
+    // swatch, and Escape or Close puts it back on the dot that opened it.
+    const onDocClick = (e) => {
+      if (!pop.contains(e.target) && e.target !== anchorBtn) close();
+    };
+    const close = (refocus) => {
+      pop.remove();
+      document.removeEventListener('click', onDocClick);
+      if (refocus && anchorBtn.isConnected) anchorBtn.focus();
+    };
+
     pop.querySelectorAll('[data-color-val]').forEach(sw => {
       sw.addEventListener('click', () => {
+        close();
         updateInstance(zoneId, idx, { [field]: sw.dataset.colorVal });
-        pop.remove();
       });
     });
     pop.querySelector('[data-color-custom]').addEventListener('input', (e) => {
       updateInstance(zoneId, idx, { [field]: e.target.value });
     });
     pop.querySelector('[data-color-clear]').addEventListener('click', () => {
+      close();
       updateInstance(zoneId, idx, { [field]: null });
-      pop.remove();
     });
-    pop.querySelector('[data-color-close]').addEventListener('click', () => {
-      pop.remove();
+    pop.querySelector('[data-color-close]').addEventListener('click', () => close(true));
+    pop.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(true); }
     });
 
-    setTimeout(() => {
-      const onDocClick = (e) => {
-        if (!pop.contains(e.target) && e.target !== anchorBtn) {
-          pop.remove();
-          document.removeEventListener('click', onDocClick);
-        }
-      };
-      document.addEventListener('click', onDocClick);
-    }, 0);
+    setTimeout(() => document.addEventListener('click', onDocClick), 0);
+    const first = pop.querySelector('[data-color-val]') || pop.querySelector('button, input');
+    if (first) first.focus();
   }
 
   // The designer draws the layout and the custom

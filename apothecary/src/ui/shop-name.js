@@ -20,6 +20,10 @@ export function mountShopName(root, state) {
     input.select();
   }
 
+  // Set when Enter or Escape ends the edit, so focus goes back to the edit
+  // button. A click elsewhere ends it too, and leaves focus where it landed.
+  let keyCommit = false;
+
   function finishEdit() {
     const next = input.value.trim() || state.get().shopName;
     state.set({ shopName: next });
@@ -27,6 +31,7 @@ export function mountShopName(root, state) {
     input.hidden = true;
     display.hidden = false;
     editBtn.hidden = false;
+    if (keyCommit) { keyCommit = false; editBtn.focus(); }
   }
 
   function applyColor(c) {
@@ -42,8 +47,10 @@ export function mountShopName(root, state) {
   });
   input.addEventListener('blur', finishEdit);
   input.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') input.blur();
-    if (e.key === 'Escape') { input.value = state.get().shopName; input.blur(); }
+    // preventDefault stops the same Enter from clicking the edit button
+    // once focus lands back on it, which would reopen the field.
+    if (e.key === 'Enter') { e.preventDefault(); keyCommit = true; input.blur(); }
+    if (e.key === 'Escape') { input.value = state.get().shopName; keyCommit = true; input.blur(); }
   });
 
   if (colorBtn && colorInp) {

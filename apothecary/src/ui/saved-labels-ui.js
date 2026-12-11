@@ -84,26 +84,39 @@ export function mountSavedLabels(root, state, ctx) {
     if (e.key === 'Enter') { e.preventDefault(); saveBtn.click(); }
   });
 
+  // refresh() replaces the list's markup, which drops keyboard focus to the
+  // page body. These put it back on a control that still exists.
+  const actionBtn = (entryId, act) => Array.from(listEl.querySelectorAll(`button[data-act="${act}"]`))
+    .find(b => b.dataset.id === entryId);
+  const focusAfterRemoval = (index) => {
+    const loads = listEl.querySelectorAll('button[data-act="load"]');
+    const next = loads[Math.min(index, loads.length - 1)];
+    (next || nameInput).focus();
+  };
+
   listEl.addEventListener('click', (e) => {
     const btn = e.target.closest('button[data-act]');
     if (!btn) return;
     const id = btn.dataset.id;
     const act = btn.dataset.act;
+    const index = Array.from(listEl.querySelectorAll('button[data-act="load"]')).findIndex(b => b.dataset.id === id);
     if (act === 'load') {
       const entry = loadLabel(id);
       // Clone before normalizing: normalize mutates, and the stored entry
       // should keep its original bytes until the user explicitly re-saves.
       if (entry) state.set(normalize(structuredClone(entry.state)));
     } else if (act === 'duplicate') {
-      duplicateLabel(id);
+      const copy = duplicateLabel(id);
       refresh();
+      (actionBtn(copy && copy.id, 'load') || actionBtn(id, 'duplicate') || nameInput).focus();
     } else if (act === 'rename') {
       const entry = loadLabel(id);
       const newName = prompt('Rename label:', entry?.name ?? '');
       if (newName) { renameLabel(id, newName); refresh(); }
+      (actionBtn(id, 'rename') || nameInput).focus();
     } else if (act === 'delete') {
       const entry = loadLabel(id);
-      if (confirm(`Delete "${entry?.name}"?`)) { deleteLabel(id); refresh(); }
+      if (confirm(`Delete "${entry?.name}"?`)) { deleteLabel(id); refresh(); focusAfterRemoval(index); }
     }
   });
 
