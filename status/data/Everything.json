@@ -20,20 +20,19 @@
     }
   },
   "barRaise": {
-    "latestReportPath": "docs/BAR_RAISE-2026-12-03.md",
-    "latestReportAt": "2026-12-04T00:37:09Z",
+    "latestReportPath": "docs/BAR_RAISE-2026-12-10.md",
+    "latestReportAt": "2026-12-11T00:35:23Z",
     "verdict": "working",
-    "topFinding": "REDACTED: this run's top-finding narrative discusses a MED severity security-lens vulnerability. Full detail is in this project's own bar-raise report; withheld from the public copy.",
+    "topFinding": "Hub healthy at 90 across 18 lenses, verdict working. Both medium actions from 2026-12-03 are closed and verified in code: the live check fails on a failing page audit (316b52b4), and the family-votes Worker reads plan and house bodies as text under a real 1024-byte cap (d0010c06, deployed). The one medium action open is what that first fix now exposes: the live check is red because the newest page audit (2026-12-06) fails two rows, Gnosis 0.3.972 and Rising 0.98.129 not named in the repo, and both failures come from a 40-commit-subject window that the automated status publishes flush within hours. No hard rule is breached.",
     "actionsOpen": 1,
-    "actionsClosed": 113,
+    "actionsClosed": 114,
     "actions": [
       {
-        "id": "security-01",
+        "id": "observability-03",
         "severity": "MED",
-        "priority": 8,
-        "lens": "security",
-        "title": "REDACTED: a MED severity finding in the security lens is withheld from the public copy. See this project's own bar-raise report for detail.",
-        "redacted": true
+        "lens": "observability",
+        "priority": 12,
+        "title": "Make the page audit's repo version rows read the version from its owning source instead of the last 40 commit subjects, so the live check goes green."
       }
     ],
     "deferred": [
@@ -45,34 +44,34 @@
         "reason": "blocked on Kane: the plugin upload is his hands (queue row bar-raise-2026-08-26-scheduler-skill-suite-health-01, blocked-on-user)"
       }
     ],
-    "health": 88,
+    "health": 90,
     "lensScores": {
-      "architecture": 86,
-      "reliability": 88,
-      "security": 90,
-      "performance": 88,
+      "architecture": 87,
+      "reliability": 90,
+      "security": 91,
+      "performance": 90,
       "data-integrity": 93,
-      "maintainability": 85,
+      "maintainability": 90,
       "solo-tool-ux": 88,
-      "cost-economics": 92,
-      "dependency": 90,
-      "observability": 80,
-      "strategic-kill-this": 82,
-      "compliance-data-steward": 72,
-      "static-site-build-config": 95,
-      "static-site-page-weight": 84,
-      "static-site-link-rot": 96,
+      "cost-economics": 91,
+      "dependency": 91,
+      "observability": 84,
+      "strategic-kill-this": 85,
+      "compliance-data-steward": 76,
+      "static-site-build-config": 96,
+      "static-site-page-weight": 88,
+      "static-site-link-rot": 95,
       "static-site-gh-pages-quirks": 95,
-      "static-site-seo-and-open-graph": 95,
-      "static-site-accessibility-baseline": 93
+      "static-site-seo-and-open-graph": 93,
+      "static-site-accessibility-baseline": 91
     },
     "openFindings": [
       {
-        "id": "security-01",
+        "id": "observability-03",
         "severity": "MED",
-        "priority": 8,
+        "priority": 12,
         "runsOpen": 1,
-        "firstSeen": "2026-12-03"
+        "firstSeen": "2026-12-10"
       }
     ],
     "tensionsOpen": [
@@ -81,33 +80,19 @@
           "compliance-data-steward",
           "solo-tool-ux"
         ],
-        "runsSeen": 5
+        "runsSeen": 6
       },
       {
         "lenses": [
           "static-site-page-weight",
           "solo-tool-ux"
         ],
-        "runsSeen": 4
+        "runsSeen": 5
       },
       {
         "lenses": [
-          "cost-economics",
-          "observability"
-        ],
-        "runsSeen": 2
-      },
-      {
-        "lenses": [
-          "performance",
+          "observability",
           "maintainability"
-        ],
-        "runsSeen": 2
-      },
-      {
-        "lenses": [
-          "security",
-          "solo-tool-ux"
         ],
         "runsSeen": 1
       }
@@ -358,10 +343,18 @@
         "id": "static-site-link-rot-01",
         "by": "backlog burndown",
         "evidence": "Landed in YesAndEverything 61e146cc, pushed: the Budget page footer no longer links /projects/scheduler/, and no tracked html href points at a missing projects folder."
+      },
+      {
+        "date": "2026-12-10",
+        "id": "security-01",
+        "by": "bar-raise-rotating 2026-12-10",
+        "evidence": "Verified in code: workers/family-votes/src/worker.js:435 readSmallJson reads the plan and house bodies as text and caps the real byte length at 1024 (d0010c06, pushed); per-address plan writes are limited by the PlanState durable object at PLAN_WRITES 300 an hour (worker.js:99, :385); the family-votes deploy is live per root commit 58c4403. Queue row bar-raise-2026-12-03-everything-security-01 completed 2026-12-03 22:08."
       }
     ],
-    "closedThisRun": [],
-    "reconcileNote": "2026-12-03: previous openFindings was empty, nothing to close in the ledger. Queue row everything-public-pills-stale-after-product-release-001 completed on live evidence: check-public-pills.py 21 checked, 0 differ; drift-fix-runs.jsonl lines 473, 478 and 483 read 0 fixes; the publish commits stamp pills since 024bf623. Two lens findings dropped on live evidence: architecture-01 (the same pill cause, closed) and compliance-data-steward-02 (noindex is present on all eight personal pages). 2 MED enqueued at P2: observability-01, security-01.",
+    "closedThisRun": [
+      "security-01"
+    ],
+    "reconcileNote": "2026-12-10: security-01 closed on code evidence (d0010c06, deployed). observability-01 was already out of openFindings; its row completed 2026-12-03 and 316b52b4 is in the tree. New MED observability-03 enqueued at P2 as bar-raise-2026-12-10-everything-observability-03.",
     "constellationNote": "2026-11-22 constellation closed usage-collector-stalled-01 on the live feed"
   },
   "stale": false,
