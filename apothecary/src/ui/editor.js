@@ -43,6 +43,8 @@ const [
   layoutOps,
   { storageNotice },
   sheetGeom,
+  { writeStatus },
+  { exactHerb, sourcesMarkup },
 ] = await Promise.all([
   import('../util/escape-html.js' + ESC_V),
   import('./title-editor.js' + ESC_V),
@@ -64,6 +66,12 @@ const [
   // Paper sizes, label-stock presets, and the layout summary for the Output
   // section's sheet controls; render.js loads the same versioned address.
   import('../util/sheet-layout.js' + ESC_V),
+  // writeStatus puts a failure sentence from main.js's listeners on the
+  // status line; main.js loads the same versioned address.
+  import('../util/failure-notice.js' + ESC_V),
+  // The Sources disclosure under the herb field: the exact record match and
+  // its escaped citation markup (PROJECT_SPEC.md section 4.1).
+  import('../util/herb-sources.js' + ESC_V),
 ]);
 
 // Runs a sub-panel mounter and contains a throw to that one panel instead of
@@ -174,6 +182,7 @@ export function mountEditor(root, ctx) {
           <input id="herbName" class="field-input" type="text" autocomplete="off" placeholder="e.g. Chamomile, Lavender, Ginger..." aria-autocomplete="list" aria-controls="herb-suggestions" />
           <ul id="herb-suggestions" class="herb-suggestions" data-herb-suggestions hidden role="listbox"></ul>
         </div>
+        <details id="herbSources" class="herb-sources" hidden></details>
       </div>
       <button id="btn-autofill" class="btn-primary">Auto-Fill Label</button>
       <div id="status-msg" class="status-msg">&nbsp;</div>
@@ -333,8 +342,9 @@ export function mountEditor(root, ctx) {
 
       <div class="field">
         <label class="field-label" for="fCopies">Copies</label>
-        <input id="fCopies" class="field-input" type="number" min="1" max="${sheetGeom.COPIES_MAX}" step="1" inputmode="numeric" aria-describedby="copiesHint" />
+        <input id="fCopies" class="field-input" type="number" min="1" max="${sheetGeom.COPIES_MAX}" step="1" inputmode="numeric" aria-describedby="copiesHint copiesLimit" />
         <div id="copiesHint" class="desc-hint">One copy prints as before. More tiles the label across the sheet, as many to a page as fit, up to ${sheetGeom.COPIES_MAX}.</div>
+        <div id="copiesLimit" class="desc-hint copies-limit" aria-live="polite" hidden></div>
       </div>
 
       <div class="field">
@@ -371,6 +381,8 @@ export function mountEditor(root, ctx) {
   const statusMsg  = $('status-msg');
   const printBtn   = $('btn-print');
   const copiesInput = $('fCopies');
+  const copiesLimit = $('copiesLimit');
+  const herbSources = $('herbSources');
   const stockSel   = $('fStock');
   const paperSel   = $('fPaper');
   const sheetSummary = $('sheetSummary');
@@ -401,6 +413,11 @@ export function mountEditor(root, ctx) {
   // preview with nothing on screen and nothing visible to the user; state.js
   // now broadcasts this event from its own catch so the status line can say
   // something instead of going silent.
+  // A thrown error, an unhandled rejection, a security policy refusal or a
+  // label image that failed to load, worded by failure-notice.js.
+  document.addEventListener('yaa:failure', (e) => {
+    if (e.detail && e.detail.text) writeStatus(statusMsg, e.detail.text);
+  });
   document.addEventListener('yaa:render-error', () => {
     statusMsg.textContent = 'The preview failed to update. Your edits are still saved; try again or reload.';
     statusMsg.className = 'status-msg warn';
@@ -675,6 +692,7 @@ export function mountEditor(root, ctx) {
     fillSizes(s.templateId);
     sizeSel.value    = s.sizeId;
     syncSheetControls(s);
+    syncHerbSources(s);
     colorPicker.value = s.accent;
     // normalizeState pads runes to exactly 3, but guard anyway: a malformed
     // snapshot reaching here must not throw and take the whole sync down.
@@ -694,6 +712,21 @@ export function mountEditor(root, ctx) {
     updateSwatchSelection();
   }
 
+  // The Sources disclosure lists the citations of the herb the field names
+  // exactly, and hides for a herb with none. Rebuilt only when the named
+  // record changes, so typing elsewhere keeps it open or closed as left.
+  let sourcesFor;
+  function syncHerbSources(s) {
+    const match = exactHerb(herbDB, aliasMap, s.herbName);
+    const key = match ? match.key : null;
+    if (key === sourcesFor) return;
+    sourcesFor = key;
+    const markup = sourcesMarkup(match, esc);
+    herbSources.innerHTML = markup;
+    herbSources.open = false;
+    herbSources.hidden = !markup;
+  }
+
   // The page settings shown are the current label kind's own. A stock
   // fixes the paper, so the paper list is locked while one is picked, and
   // the summary line says what the print will hold.
@@ -701,6 +734,10 @@ export function mountEditor(root, ctx) {
     const page = sheetGeom.pageForTemplate(s.printPage, s.templateId);
     const copies = sheetGeom.clampCopies(s.printCopies ?? 1);
     if (document.activeElement !== copiesInput) copiesInput.value = String(copies);
+    // A sheet of copies prints from the same button, so its wording follows
+    // the count. The Ctrl/Cmd+P line in index.html covers both.
+    const printText = sheetGeom.printButtonLabel(copies);
+    if (printBtn.textContent !== printText) printBtn.textContent = printText;
     stockSel.value = page.stockId ?? '';
     paperSel.value = page.paperId;
     paperSel.disabled = !!page.stockId;
@@ -806,6 +843,11 @@ export function mountEditor(root, ctx) {
   // Committed on change (Enter, blur or the spin buttons), so a half-typed
   // count is not clamped under the cursor.
   copiesInput.addEventListener('change', () => {
+    // Said out loud when the typed count had to change, so 500 does not
+    // quietly print 100.
+    const notice = sheetGeom.copiesNotice(copiesInput.value);
+    copiesLimit.textContent = notice;
+    copiesLimit.hidden = !notice;
     const n = sheetGeom.clampCopies(copiesInput.value);
     copiesInput.value = String(n);
     state.set({ printCopies: n });

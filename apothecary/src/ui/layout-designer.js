@@ -21,6 +21,33 @@ const ZONE_ALIGN_LABELS = {
   'right':  'Right',
 };
 
+// The colour and glow popover markup. The current value comes from the saved
+// layout, so it is escaped like every other saved string before it reaches an
+// attribute; the presets are escaped too, so no value in this popover reaches
+// the markup raw. Exported so test-template-escape.mjs can feed it hostile
+// strings without a page.
+export function colorPopoverHtml(field, currentVal, presets, esc) {
+  const cur = String(currentVal ?? '');
+  const list = Array.isArray(presets) ? presets.map(c => String(c)) : [];
+  return `
+      <button type="button" class="layout-color-popover-close" data-color-close aria-label="Close">×</button>
+      <div class="layout-color-popover-title">${field === 'glow' ? 'Glow' : 'Color'}</div>
+      <div class="layout-color-popover-swatches">
+        ${list.map(c => `
+          <button type="button" class="layout-color-swatch${cur.toLowerCase() === c.toLowerCase() ? ' is-selected' : ''}"
+                  data-color-val="${esc(c)}" style="background:${esc(c)}" title="${esc(c)}">&nbsp;</button>
+        `).join('')}
+      </div>
+      <div class="layout-color-popover-custom">
+        <label>
+          <span>Custom</span>
+          <input type="color" value="${esc(cur || list[0] || '#000000')}" data-color-custom />
+        </label>
+        <button type="button" class="layout-color-clear" data-color-clear>Clear (use default)</button>
+      </div>
+    `;
+}
+
 export function mountLayoutDesigner(root, state, deps) {
   const { ITEM_LABELS, ALL_ITEM_KEYS, ZONE_LAYOUT_MODES, ZONE_WIDTHS, makeZone, esc, preserveScroll, layoutOps,
     ITEM_COLOR_PRESETS = [], ITEM_GLOW_PRESETS = [] } = deps;
@@ -460,23 +487,7 @@ export function mountLayoutDesigner(root, state, deps) {
 
     const pop = document.createElement('div');
     pop.className = 'layout-color-popover';
-    pop.innerHTML = `
-      <button type="button" class="layout-color-popover-close" data-color-close aria-label="Close">×</button>
-      <div class="layout-color-popover-title">${field === 'glow' ? 'Glow' : 'Color'}</div>
-      <div class="layout-color-popover-swatches">
-        ${presets.map(c => `
-          <button type="button" class="layout-color-swatch${currentVal.toLowerCase() === c.toLowerCase() ? ' is-selected' : ''}"
-                  data-color-val="${c}" style="background:${c}" title="${c}">&nbsp;</button>
-        `).join('')}
-      </div>
-      <div class="layout-color-popover-custom">
-        <label>
-          <span>Custom</span>
-          <input type="color" value="${currentVal || presets[0] || '#000000'}" data-color-custom />
-        </label>
-        <button type="button" class="layout-color-clear" data-color-clear>Clear (use default)</button>
-      </div>
-    `;
+    pop.innerHTML = colorPopoverHtml(field, currentVal, presets, esc);
     document.body.appendChild(pop);
 
     // Anchor below the clicked dot. If it would clip past the right edge,

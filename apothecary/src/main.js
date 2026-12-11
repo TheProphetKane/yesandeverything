@@ -29,6 +29,7 @@ const [
   resolveIllustrationMod,
   swatchesMod,
   sheetLayoutMod,
+  failureNoticeMod,
 ] = await Promise.all([
   import("./state.js" + V),
   import("./render.js" + V),
@@ -71,6 +72,9 @@ const [
   // check below. render.js and editor.js load the same versioned address, so all
   // three share one instance.
   import("./util/sheet-layout.js" + V),
+  // The status-line wording for a thrown error, an unhandled rejection, a
+  // security policy refusal, or a label image that failed to load.
+  import("./util/failure-notice.js" + V),
 ]);
 
 const { createState, defaultState, defaultLayout, templatePatch, makeZone, ZONE_LAYOUT_MODES, ZONE_WIDTHS, DEFAULT_SECTION_TITLES } = stateMod;
@@ -94,6 +98,16 @@ const { rankSuggestions } = suggestMod;
 const { resolveIllustration } = resolveIllustrationMod;
 const { ACCENT_SWATCHES, ITEM_COLOR_PRESETS, ITEM_GLOW_PRESETS } = swatchesMod;
 const { PAPER_SIZES, STOCK_PRESETS, COPIES_MAX } = sheetLayoutMod;
+const { installFailureListeners } = failureNoticeMod;
+
+// No error, unhandledrejection or securitypolicyviolation listener existed,
+// so a failure after startup showed nothing but a console line. Each one now
+// becomes a sentence broadcast as yaa:failure, which the editor writes to its
+// status line. Installed before main() runs so a failure while the data loads
+// is caught too; main() holds those until the editor mounts.
+installFailureListeners({ win: window, doc: document }, (text) => {
+  document.dispatchEvent(new CustomEvent('yaa:failure', { detail: { text } }));
+});
 
 // v1.1.9: inject persist.js's notifyStorageError into saved-labels.js instead
 // of letting saved-labels.js statically import persist.js itself (same
@@ -154,9 +168,13 @@ async function main() {
   // the one that matters most, used to fire into nothing and the person never
   // saw the warning. Hold what fires before the editor mounts and replay it
   // after.
+  // yaa:failure from the listeners installed above gets the same hold.
   const earlyStorageErrors = [];
   const holdStorageError = (e) => earlyStorageErrors.push(e.detail);
   document.addEventListener('yaa:storage-error', holdStorageError);
+  const earlyFailures = [];
+  const holdFailure = (e) => earlyFailures.push(e.detail);
+  document.addEventListener('yaa:failure', holdFailure);
 
   const persisted = loadState();
   const initial = normalizeState(persisted ?? defaultState(TEMPLATES, DEFAULT_TEMPLATE_ID, herbDB), migrateCtx);
@@ -191,8 +209,8 @@ async function main() {
     illustrations, herbAutoMatch, herbCategoryFallback,
     // v1.1.0: PNG export handler, forwarded per the cache-bust contract.
     // Both act on the
-    // print-stage, whose rebuild is coalesced to an animation frame, so each
-    // flushes that rebuild first and reads the stage the current state built.
+    // print-stage, which is built only on a flush, so each flushes first and
+    // reads the stage the current state built.
     exportPng: exportPngFresh,
     // v1.1.6: forwarded per the cache-bust contract. Do not add these back as
     // static imports in editor.js.
@@ -209,6 +227,10 @@ async function main() {
   document.removeEventListener('yaa:storage-error', holdStorageError);
   for (const detail of earlyStorageErrors) {
     document.dispatchEvent(new CustomEvent('yaa:storage-error', { detail }));
+  }
+  document.removeEventListener('yaa:failure', holdFailure);
+  for (const detail of earlyFailures) {
+    document.dispatchEvent(new CustomEvent('yaa:failure', { detail }));
   }
 
   const previewMount = document.querySelector('[data-preview]');
@@ -301,8 +323,8 @@ async function main() {
   //   ?               -> open the shortcut help dialog
   //   Esc             -> close any open popover or open dialog
   //   Ctrl/Cmd + P    -> print. The browser opens the dialog itself; the
-  //                      capture-phase listener below flushes the coalesced
-  //                      print-stage rebuild first, so the dialog reads the
+  //                      capture-phase listener below builds the out of date
+  //                      print stage first, so the dialog reads the
   //                      stage the current state built.
   //   Ctrl/Cmd + K    -> focus the herb search input
   //   Ctrl/Cmd + S    -> force an immediate persist + flash save indicator

@@ -34,8 +34,16 @@ const { escapeHtml: esc } = await import('./util/escape-html.js' + ESC_V);
 // preview both draw from one sheetLayout() result built in render(), so the
 // preview cannot place a label anywhere the print does not.
 const {
-  sheetLayout, pickPlainLayout, pageForTemplate, pageRuleCss, inches, PAPER_SIZES,
+  sheetLayout, pageForTemplate, pageRuleCss, inches,
 } = await import('./util/sheet-layout.js' + ESC_V);
+// The print-sheet builders (the print page preview and the hidden print
+// stage) live in their own module. render() passes it printCardHtml, so the
+// module never imports this file back. flushPrintStage is re-exported here,
+// where main.js and the tests import it.
+const {
+  printPreviewHtml, markPrintStageDirty, discardPendingPrintStage, flushPrintStage,
+} = await import('./util/print-stage.js' + ESC_V);
+export { flushPrintStage };
 
 function wavyDivider(color) {
   return `<svg width="60" height="6" viewBox="0 0 60 6" xmlns="http://www.w3.org/2000/svg">
@@ -425,13 +433,6 @@ export function previewScaleFor(physWIn) {
   return Math.min(PREVIEW_SCALE_CAP, cap / labelPx);
 }
 
-// Exported so the renderer tests can pin the print layout for every size.
-// The choice itself lives in src/util/sheet-layout.js, beside the rest of the
-// page geometry.
-export function pickPrintLayout(size, cardCount, paper = PAPER_SIZES.letter, gap, pad) {
-  return pickPlainLayout(size, cardCount, paper, gap, pad);
-}
-
 // v0.15: an item entry is either a bare string (legacy) or an object
 // { key, color?, glow? }. Normalize before dispatching so renderers always
 // see the instance shape.
@@ -594,10 +595,30 @@ export function handleImageError(ev) {
     img.dataset.fallback = 'remove';
     img.src = full;
   } else if (mode === 'full' || mode === 'remove') {
+    reportImageFailure(img);
     img.remove();
   } else if (mode === 'hide-parent' && img.parentElement) {
+    reportImageFailure(img);
     img.parentElement.style.display = 'none';
   }
+}
+
+// Once the fallback has run the image is gone for good, so the status line
+// names it (main.js turns yaa:image-error into the sentence). A swap to the
+// full-size source is a retry rather than a failure and stays quiet.
+function reportImageFailure(img) {
+  const doc = img.ownerDocument || (typeof document !== 'undefined' ? document : null);
+  if (!doc || typeof doc.dispatchEvent !== 'function' || typeof CustomEvent !== 'function') return;
+  doc.dispatchEvent(new CustomEvent('yaa:image-error', {
+    detail: { src: img.getAttribute ? img.getAttribute('src') : img.src, kind: imageKindOf(img) },
+  }));
+}
+function imageKindOf(img) {
+  const c = String(img.className || '');
+  if (c.includes('parchment-bg')) return 'texture';
+  if (c.includes('lbl-symbol-img')) return 'symbol';
+  if (c.includes('lbl-botanical-img')) return 'botanical';
+  return 'image';
 }
 const _fallbackMounts = new WeakSet();
 function wireImageFallback(el) {
@@ -613,7 +634,10 @@ export function render(state, mounts, ctx) {
   const tmpl = ctx.templates[state.templateId];
   if (!tmpl) {
     mounts.preview.innerHTML = `<div style="color:var(--warn)">Unknown template: ${esc(state.templateId)}</div>`;
-    if (mounts.printStage) mounts.printStage.innerHTML = '';
+    if (mounts.printStage) {
+      mounts.printStage.innerHTML = '';
+      discardPendingPrintStage();
+    }
     if (mounts.printPreview) mounts.printPreview.innerHTML = '';
     return;
   }
@@ -637,7 +661,7 @@ export function render(state, mounts, ctx) {
     label: phys, cardCount, paperId: page.paperId, stockId: page.stockId, copies: state.printCopies ?? 1,
   });
   // The @page rule follows the chosen paper. It is written here, on every
-  // render, rather than with the coalesced stage, so it is in place before
+  // render, rather than with the print stage, so it is in place before
   // any print starts. Only a changed rule touches the element.
   if (mounts.pageRule) {
     const css = pageRuleCss(sheet);
@@ -678,7 +702,7 @@ export function render(state, mounts, ctx) {
   if (mounts.printPreview) {
     const sheetOpen = !isCollapsed(collapse, 'sheet');
     const body = sheetOpen
-      ? printPreviewHtml(sheet, { state, fullCtx, tmpl, phys, frontZones, backZones, theme })
+      ? printPreviewHtml(sheet, { state, fullCtx, tmpl, phys, frontZones, backZones, theme, printCardHtml })
       : '';
     mounts.printPreview.innerHTML = previewSection('sheet', 'Print Page at Actual Size', sheetOpen, body);
   }
@@ -698,18 +722,15 @@ export function render(state, mounts, ctx) {
     });
   });
 
-  // The print-stage rebuild + its fit pass (fitPrintStage forces the stage
-  // visible for layout measurement) used to run synchronously on every
-  // keystroke, since state.set -> notify -> paint -> render runs with no
-  // batching. The stage is invisible on screen until the user actually
-  // prints or exports, so that work is coalesced behind one requestAnimationFrame
-  // per burst of state changes instead.
-  // schedulePrintStage/flushPrintStage live at module scope below so
-  // printLabel and exportPng can force it to run right now, synchronously,
-  // before they act - a print or export can never read a stage still waiting
-  // on a queued frame.
+  // The print-stage rebuild and its fit pass (fitPrintStage forces the stage
+  // visible for layout measurement) can build up to a hundred cards and
+  // autofit each one. The stage is invisible on screen until the user prints
+  // or exports, so a state change only marks it out of date and keeps the
+  // latest arguments. flushPrintStage, which runs before printLabel,
+  // exportPng and the browser's beforeprint event, builds it then, and only
+  // when it is out of date.
   if (mounts.printStage) {
-    schedulePrintStage({ mounts, state, fullCtx, tmpl, phys, frontZones, backZones, showBack, cardCount, theme, ctx, sheet });
+    markPrintStageDirty({ mounts, state, fullCtx, tmpl, phys, frontZones, backZones, showBack, cardCount, theme, ctx, sheet, printCardHtml });
   }
 
   const fits = [mounts.preview, mounts.printPreview].filter(Boolean)
@@ -733,117 +754,4 @@ export function render(state, mounts, ctx) {
 function isCollapsed(collapse, side) {
   const v = collapse ? collapse[side] : undefined;
   return side === 'sheet' ? v !== false : v === true;
-}
-
-// The pages of a sheet layout as markup, one string per page: a box at the
-// paper's size with the cards inside it at their layout rectangles. The print
-// stage and the print preview both build from here; the preview adds the
-// stock's cut lines and loads the screen-size texture.
-function sheetPagesHtml(sheet, { state, fullCtx, tmpl, phys, frontZones, backZones, theme }, { pageClass, variant, cuts }) {
-  const { paper } = sheet;
-  return sheet.pages.map(pg => {
-    const cutHtml = cuts
-      ? pg.slots.map(c => `<div class="print-preview-cut" style="left:${inches(c.x)}; top:${inches(c.y)}; width:${inches(c.w)}; height:${inches(c.h)};"></div>`).join('')
-      : '';
-    const cards = pg.cells.map(cell => printCardHtml({
-      state, fullCtx, designSize: tmpl.designSize, phys, side: cell.side,
-      zones: cell.side === 'back' ? backZones : frontZones, theme, rect: cell.rect, variant,
-    })).join('');
-    return `<div class="${pageClass}" style="width:${paper.cssW}; height:${paper.cssH};">${cutHtml}${cards}</div>`;
-  });
-}
-
-function printPreviewHtml(sheet, args) {
-  const pages = sheetPagesHtml(sheet, args, { pageClass: 'print-preview-page', variant: 'screen', cuts: !!sheet.stock });
-  const figures = pages.map((html, i) => `<figure class="print-preview-figure">
-      <figcaption class="print-preview-caption">Page ${i + 1} of ${pages.length}, ${esc(sheet.paper.label)}</figcaption>
-      ${html}
-    </figure>`).join('');
-  return `<div class="print-preview-scroll" role="region" aria-label="Print page at actual size" tabindex="0">${figures}</div>`;
-}
-
-// --- Print-stage coalescing ---------------------
-// Builds the print-stage's HTML + layout class and runs its fit pass. Broken
-// out of render() so it can run either on the next animation frame
-// (schedulePrintStage) or immediately (flushPrintStage).
-function commitPrintStage({ mounts, state, fullCtx, tmpl, phys, frontZones, backZones, showBack, cardCount, theme, ctx, sheet }) {
-  if (!mounts.printStage) return;
-  if (sheet && sheet.mode !== 'plain') {
-    // A sheet: one fixed-size page box per printed page, each card placed
-    // absolutely at the rectangle the layout gives it.
-    mounts.printStage.innerHTML = sheetPagesHtml(sheet, { state, fullCtx, tmpl, phys, frontZones, backZones, theme },
-      { pageClass: 'print-sheet', variant: 'print', cuts: false }).join('');
-    mounts.printStage.className = sheet.layoutClass;
-  } else {
-    const printCards = [
-      printCardHtml({ state, fullCtx, designSize: tmpl.designSize, phys, side: 'front',
-                      zones: frontZones, theme }),
-      ...(showBack ? [printCardHtml({ state, fullCtx, designSize: tmpl.designSize, phys,
-                      side: 'back', zones: backZones, theme })] : []),
-    ].join('');
-    mounts.printStage.innerHTML = printCards;
-    mounts.printStage.className = sheet ? sheet.layoutClass : pickPrintLayout(phys, cardCount);
-  }
-  if (fontsReady) {
-    fitPrintStage(mounts, ctx.autofitText);
-  } else {
-    document.fonts.ready.then(() => {
-      fontsReady = true;
-      fitPrintStage(mounts, ctx.autofitText);
-    });
-  }
-}
-
-let printStageFrame = null;
-let pendingPrintStageArgs = null;
-
-function schedulePrintStage(args) {
-  pendingPrintStageArgs = args;
-  if (printStageFrame !== null) return; // a frame is already queued; it will pick up the latest args
-  const raf = typeof requestAnimationFrame === 'function' ? requestAnimationFrame : (fn) => setTimeout(fn, 0);
-  printStageFrame = raf(() => {
-    printStageFrame = null;
-    const args2 = pendingPrintStageArgs;
-    pendingPrintStageArgs = null;
-    if (args2) commitPrintStage(args2);
-  });
-}
-
-// Runs any coalesced print-stage rebuild right now instead of waiting for the
-// queued animation frame. printLabel (src/util/print.js) and exportPng
-// (src/util/export-png.js) call this, via main.js's wrapping, before they
-// act, so the stage they read is always the one matching the current state.
-export function flushPrintStage() {
-  if (printStageFrame !== null) {
-    if (typeof cancelAnimationFrame === 'function') cancelAnimationFrame(printStageFrame);
-    else clearTimeout(printStageFrame);
-    printStageFrame = null;
-  }
-  if (pendingPrintStageArgs) {
-    const args = pendingPrintStageArgs;
-    pendingPrintStageArgs = null;
-    commitPrintStage(args);
-  }
-}
-
-// v1.1.1 print fidelity: fit the print-stage's own autofit nodes directly.
-// The stage is display:none on screen, where scrollWidth reads 0, so it is
-// made measurable offscreen for the fit pass and restored after - the same
-// trick exportPng uses to rasterize it. Fitting in place (rather than
-// mirroring the preview's fitted size, the v1.0.4 approach) keeps the printed
-// name fitted even when its preview section is collapsed and needs no
-// node-pairing between the two trees.
-function fitPrintStage(mounts, autofitFn) {
-  const stage = mounts.printStage;
-  if (!stage) return;
-  const fits = stage.querySelectorAll('[data-autofit]');
-  if (!fits.length) return;
-  const prev = stage.getAttribute('style') || '';
-  stage.style.cssText = `${prev};display:flex !important;position:fixed !important;left:-10000px !important;top:0 !important;z-index:-1;`;
-  try {
-    fits.forEach(el => autofitFn(el));
-  } finally {
-    if (prev) stage.setAttribute('style', prev);
-    else stage.removeAttribute('style');
-  }
 }

@@ -11,7 +11,7 @@
 // styles/label.css, and an offscreen rasterize is not print media, so none of
 // it applies. Before the fix this stage went out as a bare display:flex in an
 // 8.5in box: no gap, no flex-direction, no alignment. A back-enabled large or
-// extra-large label routes to layout-stacked (render.js pickPrintLayout), so
+// extra-large label routes to layout-stacked (sheet-layout.js pickPlainLayout), so
 // its two cards laid out in a ROW instead of a column, and default flex-shrink
 // squeezed them until .label-card's overflow:hidden clipped the artwork. The
 // exported image did not match the page that came out of the printer.
@@ -29,8 +29,27 @@ const H2C_SRI = 'sha512-BNaRQnYJYiPSqHHDb58B0yaPfCu+Wgds8Gp/gU33kqBtgNS4tSPHuGib
 // turns that into the same failure the error path already reports.
 export const H2C_LOAD_TIMEOUT_MS = 20000;
 
+const LOAD_TIMED_OUT = 'html2canvas load timed out';
+const LOAD_FAILED = 'html2canvas failed to load';
+const LOAD_NOT_RENDERER = 'html2canvas loaded but did not start';
+
+// The renderer download used to fail with one generic alert whatever went
+// wrong. Each way it can fail now gets its own sentence naming the file and
+// the host it comes from.
+export function explainLoaderFailure(err) {
+  const msg = String((err && err.message) || err || '');
+  const host = new URL(H2C_URL).host;
+  if (msg === LOAD_TIMED_OUT) {
+    return `PNG export could not fetch its renderer (html2canvas) from ${host} within ${H2C_LOAD_TIMEOUT_MS / 1000} seconds. Check the connection and try again, or use Print and save as PDF.`;
+  }
+  if (msg === LOAD_NOT_RENDERER) {
+    return `PNG export fetched its renderer (html2canvas) from ${host}, but the file did not start, so something on the network replaced it. Try again on another connection, or use Print and save as PDF.`;
+  }
+  return `PNG export could not download its renderer (html2canvas) from ${host}. The connection may be down, or a blocker or firewall may have stopped it. Try again, or use Print and save as PDF.`;
+}
+
 let h2cLoading = null;
-function loadHtml2Canvas() {
+export function loadHtml2Canvas() {
   if (window.html2canvas) return Promise.resolve();
   if (h2cLoading) return h2cLoading;
   h2cLoading = new Promise((resolve, reject) => {
@@ -45,9 +64,16 @@ function loadHtml2Canvas() {
       s.remove();
       reject(new Error(why));
     };
-    const timer = setTimeout(() => giveUp('html2canvas load timed out'), H2C_LOAD_TIMEOUT_MS);
-    s.onload = () => { clearTimeout(timer); resolve(); };
-    s.onerror = () => giveUp('html2canvas failed to load');
+    const timer = setTimeout(() => giveUp(LOAD_TIMED_OUT), H2C_LOAD_TIMEOUT_MS);
+    s.onload = () => {
+      clearTimeout(timer);
+      // A file that loads but does not define html2canvas (a proxy's error
+      // page, a captive portal) used to pass here and fail later as a
+      // TypeError with no useful wording.
+      if (typeof window.html2canvas !== 'function') { giveUp(LOAD_NOT_RENDERER); return; }
+      resolve();
+    };
+    s.onerror = () => giveUp(LOAD_FAILED);
     document.head.appendChild(s);
   });
   return h2cLoading;
@@ -122,12 +148,16 @@ export async function exportPng(filename = 'apothecary-label.png') {
   if (typeof window === 'undefined') return;
   try {
     await loadHtml2Canvas();
-  } catch {
-    alert('PNG export needs to fetch its renderer and the download failed. Check the connection and try again.');
+  } catch (err) {
+    console.error('PNG export renderer failed to load:', err);
+    alert(explainLoaderFailure(err));
     return;
   }
   const stage = document.getElementById('print-stage');
-  if (!stage) return;
+  if (!stage) {
+    alert('PNG export failed because the page has no print area to draw from. Reload the page and try again.');
+    return;
+  }
 
   // Snapshot inline style for restore afterwards.
   const prev = stage.getAttribute('style') || '';
@@ -135,7 +165,7 @@ export async function exportPng(filename = 'apothecary-label.png') {
   const layout = LAYOUT_RULES[stageLayoutClass(stage)] || LAYOUT_RULES['layout-single'];
 
   // Stage visible but offscreen, carrying the @media print box and whichever
-  // flex-direction pickPrintLayout's class calls for.
+  // flex-direction pickPlainLayout's class calls for.
   //
   // height is the one deliberate departure from the stylesheet, which pins
   // 11in. A PNG is a single image, so layout-separate (one card per printed

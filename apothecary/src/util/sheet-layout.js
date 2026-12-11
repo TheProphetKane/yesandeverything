@@ -77,6 +77,28 @@ export function clampCopies(n) {
   return Math.min(v, COPIES_MAX);
 }
 
+// The line under the Copies field when clampCopies had to change what was
+// typed, or '' when the count stood as entered. A count outside the range used
+// to be clamped with no word, so 500 quietly printed 100.
+export function copiesNotice(raw) {
+  const text = String(raw ?? '').trim();
+  const n = Number(text);
+  const kept = clampCopies(text);
+  if (text !== '' && Number.isFinite(n) && n === kept) return '';
+  if (Number.isFinite(n) && n > COPIES_MAX) {
+    return `A sheet print holds at most ${COPIES_MAX} copies, so the count was set to ${COPIES_MAX}.`;
+  }
+  if (Number.isFinite(n) && n >= 1) {
+    return `Copies come in whole numbers, so ${text} was set to ${kept}.`;
+  }
+  return `Copies run from 1 to ${COPIES_MAX}, so the count was set to 1.`;
+}
+
+// The print button's wording: one copy prints a label, more print a sheet.
+export function printButtonLabel(copies) {
+  return clampCopies(copies) > 1 ? 'Print Sheet' : 'Print Label';
+}
+
 // The page settings saved for one label kind, with every unknown id sent to
 // the default: US Letter, no stock. Only a registry's own keys count, so a
 // name every object inherits, such as toString, is unknown here too. A stock carries its own paper, so a stock
@@ -89,8 +111,8 @@ export function pageForTemplate(printPage, templateId) {
   return { paperId, stockId };
 }
 
-// The plain-paper layout class for one copy. Moved here from render.js, which
-// still exports it as pickPrintLayout.
+// The plain-paper layout class for one copy. Moved here from render.js; the
+// print stage and the renderer tests import it from this module.
 export function pickPlainLayout({ wIn, hIn }, cardCount, paper = PAPER_SIZES.letter, gap = CARD_GAP, pad = PAGE_PAD) {
   if (cardCount <= 1) return 'layout-single';
   const usableW = paper.wIn - 2 * pad;
