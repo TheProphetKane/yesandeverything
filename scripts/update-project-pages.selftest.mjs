@@ -9,7 +9,7 @@
 // milestone land in the cards and the pages, a second run changes nothing, and the real
 // site files are never touched.
 
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, copyFileSync, rmSync } from "node:fs";
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, copyFileSync, rmSync, existsSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -54,6 +54,10 @@ try {
 
   // The sitemap's static pages: two carry a noindex robots meta, one does not.
   const robots = '<meta name="robots" content="noindex, nofollow, noarchive" />';
+  // Nested project pages: one public, one deeper public, one noindex.
+  w("projects/alpha/privacy/index.html", "<!doctype html><html><head></head><body></body></html>\n");
+  w("projects/alpha/security/key/index.html", "<!doctype html><html><head></head><body></body></html>\n");
+  w("projects/beta/draft/index.html", `<!doctype html><html><head>${robots}</head><body></body></html>\n`);
   w("budget/index.html", `<!doctype html><html><head>${robots}</head><body></body></html>\n`);
   w("terms/index.html", `<!doctype html><html><head>${robots}</head><body></body></html>\n`);
   w("apothecary/index.html", "<!doctype html><html><head></head><body></body></html>\n");
@@ -82,6 +86,8 @@ try {
   ok(has("/") && has("/apothecary/"), "sitemap lists the indexable static pages");
   ok(has("/projects/alpha/") && has("/projects/beta/"), "sitemap lists both project pages");
   ok(!has("/budget/") && !has("/terms/"), "sitemap leaves out the noindex pages", map);
+  ok(has("/projects/alpha/privacy/") && has("/projects/alpha/security/key/"), "sitemap lists nested project pages", map);
+  ok(!has("/projects/beta/draft/"), "sitemap leaves out a noindex nested project page", map);
 
   const second = run();
   ok(second.status === 0 && /0 file\(s\) rewritten/.test(second.stdout), "a second run rewrites nothing (idempotent)", second.stdout);
@@ -96,6 +102,51 @@ try {
   ok(r("sitemap.xml") === mapBefore, "a stopped run leaves the sitemap as it was");
 } finally {
   rmSync(tmp, { recursive: true, force: true });
+}
+
+// The real pages this updater stamps, and the hand-kept pages beside them. These read the
+// working tree and change nothing.
+{
+  const walk = (rel) => {
+    const out = [];
+    const abs = join(REAL, rel);
+    if (!existsSync(abs)) return out;
+    for (const e of readdirSync(abs, { withFileTypes: true })) {
+      const r = rel + "/" + e.name;
+      if (e.isDirectory()) out.push(...walk(r));
+      else if (e.name === "index.html") out.push(r);
+    }
+    return out;
+  };
+  const pages = ["index.html", "budget/index.html", "terms/index.html", "status/index.html", ...walk("projects")];
+  const text = (rel) => readFileSync(join(REAL, rel), "utf8");
+
+  // Without an icon link a browser asks for /favicon.ico, which the site does not serve.
+  const noIcon = pages.filter((p) => !/<link\s+rel="icon"/.test(text(p)));
+  ok(noIcon.length === 0, "every stamped or hand-kept page declares an icon", noIcon.join(", "));
+
+  // A bare table wider than a phone makes the browser draw the whole page smaller.
+  const bareTable = pages.filter((p) => {
+    const t = text(p);
+    const tables = (t.match(/<table\b/g) || []).length;
+    const wrapped = (t.match(/<div[^>]*overflow-x:\s*auto[^>]*>\s*<table\b/g) || []).length;
+    return tables !== wrapped;
+  });
+  ok(bareTable.length === 0, "every table sits in a sideways-scrolling block", bareTable.join(", "));
+
+  // Every indexable project page is in the committed sitemap.
+  const map = text("sitemap.xml");
+  const missing = walk("projects")
+    .filter((p) => !/<meta\s+name="robots"\s+content="[^"]*noindex/i.test(text(p)))
+    .map((p) => "/" + p.replace(/index\.html$/, ""))
+    .filter((loc) => !map.includes(`<loc>https://yesandeverything.com${loc}</loc>`));
+  ok(missing.length === 0, "the committed sitemap lists every indexable project page", missing.join(", "));
+
+  // Opacity dims a retired card's text below the contrast floor; the card is marked by
+  // its border and background instead.
+  const css = text("status/index.html");
+  const dimmed = [...css.matchAll(/\.card\.(retired|missing)\s*\{[^}]*\}/g)].filter((m) => /opacity/.test(m[0])).map((m) => m[1]);
+  ok(dimmed.length === 0, "retired and missing status cards keep full-strength text", dimmed.join(", "));
 }
 
 if (failed) { console.log("\nselftest FAILED: " + failed); process.exit(1); }

@@ -14,7 +14,7 @@
 // fresh numbers. Also runnable locally: node scripts/update-project-pages.mjs
 // Idempotent; skips cleanly when a marker or JSON is absent.
 
-import { readFileSync, existsSync } from "node:fs";
+import { readFileSync, existsSync, readdirSync } from "node:fs";
 import { writeFileAtomic } from "./atomic-write.mjs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
@@ -161,8 +161,23 @@ for (const [slug, id] of Object.entries(SLUGS)) {
   const missing = STATIC.filter((l) => !existsSync(join(ROOT, l, "index.html")));
   if (missing.length) throw new Error(`sitemap: no index.html for ${missing.join(", ")}, so its robots meta cannot be read; refusing to guess`);
   const locs = STATIC.filter((l) => !noindex(l));
+  // A project's nested pages (budget's privacy and security policies) are listed too
+  // (2026-12-11): they were linked but absent, so only a crawler that followed links found them.
+  const nested = (rel) => {
+    const out = [];
+    for (const e of readdirSync(join(ROOT, rel), { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
+      if (!e.isDirectory()) continue;
+      const sub = `${rel}/${e.name}`;
+      if (existsSync(join(ROOT, sub, "index.html"))) out.push(`/${sub}/`);
+      out.push(...nested(sub));
+    }
+    return out;
+  };
   for (const slug of Object.keys(SLUGS)) {
-    if (existsSync(join(ROOT, "projects", slug, "index.html")) && !noindex(`/projects/${slug}/`)) locs.push(`/projects/${slug}/`);
+    if (!existsSync(join(ROOT, "projects", slug, "index.html"))) continue;
+    for (const loc of [`/projects/${slug}/`, ...nested(`projects/${slug}`)]) {
+      if (!noindex(loc)) locs.push(loc);
+    }
   }
   const body = locs.map((l) => `  <url><loc>https://yesandeverything.com${l}</loc></url>`).join("\n");
   const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${body}\n</urlset>\n`;
