@@ -1,0 +1,216 @@
+"""Write dashboard/data/health-trend.json, the per-project health series the dashboard charts.
+
+One row per calendar day (Central time), one entry per public project card, numbers only:
+review health, open and closed findings, completion, gates, backlog, the age of the oldest
+open finding, and the audit finding total. Nothing here is not already in the public status
+JSON under status/data, which is also the privacy filter: a private project has no card there.
+
+Two modes, one row shape:
+
+  python scripts/health-trend.py              today's row from status/data, written in place
+  python scripts/health-trend.py --backfill   every missing day, rebuilt from the git history
+                                              of status/data (needs a full clone)
+
+The sync-dashboard-data workflow runs the first mode on every tick and commits the file, so the
+series stays fresh without a hand commit. Until 2026-12-10 the usage collector appended the row
+on the local machine under its no-push switch, nothing committed it, and the public copy froze
+at 2026-10-04. The second mode is how that hole was filled; it keeps every existing row and only
+adds days that are missing, so a rerun changes nothing once the series is whole.
+
+The file holds a rolling 90 days: the dashboard charts 30 and the tail is there for
+week-over-week maths.
+"""
+import argparse
+import json
+import os
+import subprocess
+import sys
+from datetime import date, datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
+
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+OUT = os.path.join(REPO, "dashboard", "data", "health-trend.json")
+STATUS = "status/data"
+SKIP = {"constellation", "backlog-trend"}
+# The same list the collector applied. The cards under status/data already leave these out,
+# so this only matters if one ever slips in.
+PRIVATE = {"Counselor", "Skylight", "SignalRD", "Guardian"}
+KEEP_DAYS = 90
+CENTRAL = ZoneInfo("America/Chicago")
+
+
+def parse_when(text):
+    try:
+        t = datetime.fromisoformat(str(text).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if t.tzinfo is None:
+        t = t.replace(tzinfo=CENTRAL)
+    return t
+
+
+def num(v):
+    if v is None:
+        return None
+    try:
+        return int(round(float(v)))
+    except (TypeError, ValueError):
+        return None
+
+
+def entry(st, at):
+    """One project's numbers from one status card, ages measured at the moment `at`."""
+    br = st.get("barRaise") or {}
+    oldest = None
+    for f in br.get("openFindings") or []:
+        seen = parse_when(f.get("firstSeen")) if isinstance(f, dict) else None
+        if seen is None:
+            continue
+        age = int(round((at - seen).total_seconds() / 86400))
+        if oldest is None or age > oldest:
+            oldest = age
+    audit = None
+    findings = (st.get("audit") or {}).get("findings")
+    if isinstance(findings, dict):
+        audit = sum(num(findings.get(k)) or 0 for k in ("critical", "high", "medium", "low"))
+    return {
+        "health": num(br.get("health")),
+        "open": num(br.get("actionsOpen")),
+        "closed": num(br.get("actionsClosed")),
+        "completion": num((st.get("completion") or {}).get("pct")),
+        "gates": num((st.get("itemsLeft") or {}).get("gates")),
+        "backlog": num((st.get("backlog") or {}).get("count")),
+        "oldestOpen": oldest,
+        "audit": audit,
+    }
+
+
+def load():
+    if not os.path.exists(OUT):
+        return []
+    try:
+        with open(OUT, encoding="utf-8") as f:
+            return list(json.load(f).get("rows") or [])
+    except (OSError, ValueError):
+        print("health-trend.json unreadable, starting a fresh ledger.")
+        return []
+
+
+def save(rows, old_rows):
+    rows = sorted(rows, key=lambda r: r["d"])[-KEEP_DAYS:]
+    if rows == sorted(old_rows, key=lambda r: r["d"])[-KEEP_DAYS:] and os.path.exists(OUT):
+        print("health-trend.json: no change (%d days)" % len(rows))
+        return False
+    doc = {
+        "generatedAt": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "days": len(rows),
+        "rows": rows,
+    }
+    tmp = OUT + ".tmp"
+    with open(tmp, "w", encoding="utf-8", newline="\n") as f:
+        json.dump(doc, f, indent=2)
+        f.write("\n")
+    with open(tmp, encoding="utf-8") as f:
+        json.load(f)
+    os.replace(tmp, OUT)
+    with open(OUT, encoding="utf-8") as f:
+        back = json.load(f)
+    print("health-trend.json: %d days, %s to %s" % (back["days"], back["rows"][0]["d"], back["rows"][-1]["d"]))
+    return True
+
+
+def today_row():
+    now = datetime.now(CENTRAL)
+    projects = {}
+    folder = os.path.join(REPO, *STATUS.split("/"))
+    for name in sorted(os.listdir(folder)):
+        pid, ext = os.path.splitext(name)
+        if ext != ".json" or pid in SKIP or pid in PRIVATE:
+            continue
+        try:
+            with open(os.path.join(folder, name), encoding="utf-8") as f:
+                st = json.load(f)
+        except (OSError, ValueError):
+            continue
+        projects[pid] = entry(st, now)
+    return {"d": now.strftime("%Y-%m-%d"), "projects": projects}
+
+
+def git(*args):
+    return subprocess.run(["git", "-C", REPO, *args], check=True, capture_output=True,
+                          text=True, encoding="utf-8").stdout
+
+
+def backfill(rows):
+    have = {r["d"] for r in rows}
+    # Only projects the series already shows ever get a row: the backfill fills days, it
+    # never widens the membership.
+    shown = set()
+    for r in rows:
+        shown.update((r.get("projects") or {}).keys())
+    shown -= PRIVATE
+    today = datetime.now(CENTRAL).date()
+    first = max(min(date.fromisoformat(d) for d in have), today - timedelta(days=KEEP_DAYS - 1))
+    commits = []
+    for line in git("log", "--first-parent", "--format=%H %ct", "HEAD", "--", STATUS).splitlines():
+        sha, ct = line.split()
+        commits.append((int(ct), sha))
+    commits.sort()
+    blobs = {}
+    added = []
+    day = first
+    while day < today:
+        key = day.isoformat()
+        day_end = datetime(day.year, day.month, day.day, 23, 59, 59, tzinfo=CENTRAL)
+        if key not in have:
+            # The tree as it stood at the end of that day: the last commit made on or before it.
+            cut = day_end.timestamp()
+            sha = None
+            for ct, s in commits:
+                if ct <= cut:
+                    sha = s
+                else:
+                    break
+            if sha:
+                projects = {}
+                for line in git("ls-tree", sha, STATUS + "/").splitlines():
+                    meta, path = line.split("\t", 1)
+                    pid = os.path.splitext(os.path.basename(path))[0]
+                    if not path.endswith(".json") or pid in SKIP or pid not in shown:
+                        continue
+                    blob = meta.split()[2]
+                    if blob not in blobs:
+                        try:
+                            blobs[blob] = json.loads(git("cat-file", "blob", blob))
+                        except ValueError:
+                            blobs[blob] = None
+                    if blobs[blob] is not None:
+                        projects[pid] = entry(blobs[blob], day_end)
+                if projects:
+                    rows.append({"d": key, "projects": projects})
+                    added.append(key)
+        day += timedelta(days=1)
+    print("backfilled %d days%s" % (len(added), (": %s to %s" % (added[0], added[-1])) if added else ""))
+    return rows
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("--backfill", action="store_true", help="fill every missing day from git history")
+    args = ap.parse_args()
+    old = load()
+    rows = [dict(r) for r in old]
+    if args.backfill:
+        if not rows:
+            sys.exit("backfill needs an existing series to know which projects it shows")
+        rows = backfill(rows)
+    else:
+        row = today_row()
+        if not row["projects"]:
+            sys.exit("no status cards found under status/data; leaving the series untouched")
+        rows = [r for r in rows if r["d"] != row["d"]] + [row]
+    save(rows, old)
+
+
+if __name__ == "__main__":
+    main()
