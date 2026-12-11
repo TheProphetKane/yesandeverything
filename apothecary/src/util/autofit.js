@@ -72,13 +72,22 @@ function fitLines(el) {
     if (el.scrollHeight <= limit) lo = mid; else hi = mid;
   }
   set(cut(lo));
+  // A word wider than the column wraps inside itself, so the whole-word cut
+  // can stop a line or more short of it. Then the cut runs on into that word,
+  // starting from the whole-word cut that is known to fit.
+  let into = '';
+  if (el.scrollHeight <= limit && lo < words.length) {
+    set(words[lo]);
+    if (el.scrollHeight > Math.ceil(lh) + 0.5) into = words.slice(0, lo + 1).join(' ');
+    set(cut(lo));
+  }
   // Japanese or Chinese text, or words joined by commas and hyphens, has no
   // space to cut at, so the one-word floor can still run past the last line.
   // Then the same search runs over whole characters.
-  if (el.scrollHeight > limit) {
-    const chars = Array.from(full);
+  if (el.scrollHeight > limit || into) {
+    const chars = Array.from(into || full);
     const cutc = n => chars.slice(0, n).join('').replace(/[\s.,;:!?\u3001\u3002\uff0c\u2014\u2013-]+$/, '') + ELLIPSIS;
-    let a = 1, b = chars.length;
+    let a = into ? Array.from(words.slice(0, lo).join(' ')).length : 1, b = chars.length;
     while (b - a > 1) {
       const mid = (a + b) >> 1;
       set(cutc(mid));
