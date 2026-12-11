@@ -9,7 +9,9 @@ export function makeLookup(herbDB, aliasMap) {
 
   return function lookupHerb(raw) {
     if (!raw) return null;
-    let q = raw.toLowerCase().trim().replace(/\./g, '');
+    let q = raw.toLowerCase().replace(/\./g, '').trim();
+    // A name of only spaces or dots would prefix every key below.
+    if (!q) return null;
     if (aliasMap[q]) q = aliasMap[q];
     if (herbDB[q]) return herbDB[q];
     for (const k of keys) {
