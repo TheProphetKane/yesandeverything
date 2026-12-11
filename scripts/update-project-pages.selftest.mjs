@@ -167,44 +167,101 @@ try {
 // subject starts with none of the prefixes in scripts/everything-version-skip.json, and the
 // dashboard audit reads the same file through scripts/hub_version.py. The rule reads the
 // subject only: a hand commit whose body has a line starting with a skipped prefix still
-// counts. Run on a scratch repo with the status folder pointed at scratch, so nothing real is
-// written.
+// counts. Each case runs on a scratch repo holding copies of both sides and the list, with the
+// status folder pointed at scratch, so nothing real is written.
 {
-  const repo = mkdtempSync(join(tmpdir(), "yae-version-writer-"));
-  try {
-    const git = (...a) => spawnSync("git", ["-C", repo, "-c", "user.name=t", "-c", "user.email=t@example.invalid", ...a], { encoding: "utf8" });
-    mkdirSync(join(repo, "scripts"));
-    for (const f of ["write-dashboard-status.ps1", "everything-version-skip.json"]) {
-      if (existsSync(join(REAL, "scripts", f))) copyFileSync(join(REAL, "scripts", f), join(repo, "scripts", f));
+  const writerCase = (name, skipText, build, check) => {
+    const repo = mkdtempSync(join(tmpdir(), "yae-version-writer-"));
+    try {
+      const git = (...a) => spawnSync("git", ["-C", repo, "-c", "user.name=t", "-c", "user.email=t@example.invalid", ...a], { encoding: "utf8" });
+      mkdirSync(join(repo, "scripts"));
+      for (const f of ["write-dashboard-status.ps1", "everything-version-skip.json", "hub_version.py"]) {
+        if (existsSync(join(REAL, "scripts", f))) copyFileSync(join(REAL, "scripts", f), join(repo, "scripts", f));
+      }
+      if (skipText !== null) writeFileSync(join(repo, "scripts", "everything-version-skip.json"), skipText);
+      git("init", "-q");
+      const commit = (file, ...msg) => {
+        if (file) { writeFileSync(join(repo, file), file + "\n"); git("add", "--", file); }
+        git("commit", "-q", "--allow-empty", ...msg.flatMap((m) => ["-m", m]));
+        return git("log", "-1", "--format=%h").stdout.trim();
+      };
+      const made = build(commit, git);
+      const out = join(repo, "out");
+      const run = spawnSync("powershell", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", join(repo, "scripts", "write-dashboard-status.ps1")],
+        { encoding: "utf8", env: { ...process.env, EVERYTHING_STATUS_DIR: out } });
+      const doc = existsSync(join(out, "Everything.json")) ? JSON.parse(readFileSync(join(out, "Everything.json"), "utf8")) : null;
+      const hub = (...a) => spawnSync("python", ["-I", join(repo, "scripts", "hub_version.py"), repo, ...a], { encoding: "utf8" });
+      check({ made, run, doc, hub, git, why: `exit ${run.status}, ${(run.stdout + run.stderr).trim().split(/\r?\n/).slice(-2).join(" / ")}` });
+    } catch (e) {
+      ok(false, name, String(e && e.stack || e));
+    } finally {
+      rmSync(repo, { recursive: true, force: true });
     }
-    git("init", "-q");
-    const commit = (file, ...msg) => {
-      writeFileSync(join(repo, file), file + "\n");
-      git("add", "-A");
-      git("commit", "-q", ...msg.flatMap((m) => ["-m", m]));
-      return git("log", "-1", "--format=%h").stdout.trim();
-    };
+  };
+  const stockList = null;
+  // Hand commit B carries a subject with letters outside ASCII: Windows PowerShell decodes
+  // git's output with the console code page unless the writer sets it to UTF-8 first.
+  const subjectB = "Pages: hand commit B, Aldrgård café ☕";
+  const handThenBots = (commit) => {
     commit("a.txt", "Pages: hand commit A");
-    const hand = commit("b.txt", "Pages: hand commit B", "The release wraps a sentence about publishes onto a new line:\nstatus: public copies keep their own commits.");
+    const hand = commit("b.txt", subjectB, "The release wraps a sentence about publishes onto a new line:\nstatus: public copies keep their own commits.");
     commit("c.txt", "apothecary: v9.9.9: x");
     commit("d.txt", "dashboard data sync: pick up the live KV payload");
     commit("e.txt", "status: public copies published from canonical (Rising; pills in 3 pages)");
-    const out = join(repo, "out");
-    const run = spawnSync("powershell", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", join(repo, "scripts", "write-dashboard-status.ps1")],
-      { encoding: "utf8", env: { ...process.env, EVERYTHING_STATUS_DIR: out } });
-    const doc = existsSync(join(out, "Everything.json")) ? JSON.parse(readFileSync(join(out, "Everything.json"), "utf8")) : {};
-    ok(run.status === 0 && doc.version === hand, "Everything's version is the newest hub hand commit",
-      `exit ${run.status}, version ${doc.version}, hand commit ${hand} ${run.stderr || ""}`.trim());
-    ok(doc.lastReleaseMessage === "Pages: hand commit B", "Everything's release message is the hand commit's", doc.lastReleaseMessage);
-    // The audit's side of the rule, run on the same repo: it names the same commit, and it
-    // counts that commit's subject as a hand commit.
-    const audit = spawnSync("python", [join(REAL, "scripts", "hub_version.py"), repo], { encoding: "utf8" });
+    return hand;
+  };
+
+  writerCase("the base history", stockList, handThenBots, ({ made: hand, run, doc, hub, git, why }) => {
+    ok(run.status === 0 && doc && doc.version === hand, "Everything's version is the newest hub hand commit", `${why}, version ${doc && doc.version}, hand commit ${hand}`);
+    ok(doc && doc.lastReleaseMessage === subjectB, "Everything's release message is the hand commit's, letters outside ASCII included", JSON.stringify(doc && doc.lastReleaseMessage));
+    const audit = hub();
     ok(audit.status === 0 && audit.stdout.trim() === `${hand} hand`, "the dashboard audit's rule names the same commit as a hand commit",
       `exit ${audit.status}, ${(audit.stdout + audit.stderr).trim()}`);
-    const skipped = spawnSync("python", [join(REAL, "scripts", "hub_version.py"), repo, git("log", "-1", "--format=%h", "HEAD~1").stdout.trim()], { encoding: "utf8" });
+    const skipped = hub(git("log", "-1", "--format=%h", "HEAD~1").stdout.trim());
     ok(skipped.stdout.trim().endsWith(" skipped"), "the dashboard audit's rule counts the bot's data sync as skipped", (skipped.stdout + skipped.stderr).trim());
-  } finally {
-    rmSync(repo, { recursive: true, force: true });
+  });
+
+  // The hub's history already holds a run of 103 skipped commits. A window of any fixed depth
+  // shorter than such a run named no commit, and the writer wrote an empty version.
+  writerCase("a long run of status publishes", stockList, (commit) => {
+    const hand = handThenBots(commit);
+    for (let i = 0; i < 61; i++) commit(null, `status: public copies published from canonical (run ${i})`);
+    return hand;
+  }, ({ made: hand, doc, run, hub, why }) => {
+    ok(run.status === 0 && doc && doc.version === hand, "the writer names hand commit B under 61 status publishes", `${why}, version ${doc && doc.version}, hand commit ${hand}`);
+    const audit = hub();
+    ok(audit.status === 0 && audit.stdout.trim() === `${hand} hand`, "the audit's rule names hand commit B under 61 status publishes", `exit ${audit.status}, ${(audit.stdout + audit.stderr).trim()}`);
+  });
+
+  // A history with no hand commit at all: the writer stops the release rather than write an
+  // empty version over Everything's status, and the audit's rule exits 1.
+  writerCase("no hand commit", stockList, (commit) => {
+    commit("a.txt", "status: public copies published from canonical (only)");
+    commit(null, "apothecary: v1.0.0: only");
+  }, ({ run, doc, hub, why }) => {
+    ok(run.status !== 0 && doc === null, "the writer refuses, and writes nothing, when no hub hand commit exists", `${why}, wrote ${JSON.stringify(doc && doc.version)}`);
+    ok(hub().status === 1, "the audit's rule exits 1 when no hub hand commit exists");
+  });
+
+  // Windows PowerShell 5.1's Set-Content -Encoding utf8 saves the list with a byte order mark.
+  const listText = readFileSync(join(REAL, "scripts", "everything-version-skip.json"), "utf8").replace(/^﻿/, "");
+  writerCase("a skip list with a byte order mark", "﻿" + listText, handThenBots, ({ made: hand, run, doc, hub, why }) => {
+    const audit = hub();
+    ok(run.status === 0 && doc && doc.version === hand && audit.status === 0 && audit.stdout.trim() === `${hand} hand`,
+      "both sides name hand commit B when the skip list starts with a byte order mark",
+      `${why}, writer ${doc && doc.version}, audit exit ${audit.status} ${(audit.stdout + audit.stderr).trim().split(/\r?\n/).pop()}`);
+  });
+
+  // An empty prefix would skip every commit on the audit's side and none on the writer's.
+  for (const [label, bad] of [["an empty prefix", '""'], ["a prefix that is not a string", "7"]]) {
+    const list = JSON.parse(listText);
+    writerCase(`a skip list holding ${label}`, listText.replace('"status: public copies"', `"status: public copies",\n    ${bad}`), handThenBots,
+      ({ run, doc, hub, why }) => {
+        const audit = hub();
+        ok(list.skipSubjectsStartingWith.length > 0 && run.status !== 0 && doc === null && audit.status !== 0 && audit.status !== 1,
+          `both sides refuse a skip list holding ${label}`,
+          `${why}, writer wrote ${JSON.stringify(doc && doc.version)}, audit exit ${audit.status} ${(audit.stdout + audit.stderr).trim().split(/\r?\n/).pop()}`);
+      });
   }
 }
 

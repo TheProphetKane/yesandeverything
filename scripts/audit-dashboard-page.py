@@ -256,9 +256,15 @@ for pid, c in sorted(canon.items()):
                 _hs = importlib.util.spec_from_file_location("hub_version", os.path.join(os.path.dirname(os.path.abspath(__file__)), "hub_version.py"))
                 _hv = importlib.util.module_from_spec(_hs)
                 _hs.loader.exec_module(_hv)
-                pub = _hv.skipped(_hv.subject(repo, v))
-                row("repo", "Everything version " + v + " is a hub hand commit", "skipped subject" if pub else "hand commit",
-                    "hand commit", not pub, "write-dashboard-status.ps1 skips the subjects in everything-version-skip.json")
+                try:
+                    _pre = _hv.prefixes()
+                except (OSError, ValueError, KeyError) as e:
+                    _pre = None
+                    row("repo", "Everything version skip list", "unreadable: %s" % e, "readable", False, "scripts/everything-version-skip.json")
+                if _pre is not None:
+                    pub = _hv.skipped(_hv.subject(repo, v), _pre)
+                    row("repo", "Everything version " + v + " is a hub hand commit", "skipped subject" if pub else "hand commit",
+                        "hand commit", not pub, "write-dashboard-status.ps1 skips the subjects in everything-version-skip.json")
         except Exception as e:
             row("repo", pid + " version", "git failed: %s" % e, "readable", False)
 gen = datetime.strptime(usage["generatedAt"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)

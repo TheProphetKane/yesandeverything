@@ -33,13 +33,29 @@ try { $ctx = Get-Content -Raw -Encoding utf8 (Join-Path $RepoRoot ".project-cont
 $skipFile = Join-Path $PSScriptRoot "everything-version-skip.json"
 $skip = @((Get-Content -Raw -Encoding utf8 $skipFile | ConvertFrom-Json).skipSubjectsStartingWith)
 if ($skip.Count -eq 0) { throw "no skip prefixes read from $skipFile" }
-$head = @("", "", "")
-foreach ($line in @(& git -C $RepoRoot log -n 60 --pretty="%h|%cI|%s" 2>$null)) {
+# An empty prefix matches every subject, and the audit's side would then skip the whole history.
+foreach ($p in $skip) { if (-not ($p -is [string]) -or $p.Length -eq 0) { throw "a skip prefix in $skipFile is empty or not a string" } }
+# Windows PowerShell decodes a native command's output with the console code page, which
+# garbled any subject holding letters outside ASCII. Git writes UTF-8.
+$prevEncoding = [Console]::OutputEncoding
+[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
+try {
+  # The whole history, never a fixed window: the hub has held a run of over a hundred skipped
+  # commits in a row, and a window shorter than such a run named no commit at all.
+  $log = @(& git -C $RepoRoot log --pretty="%h|%cI|%s" 2>$null)
+} finally {
+  [Console]::OutputEncoding = $prevEncoding
+}
+if ($LASTEXITCODE -ne 0) { throw "git log failed in $RepoRoot" }
+$head = $null
+foreach ($line in $log) {
   $parts = $line -split "\|", 3
   if ($parts.Count -lt 3) { continue }
   $subj = $parts[2]
-  if (-not ($skip | Where-Object { $subj.StartsWith($_, [StringComparison]::Ordinal) })) { $head = $parts; break }
+  if (@($skip | Where-Object { $subj.StartsWith($_, [StringComparison]::Ordinal) }).Count -eq 0) { $head = $parts; break }
 }
+# Never write an empty version over Everything's status: stop the release instead.
+if (-not $head -or -not $head[0]) { throw "no hub hand commit found in $RepoRoot; Everything's status left as it was" }
 
 $existing = $null
 if (Test-Path $JsonPath) {
