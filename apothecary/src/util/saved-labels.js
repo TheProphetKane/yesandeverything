@@ -99,6 +99,13 @@ function uid() {
   return 'l' + Math.random().toString(36).slice(2) + Date.now().toString(36);
 }
 
+// A name is trimmed and cut to 60 characters, the panel's input limit. Anything
+// that is not a string, or is only spaces, comes back empty so the caller
+// falls back to a default or to the old name instead of listing a blank row.
+function cleanName(name) {
+  return typeof name === 'string' ? name.trim().slice(0, 60).trim() : '';
+}
+
 export function listSaved() {
   return read().sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0));
 }
@@ -108,7 +115,7 @@ export function saveLabel(name, snapshot) {
   const entry = {
     __schemaVersion: 1,
     id: uid(),
-    name: (name || 'Untitled').slice(0, 60),
+    name: cleanName(name) || 'Untitled',
     createdAt: Date.now(),
     updatedAt: Date.now(),
     state: structuredClone(snapshot),
@@ -137,7 +144,7 @@ export function renameLabel(id, newName) {
   const list = read();
   const e = list.find(x => x.id === id);
   if (!e) return;
-  e.name = (newName || e.name).slice(0, 60);
+  e.name = cleanName(newName) || e.name;
   e.updatedAt = Date.now();
   write(list);
 }
