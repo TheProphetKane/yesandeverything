@@ -1,9 +1,9 @@
 {
   "project": "Rising",
   "displayName": "Brackish Rising",
-  "version": "0.98.194",
-  "lastReleaseAt": "2026-12-14T13:57:37-06:00",
-  "lastReleaseMessage": "A struck Drowned darkens and squashes for a moment now, and a death throws splashes onto the ground. The artist asked for both on 2026-12-14. Every blow on the pooled horde sets the flinch off, whether a battery, the Lantern or a soldier dealt it. The body is back to normal 0.16 seconds later. A death throws two of her small splatter texture away from whatever dealt the last hit. They land, spread flat under every figure and building, lie six seconds and fade. A Bilgemaw blast throws six of her large texture over the ground it covers. One file holds every number of all three, source/data/hit_effects.tres, so she can change them in the editor. Bilgemaws walk in the fight behind the main menu: two among the opening figures, then one every six periods, four minutes apart. Two trials at that rate lost the Lantern at 40 and 41 minutes. A Bilgemaw that bursts in a front rank can break a post early. Three of eight trials at other rates fell 22 to 26 minutes in that way. The art pull for her Bilgemaw rig is on record: the asset list, the worksheet, the request ledger and the tracked art, now 413 files and 64.4 MB. A page in docs gathers what is measured on live rigs against baked sheets for the horde. The suite stands at 13186 passed.",
+  "version": "0.98.195",
+  "lastReleaseAt": "2026-12-14T18:37:11-06:00",
+  "lastReleaseMessage": "The twelve Drowned nearest the middle of the screen play the Spine rig itself now. The artist asked on 2026-12-14 for the horde to play her rigs live, with the game setting their timing. A Shambler, Lunger or Bilgemaw near the middle stands on her rig at the spot its baked sheet draws, takes a new pose thirty times a second, and blends one animation into the next over 0.15 seconds. Every other Drowned still draws from a bake. A baked clip now holds up to 24 frames, twice the old 12, so a two second walk goes from six a second to twelve, and the three baked units got the same. An Attack clip is fitted to the wait between two blows, on the sheet and on the rig alike, so each swing shows the whole animation. The Bilgemaw plays all of its Attack for the first time. The swell is its fuse. The collapse plays as it dies, and the body stays half a second. Measured twice, twelve live rigs cost 1.35 and 1.52 ms a frame. Sixteen cost 2.04 and 2.59. Sixteen rigs posed on every frame cost 3.6 ms, against 2.0 at thirty poses a second. Each baked sheet takes 37.7 MB of video memory, up from 18.9. Her numbers are in source/data/horde_rigs.tres. The green burst on an acid shot and on a Bilgemaw blast is gone with the two scripts that played it, because it came in with the scaffold of 2026-05-25, three weeks ahead of her first art, and was never her work. Nothing is drawn where acid lands until her art comes. An audit of her rigs and art files found every clip of all seventeen rigs played. The salt ground pieces wait on her layout rule. The tracked art is 412 files and 69.2 MB. The suite stands at 13372 passed.",
   "milestone": {
     "id": "M6",
     "label": "Art Integration",
@@ -31,7 +31,7 @@
     "count": 1,
     "totalOpen": 24,
     "items": [
-      "Acid art for the Brinecaster and the Leviathan: the blob (assets/art/enemies/brinecaster/projectile.png) and the impact sheet (assets/art/vfx/explosion.png) came in with the scaffold port from Here Be Hordes on 2026-05-25. They are that game's placeholders. Kane, 2026-10-26: replace the acid art on both enemies."
+      "Acid art for the Brinecaster and the Leviathan: the blob (assets/art/enemies/brinecaster/projectile.png) came in with the scaffold port from Here Be Hordes on 2026-05-25 and is that game's placeholder. Kane, 2026-10-26: replace the acid art on both enemies. The green impact sheet from the same port left on 2026-12-14 (Kane: \"if thats not Navy's work, we should get rid of that wherever it is\"), so nothing is drawn where a shot lands."
     ]
   },
   "repoUrl": "https://github.com/TheProphetKane/brackish-rising",
@@ -47,62 +47,70 @@
     }
   },
   "barRaise": {
-    "latestReportPath": "docs/BAR_RAISE-2026-12-07.md",
-    "latestReportAt": "2026-12-08T00:50:00Z",
+    "latestReportPath": "docs/BAR_RAISE-2026-12-14.md",
+    "latestReportAt": "2026-12-15T00:40:00Z",
     "verdict": "in-progress",
-    "topFinding": "The code is in good shape and the milestone is not moving. 115 commits since 2026-11-23 (v0.98.36 to v0.98.131) added leak-at-exit gates, a certified Windows release export, Spanish plumbing and per-function tests (suite 11670), but no art or audio, so M6 Art Integration stands still: nine units and enemies are single frame, no death clips, all audio is placeholder, and the default mission has not been played since its waves were tuned. Two engineering actions are open: split the three files nearest the 1000-line cap, and trace the roaming-units case running about 23 ms a frame against a 16.67 ms budget.",
-    "actionsOpen": 0,
+    "topFinding": "Engineering is in good shape and the milestone finally moved a little. 67 commits since 2026-12-08 (v0.98.132 to v0.98.194) closed every action the 2026-12-07 review left open, got every script under the 1000-line cap, took the roaming case from about 23 ms to 17.3 ms, and landed the artist's Bilgemaw rig and splatter textures, so six of fourteen figures are now rigged. Two things pull against that. About 25 of those releases built a live, tuned siege behind the main menu that the Scope Lock never asked for, while the default mission still has no played run since its waves were tuned. One real save defect surfaced: the new 30-second payout clock is read back on load but never written, so every load resets it to zero. That is the one open action and it is queued.",
+    "actionsOpen": 1,
     "actionsClosed": 155,
-    "actions": [],
+    "actions": [
+      {
+        "severity": "MED",
+        "title": "Copy payout_acc into the save payload, bump the format to 9 with a frozen format-8 fixture, and add a test that a banked 17 seconds survives a save and load.",
+        "lens": "game-design-save-format-stability",
+        "id": "game-design-save-format-stability-01",
+        "priority": 10
+      }
+    ],
     "deferred": [
+      {
+        "id": "game-design-scope-discipline-01",
+        "severity": "MED",
+        "title": "The Scope Lock names a Main Menu background, but about a third of this window's commits built a simulated, timed, test-covered siege behind the menu with no Scope Lock row or decision recording that expansion.",
+        "lens": "game-design-scope-discipline",
+        "reason": "a Brackish Rising design ruling: what the menu fight is in scope (Kane, D52)"
+      },
       {
         "id": "game-design-asset-pipeline-01",
         "severity": "MED",
+        "title": "Eight figures (Trench Sweeper, Tommy, Harpoonist; Wrecker, Brinecaster, Shoaling, Siren, Leviathan) still render a frozen single frame with no death clip; six of fourteen are rigged, up one (Bilgemaw) since 2026-12-07.",
         "lens": "game-design-asset-pipeline",
-        "title": "Nine units and enemies render a frozen single frame and no rig has a death clip.",
         "reason": "waiting on the artist's rigs"
       },
       {
         "id": "game-design-asset-pipeline-02",
         "severity": "MED",
+        "title": "The Leviathan still fights on borrowed Brinecaster acid art with nothing of its own for spit, summon, roar or impact, and the removed burst sheet leaves acid impacts blank.",
         "lens": "game-design-asset-pipeline",
-        "title": "The Leviathan fights on the borrowed acid blob and scaffold explosion sheet.",
         "reason": "waiting on the artist's Leviathan kit"
       },
       {
         "id": "game-design-art-direction-consistency-01",
-        "severity": "MED",
+        "severity": "LOW",
+        "title": "Narrowed: Bilgemaw now has the artist's splatter textures and a baked rig, so only the Leviathan spit still flies as the Brinecaster acid stand-in.",
         "lens": "game-design-art-direction-consistency",
-        "title": "Brinecaster, Leviathan and Bilgemaw effects use the sibling-project placeholder sheet.",
-        "reason": "waiting on the artist"
+        "reason": "waiting on the artist's Leviathan projectile"
       },
       {
         "id": "game-design-art-direction-consistency-02",
         "severity": "MED",
+        "title": "Both tower types, both gate types and the Brood Mound still draw as the test House sprite beside the artist's Spine buildings.",
         "lens": "game-design-art-direction-consistency",
-        "title": "Towers, gates and the Brood Mound render the test House sprite; the stone wall wears the wooden rig.",
         "reason": "waiting on the artist"
       },
       {
         "id": "game-design-sound-design-discipline-01",
         "severity": "MED",
         "lens": "game-design-sound-design-discipline",
-        "title": "Every audio cue is free-licence placeholder material.",
+        "title": "Every audio cue is free-licence placeholder material; the Harpoonist line shot plays a Kenney plank thunk.",
         "reason": "waiting on composers"
       },
       {
         "id": "game-design-playability-02",
         "severity": "MED",
         "lens": "game-design-playability",
-        "title": "The default mission has not been played since its waves were tuned; wave_director.gd:30-31 still says first-pass.",
+        "title": "The default mission has not been played since its waves were tuned.",
         "reason": "a played run on Kane's machine is his hands (D52)"
-      },
-      {
-        "id": "strategic-kill-this-03",
-        "severity": "MED",
-        "lens": "strategic-kill-this",
-        "title": "115 commits of coverage, gate and parity work while art, audio and the played run did not move.",
-        "reason": "lane cadence is set in the foreman lane config outside this repository; the constellation pass owns it"
       },
       {
         "id": "strategic-kill-this-04",
@@ -115,90 +123,84 @@
         "id": "dependency-01",
         "severity": "MED",
         "lens": "dependency",
-        "title": "Godot, the Spine runtime and the Spine editor form one coupled pin with an undated licence decision.",
+        "title": "Godot 4.6.2, the Spine runtime 4.3 and the Spine editor 4.3 form one coupled pin with an undated licence decision.",
         "reason": "money: the Spine editor licence"
       },
       {
         "id": "performance-01",
         "severity": "MED",
         "lens": "performance",
-        "title": "Every frame figure comes from one high-end machine; the combined case sits on the budget.",
+        "title": "Every frame figure comes from one high-end machine; 400 roaming with 40 units reads 17.26 to 17.46 ms against 16.67.",
         "reason": "needs a mid-tier machine; check once before milestone M4"
       }
     ],
-    "health": 88,
+    "health": 89,
     "lensScores": {
-      "architecture": 90,
-      "reliability": 92,
+      "architecture": 92,
+      "reliability": 93,
       "security": 96,
       "performance": 91,
-      "data-integrity": 92,
-      "maintainability": 90,
-      "solo-tool-ux": 87,
-      "cost-economics": 86,
+      "data-integrity": 94,
+      "maintainability": 93,
+      "solo-tool-ux": 89,
+      "cost-economics": 90,
       "dependency": 91,
-      "observability": 89,
-      "strategic-kill-this": 76,
-      "compliance-data-steward": 93,
-      "release-pipeline-per-project-ps1-stack": 92,
-      "release-pipeline-discord-notify-wiring": 86,
+      "observability": 91,
+      "strategic-kill-this": 80,
+      "compliance-data-steward": 95,
+      "release-pipeline-per-project-ps1-stack": 94,
+      "release-pipeline-discord-notify-wiring": 95,
       "release-pipeline-version-pill-drift": 96,
-      "release-pipeline-gate-page-publish": 95,
-      "game-design-playability": 80,
-      "game-design-scope-discipline": 88,
-      "game-design-scale-architecture": 87,
-      "game-design-asset-pipeline": 62,
+      "release-pipeline-gate-page-publish": 94,
+      "game-design-playability": 82,
+      "game-design-scope-discipline": 78,
+      "game-design-scale-architecture": 91,
+      "game-design-asset-pipeline": 72,
       "game-design-voice-and-tone": 93,
-      "game-design-sound-design-discipline": 79,
-      "game-design-art-direction-consistency": 86,
-      "game-design-save-format-stability": 88
+      "game-design-sound-design-discipline": 80,
+      "game-design-art-direction-consistency": 85,
+      "game-design-save-format-stability": 91
     },
-    "openFindings": [],
+    "openFindings": [
+      {
+        "id": "game-design-save-format-stability-01",
+        "severity": "MED",
+        "priority": 10,
+        "runsOpen": 1,
+        "firstSeen": "2026-12-14"
+      }
+    ],
     "tensionsOpen": [
+      {
+        "lenses": [
+          "game-design-scope-discipline",
+          "strategic-kill-this"
+        ],
+        "runsSeen": 1
+      },
       {
         "lenses": [
           "architecture",
           "maintainability"
         ],
-        "runsSeen": 5
+        "runsSeen": 6
       },
       {
         "lenses": [
-          "maintainability",
-          "strategic-kill-this"
-        ],
-        "runsSeen": 3
-      },
-      {
-        "lenses": [
-          "cost-economics",
-          "strategic-kill-this"
-        ],
-        "runsSeen": 2
-      },
-      {
-        "lenses": [
-          "game-design-scale-architecture",
-          "maintainability"
-        ],
-        "runsSeen": 2
-      },
-      {
-        "lenses": [
-          "performance",
-          "strategic-kill-this"
+          "game-design-art-direction-consistency",
+          "performance"
         ],
         "runsSeen": 1
       },
       {
         "lenses": [
-          "reliability",
-          "observability"
+          "game-design-scope-discipline",
+          "performance"
         ],
         "runsSeen": 1
       }
     ],
-    "reconcileNote": "2026-12-07: the two 2026-11-23 rows are completed in the archive (v0.98.36, 1cf083a) and the release-pipeline lenses re-verified both fixes in release.ps1 and release-steps.ps1. Enqueued maintainability-01 and game-design-scale-architecture-01 as P2.",
+    "reconcileNote": "2026-12-14: no openFindings carried from 2026-12-07 (actionsOpen was 0), so the close leg had nothing to close. Deferred strategic-kill-this-03 dropped: art moved this week (89a19f2, v0.98.193, v0.98.194). One new MED action, game-design-save-format-stability-01, verified in save_snapshot.gd:27-61 and :168 and enqueued as bar-raise-2026-12-14-rising-game-design-save-format-stability-01.",
     "closedLog": [
       {
         "date": "2026-09-22",
@@ -727,7 +729,7 @@
     },
     {
       "k": "tests",
-      "v": "224"
+      "v": "225"
     },
     {
       "k": "scenes",
@@ -735,7 +737,7 @@
     },
     {
       "k": "gdd kb",
-      "v": "1916"
+      "v": "1919"
     }
   ],
   "workQueueDepth": 0,
