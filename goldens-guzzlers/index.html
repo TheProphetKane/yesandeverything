@@ -6,7 +6,7 @@
 <meta name="robots" content="noindex, nofollow">
 <meta name="color-scheme" content="dark">
 <meta name="theme-color" content="#070b17">
-<meta name="gg-build" content="2026-12-16-1526">
+<meta name="gg-build" content="2026-12-16-1623">
 <meta name="description" content="Golden&rsquo;s Guzzlers, the family's annual blind beer tasting: thumbs votes, reveals, standings and awards.">
 <title>Golden&rsquo;s Guzzlers · Beer Tasting Night</title>
 <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
@@ -159,7 +159,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .stats b .share { margin-left: 5px; font-family: var(--font-data); font-size: .5em; font-weight: 600; }
 
 /* the tasters: what each person likes and dislikes, by type of beer */
-.tasters { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); }
+.tasters { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(min(250px, 100%), 1fr)); }
 .taster { padding: 14px; border-radius: 16px; background: rgba(255, 255, 255, .035); border: 1px solid rgba(255, 214, 90, .24); }
 .taster h3 { margin: 0 0 6px; font-family: var(--font-display); font-weight: 400; font-size: 1.25rem; color: var(--gold-1); }
 .taster-thumbs { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin: 0 0 8px; font-family: var(--font-data); font-size: .86rem; }
@@ -233,6 +233,10 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .card.folded > .sec-head { margin-bottom: 0; }
 .card.folded .fold-btn .chev { transform: rotate(-90deg); }
 @media (max-width: 520px) { .fold-word { display: none; } .fold-btn { padding-left: 11px; padding-right: 11px; } }
+/* Under 360 pixels the awards heading row (cap, title, rule, Recap card, fold) ran 19 pixels past
+   a 320 pixel screen. The rule may shrink to nothing and the gaps tighten; anything still too wide wraps. */
+.sec-head { flex-wrap: wrap; }
+@media (max-width: 359px) { .sec-head { gap: 8px; } .sec-head .rule { min-width: 0; } }
 .board .more-row { display: flex; justify-content: center; padding: 2px 0; }
 .more-btn { display: block; margin: 10px auto 0; }
 details.more { margin-top: 8px; border-top: 1px solid rgba(255, 255, 255, .07); }
