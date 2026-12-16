@@ -14,7 +14,8 @@ const chromePaths = ["C:/Program Files (x86)/Google/Chrome/Application/chrome.ex
 const chrome = chromePaths.find((p) => existsSync(p)) || chromePaths[0];
 const port = 9340;
 const profile = "X:/YesAndEverything/scripts/.chrome-audit";
-const site = "https://yesandeverything.com";
+// AUDIT_SITE points the capture at a local copy of the site, to check a page change before it ships.
+const site = process.env.AUDIT_SITE || "https://yesandeverything.com";
 const worker = "https://usage.yesandeverything.com";
 const gateHash = (readFileSync("dashboard/index.html", "utf8").match(/GATE_HASH = "([0-9a-f]+)"/) || [])[1];
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));

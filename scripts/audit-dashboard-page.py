@@ -392,6 +392,34 @@ for i, n in enumerate(names):
     s = statuses.get(n) or {}
     row("dashboard", "radar completion " + n, nums_r[i] if i < len(nums_r) else "?", (s.get("completion") or {}).get("pct"))
 wheel_seen = []  # (position, name) of every card read
+# The "7d · 30d" sums under a card's curve. They counted uncached input and output only, while
+# today counts cache reads and writes too, so All Projects read "today 78.17M" over "7d 13.20M"
+# (2026-12-16). Recomputed the page's way: the thirty Central days ending today, the registered
+# projects for All Projects, and a backfill estimate folded into its day.
+REGISTERED = set(p["id"] for p in (_reg.get("projects") or []))
+day_keys = [(today_c.date() - timedelta(days=i)).isoformat() for i in range(30)]
+
+
+def window_sums(scope):
+    per = {}
+    for pid, u in usage["projects"].items():
+        if scope == "ALL" and (pid == "unattributed" or pid not in REGISTERED):
+            continue
+        if scope != "ALL" and pid != scope:
+            continue
+        for d in u.get("daily") or []:
+            per[d.get("d")] = per.get(d.get("d"), 0) + total_tok(d)
+    est = (backfill.get("totals") or {}) if scope == "ALL" else ((backfill.get("projects") or {}).get(scope) or {})
+    for e in est.get("perDay") or []:
+        per[e.get("d")] = per.get(e.get("d"), 0) + (e.get("tok") or 0)
+    return sum(per.get(k, 0) for k in day_keys[:7]), sum(per.get(k, 0) for k in day_keys)
+
+
+def sums_row(label, scope, t):
+    ms = re.search(r"7d (\S+) · 30d (\S+)", t)
+    s7, s30 = window_sums(scope)
+    row("dashboard", "spotlight %s 7d and 30d sums" % label, (ms.group(1) + " " + ms.group(2)) if ms else "absent",
+        fmt_tok(s7) + " " + fmt_tok(s30), note="every token the day's figure counts, cache reads and writes included")
 for sp in D["spotlights"]:
     t = sp["text"]
     h = sp.get("head")
@@ -416,6 +444,7 @@ for sp in D["spotlights"]:
             row("dashboard", "spotlight ALL today", mm.group(1) + " " + mm.group(2), fmt_tok(t_tok) + " " + fmt_usd(t_cost))
             row("dashboard", "spotlight ALL all-time", mm.group(3) + " " + mm.group(4), fmt_tok(a_tok + (bf.get("estTokens") or 0)) + " " + fmt_usd(a_cost + (bf.get("estCostUSD") or 0)))
             row("dashboard", "spotlight ALL sessions", mm.group(5), sessions)
+        sums_row("ALL", "ALL", t)
         continue
     if not pid:
         row("dashboard", "spotlight unknown card", disp, "known", False)
@@ -429,6 +458,7 @@ for sp in D["spotlights"]:
         mm = re.search(r"today (\S+) \((\$[\d.]+)\)", t)
         cost = sum((d.get("costUSD") or 0) for d in (u.get("daily") or []) if d.get("d") == today)
         row("dashboard", "spotlight %s today" % pid, mm.group(1) + " " + mm.group(2) if mm else "?", fmt_tok(per_today.get(pid, 0)) + " " + fmt_usd(cost))
+        sums_row(pid, pid, t)
     mm = re.search(r"all-time (\S+) \((\$[\d.]+)\)(?: / (\d+) sessions)?", t)
     if mm:
         row("dashboard", "spotlight %s all-time" % pid, mm.group(1) + " " + mm.group(2), fmt_tok(total_tok(at) + (bfp.get("estTokens") or 0)) + " " + fmt_usd((at.get("costUSD") or 0) + (bfp.get("estCostUSD") or 0)))

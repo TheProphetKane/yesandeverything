@@ -2327,8 +2327,11 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
       // "out" above are scaled independently.
       maxGain = Math.max(maxGain, gainVal(rec));
       maxLoss = Math.max(maxLoss, lossVal(rec));
-      sum30 += rec.input + rec.output;
-      if (i < 7) sum7 += rec.input + rec.output;
+      // The sums count what the day's figure counts: uncached input, cache reads and writes,
+      // and output. Input and output alone left out cache reads, so a week read smaller than
+      // one day. An estimated day is already folded into input and output above.
+      sum30 += totalTok(rec);
+      if (i < 7) sum7 += totalTok(rec);
       days.push(rec);
     }
     var step = W / (DAYS - 1);
@@ -3339,7 +3342,7 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
       var pct = st && st.completion ? st.completion.pct : null;
       var br = st && st.barRaise ? st.barRaise : {};
       var byDay = byDayFor(p.id);
-      var tk = byDay[todayK] ? (byDay[todayK].input + byDay[todayK].output) : 0;
+      var tk = totalTok(byDay[todayK]);
       var bits = [];
       if (st && st.version) bits.push("v" + st.version);
       if (st && st.milestone && st.milestone.id) bits.push(st.milestone.id + " " + (st.milestone.label || "").slice(0, 26));
