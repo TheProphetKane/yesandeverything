@@ -1,9 +1,9 @@
 {
   "project": "Rising",
   "displayName": "Brackish Rising",
-  "version": "0.98.206",
-  "lastReleaseAt": "2026-12-16T06:45:05-06:00",
-  "lastReleaseMessage": "A save now keeps the time banked toward the next income payout. The save held it in the economy section but never wrote it to the file, so every load started the payout clock at zero and lost up to one payout of time. The save format moves to 9 with the one new key. A save written in format 8 is now frozen in the tests beside formats 5, 6 and 7. It loads on the first mission with nothing dropped, lands its horde stamps, and starts that clock from zero. A save taken with 17 seconds banked reads 17 back after a load, and with the new line removed that check fails. This closes finding save-format-stability-01 of the review of 2026-12-14. The suite stands at 13829 passed. No game value changed.",
+  "version": "0.98.207",
+  "lastReleaseAt": "2026-12-16T16:24:37-06:00",
+  "lastReleaseMessage": "A Harpoonist's shot loses nothing to a Drowned that is already dead. The shot halves in each body it passes, and a body still collapsing counted as one, so a Bilgemaw dying in the line cost the target behind it half the hit. The line now skips a Drowned with no hit points left or one playing its death. In the test the bodies behind it take 90 and 45 again, where the old code gave them 45 and 22. Capture runs also hold their view. A pointer resting on the window's edge scrolled the camera off what the run was photographing, and the hit effect check had saved pictures of bare ground and called each one right. A player's own launch scrolls at the edge as before. Three checks failed on the old code and pass on the new. The suite stands at 13834 passed. No game value changed.",
   "milestone": {
     "id": "M6",
     "label": "Art Integration",
@@ -23,7 +23,7 @@
       "How the 67 is derived, countable off the GDD Roadmap tab: 35 of 52 deliverables shipped. M0 8/8, M1 7/7, M2 5/5, M3 5/5, M4 6/8, M5 1/4, M6 3/5, M7 0/5, M8 0/5. Recounted 2026-10-19 after v0.77.0 struck the Hatchery spawn loop (M1) and the Ledger, Record and Roll rail (M3). The same counting rule applies, one struck Roadmap deliverable is one shipped item. Recounted again 2026-10-23 straight off the Roadmap tab's list items: the same 32 of 51, no change. Recounted 2026-11-29: M2 gained the struck One enemy path entry (2026-10-26), M3 struck the Leviathan Cyst fight on Kane's ruling of 2026-10-26 (D-OPEN-57), and M5 struck Random-seed reproducibility. scripts/check_gdd_line_counts.py now fails when this block and the Roadmap tab disagree.",
       "M1 Vertical Slice, seven of seven shipped. The last, the Hatchery spawn loop, shipped in v0.77.0 on 2026-10-16: the Hatchery, the Brood Mound and the Leviathan Cyst spawn on the Numbers tab rates into a sleeping garrison (source/buildings/structure_spawns.gd), and scripts/check_structure_spawns.py plays the third mission on every release to prove it. How the garrison should feel to fight waits on D-OPEN-56, a design ruling, and on a played mission.",
       "M3 Intro Campaign, five of five shipped: the mission selection rail (v0.65.0), the inter-mission save read back on the Campaign button (v0.73.0), the ten hand-authored missions, the Faculty Ledger, Record and Roll on the rail (2026-10-16), and the Leviathan Cyst with its boss fight. The Cyst is seated, marked through the fog and gestates one Leviathan every ten minutes (v0.77.0); the fight is Kane's ruling of 2026-10-26 (D-OPEN-57) in enemy_leviathan.gd, and its spit flies on the Brinecaster's acid art until the artist's own lands.",
-      "M6 Art Integration, three of five shipped. Building sprites, terrain tile set and HUD icon set are in. Open: unit sheets, where three of six scenes carry Spine rigs (scout, rifleman, marksman) and harpoonist, tommy and trench_sweeper carry none; and enemy sheets, where the Shambler and the Lunger are rigged and baked and the other six are static single frames.",
+      "M6 Art Integration, three of five shipped. Building sprites, terrain tile set and HUD icon set are in. Open: unit sheets, where three of six scenes carry Spine rigs (scout, rifleman, marksman) and harpoonist, tommy and trench_sweeper carry none; and enemy sheets, where the Shambler, the Lunger and the Bilgemaw are rigged and baked and the other five are static single frames.",
       "M4 Keepers, six of eight shipped and the milestone still in progress. The registry autoload, the housing-capacity draft trigger, the 80-card pool, the draft modal, the gold reroll and the exclusive and standalone card families are struck. Open: the keeper card art, so the modal ships on placeholder presentation, and the category filter on the skirmish setup screen."
     ]
   },
@@ -737,7 +737,7 @@
     },
     {
       "k": "gdd kb",
-      "v": "1930"
+      "v": "1931"
     }
   ],
   "workQueueDepth": 0,
