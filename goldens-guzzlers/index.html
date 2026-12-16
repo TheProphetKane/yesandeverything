@@ -6,7 +6,7 @@
 <meta name="robots" content="noindex, nofollow">
 <meta name="color-scheme" content="dark">
 <meta name="theme-color" content="#070b17">
-<meta name="gg-build" content="2026-11-26-2230">
+<meta name="gg-build" content="2026-12-16-1526">
 <meta name="description" content="Golden&rsquo;s Guzzlers, the family's annual blind beer tasting: thumbs votes, reveals, standings and awards.">
 <title>Golden&rsquo;s Guzzlers · Beer Tasting Night</title>
 <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
@@ -103,6 +103,9 @@ button { font: inherit; color: inherit; cursor: pointer; }
   max-width: 1180px; margin: 0 auto;
   padding: 18px max(16px, env(safe-area-inset-right, 0px)) 56px max(16px, env(safe-area-inset-left, 0px));
   display: grid; gap: 26px;
+  /* One track that may shrink below its content. Without it the track grows to the widest
+     child's min-content (the styles table), and the whole page ran 545 pixels wide on a phone. */
+  grid-template-columns: minmax(0, 1fr);
 }
 
 /* gold lettering */
@@ -205,7 +208,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 @keyframes blink { 50% { opacity: .3; } }
 
 /* cards */
-.main-grid { display: grid; gap: 26px; align-items: start; }
+.main-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 26px; align-items: start; }
 @media (min-width: 980px) { .main-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1.12fr); } }
 .card {
   position: relative; border-radius: 22px; padding: clamp(16px, 3vw, 26px);
