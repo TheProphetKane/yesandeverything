@@ -27,7 +27,7 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const PUBLIC = new Set([
   "404.html", "CNAME", "index.html", "og.png", "robots.txt", "sitemap.xml",
   ".well-known", "apothecary", "budget", "dashboard", "projects", "sitemap",
-  "status", "terms", "thanksgiving-2026", "work",
+  "status", "terms", "work",
   "house-plan", "goldens-guzzlers",
 ]);
 
@@ -39,6 +39,13 @@ const PRIVATE = new Set([
   "DISCORD_WEBHOOK_NAMING.md", "config", "dashboard-api", "data", "docs",
   "scripts", "workers",
 ]);
+
+// Pages with a removal date (docs/HANDLER_ANNEX.md, the Retirement entries). From that date
+// an entry still on the public list, or still tracked, fails the release and the deploy. The
+// Thanksgiving page stayed live past its 2026-12-15 date because nothing but the annex said so.
+const RETIRED = {
+  "thanksgiving-2026": "2026-12-15",
+};
 
 // Source that has no business inside a public folder even when the folder itself is
 // public. A script dropped into status/ or projects/ fails here instead of shipping.
@@ -60,6 +67,12 @@ const staged = [];
 for (const top of new Set(tracked.map((f) => f.split("/")[0]))) {
   if (PUBLIC.has(top) && PRIVATE.has(top)) problems.push(`${top}: on both lists`);
   else if (!PUBLIC.has(top) && !PRIVATE.has(top)) problems.push(`${top}: on neither list in scripts/stage-site.mjs`);
+}
+const today = new Date().toISOString().slice(0, 10);
+for (const [top, due] of Object.entries(RETIRED)) {
+  if (today < due) continue;
+  if (PUBLIC.has(top)) problems.push(`${top}: retired on ${due}, still on the public list`);
+  if (tracked.some((f) => f.split("/")[0] === top)) problems.push(`${top}: retired on ${due}, still tracked`);
 }
 for (const f of tracked) {
   if (!PUBLIC.has(f.split("/")[0])) continue;

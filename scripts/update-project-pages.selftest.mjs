@@ -119,7 +119,7 @@ try {
     return out;
   };
   const pages = ["index.html", "budget/index.html", "terms/index.html", "status/index.html", ...walk("projects"),
-    "projects/here-there-be-hordes/gdd.html", ...walk("house-plan"), "thanksgiving-2026/index.html", "work/index.html"];
+    "projects/here-there-be-hordes/gdd.html", ...walk("house-plan"), "work/index.html"];
   const text = (rel) => readFileSync(join(REAL, rel), "utf8");
 
   // Without an icon link a browser asks for /favicon.ico, which the site does not serve.
@@ -128,8 +128,8 @@ try {
 
   // A bare table wider than a phone makes the browser draw the whole page smaller. A table is
   // wrapped when the div just before it scrolls sideways, by its own style attribute or by a
-  // class the page's stylesheet gives overflow-x: auto (the house plan's .table-wrap and the
-  // Thanksgiving page's .scroll). A noscript block between the div and the table is allowed.
+  // class the page's stylesheet gives overflow-x: auto (the house plan's .table-wrap). A
+  // noscript block between the div and the table is allowed.
   const bareTable = pages.filter((p) => {
     const t = text(p);
     const scrollers = new Set();
