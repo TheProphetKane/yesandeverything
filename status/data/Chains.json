@@ -48,7 +48,7 @@
     "latestReportPath": "docs/BAR_RAISE-2026-09-22.md",
     "latestReportAt": "2026-09-22T23:55:00Z",
     "verdict": "needs-attention",
-    "topFinding": "Pull request #27 merged at 18:22:44 today and closed the contribution merge that dropped alternate layouts, so the headline finding of this morning's pass is gone. What the merge did not touch is the money path. A chargeback still revokes nothing: worker/src/handlers/billing.js:967 reads a customer field off a Stripe dispute object, which carries a charge and a payment intent and no customer, so the guard fires, the handler answers 200 and the account keeps Pro with the money clawed back. A full refund still cancels every live subscription on the customer rather than the one the refunded charge belongs to (billing.js:990 into lib.js:1809). Both tests pass only because the fixture at worker/tests/billing_webhook.test.mjs:180 invents the missing field. Behind that, migrations 0025, 0026 and 0027 are all unapplied against the live database by this repository's own ledger at supabase/README.md:55, so signed-in collection pushes are failing on a missing column right now and the round watermark #27 added is inert.",
+    "topFinding": "Retired on 2026-10-12, with no open action. Nothing reviews it any more, so the last review, of 2026-09-22, is left off this page.",
     "actionsOpen": 0,
     "actionsClosed": 154,
     "health": 68,
