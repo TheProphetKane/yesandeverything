@@ -1,10 +1,10 @@
 {
   "project": "Apothecary",
   "displayName": "Yes& Apothecary",
-  "version": "1.6.9",
-  "lastReleaseAt": "2026-12-12T00:21:14-06:00",
-  "lastReleaseMessage": "A saved label renamed to only spaces keeps its old name instead of showing a blank row, and names are trimmed on save and rename",
-  "lastCommitAt": "2026-12-12T00:21:14-06:00",
+  "version": "1.6.10",
+  "lastReleaseAt": "2026-12-17T00:23:01-06:00",
+  "lastReleaseMessage": "The footer names the botanical illustrations as a retailer's art used without a license grant, gives a takedown address, and credits the fonts and the image export library",
+  "lastCommitAt": "2026-12-17T00:23:01-06:00",
   "milestone": {
     "id": "v1.0",
     "label": "v1.0 - core label designer complete",
@@ -15,8 +15,8 @@
     "anchored": "2026-06-23"
   },
   "itemsLeft": {
-    "open": 5,
-    "queue": 0,
+    "open": 8,
+    "queue": 3,
     "backlog": 5,
     "gates": 0,
     "items": []
@@ -44,26 +44,33 @@
     }
   },
   "barRaise": {
-    "latestReportPath": "docs/BAR_RAISE-2026-12-09.md",
-    "latestReportAt": "2026-12-10T00:50:00Z",
+    "latestReportPath": "docs/BAR_RAISE-2026-12-16.md",
+    "latestReportAt": "2026-12-17T00:45:00Z",
     "verdict": "working",
-    "topFinding": "Apothecary is working at health 90, level with 2026-12-02. The cadence lock of 2026-12-03 is holding: five releases from v1.4.20 to v1.5.3, each one user-visible, and none test-only. Two new medium findings lead the list. The hidden print stage is rebuilt, with an autofit pass on every card, after every state change, so a 100-copy sheet pays that cost on each burst of typing instead of only at print or export (src/render.js:711-713, 769-795). The nightly content lane has moved from herb growth, stopped at 550, to B31 sourcing at about four herbs a night, with 546 left and no label that shows a citation (BACKLOG.md:39). The one thing waiting on Kane is still B20: no sheet, Avery stock or A4 page has ever been printed on a real printer.",
-    "actionsOpen": 2,
-    "actionsClosed": 77,
+    "topFinding": "Apothecary is working at health 90, level with 2026-12-09. Both open findings from that run closed: the hidden print stage now builds only at print or export (src/render.js:746-755, shipped v1.6.0), and herb sourcing went demand-driven on 2026-12-10 (BACKLOG.md:39). Eleven releases followed (v1.5.4 to v1.6.9, seven on 2026-12-11), then ten test-only commits from 2026-12-12 to 2026-12-16 with no release. The new lead finding is legal exposure that is documented but invisible to a rights holder: the 75 botanical illustrations are scraped retailer art with no license grant (data/illustrations/SOURCES.md:10-29), and the footer credits only the symbol set (index.html:111). The one thing waiting on Kane is still B20: no sheet, Avery stock or A4 page has ever been printed on a real printer.",
+    "actionsOpen": 3,
+    "actionsClosed": 79,
     "actions": [
       {
-        "id": "bar-raise-2026-12-09-apothecary-performance-01",
-        "severity": "MED",
-        "lens": "performance",
-        "priority": 12,
-        "title": "Build the hidden print stage once per print instead of autofitting every card after every state change; reuse flushPrintStage (src/render.js:711-713, 769-795)."
-      },
-      {
-        "id": "bar-raise-2026-12-09-apothecary-compliance-01",
+        "id": "compliance-data-steward-01",
         "severity": "MED",
         "lens": "compliance-data-steward",
+        "priority": 15,
+        "title": "Add a footer line saying the botanical illustrations are a retailer's art used without a license grant on a non-commercial site, with a takedown contact, and credit the fonts and html2canvas beside it (index.html:111, data/illustrations/SOURCES.md:10-29)."
+      },
+      {
+        "id": "maintainability-01",
+        "severity": "MED",
+        "lens": "maintainability",
+        "priority": 12,
+        "title": "Split the herb autocomplete (src/ui/editor.js:477-535) and the sync group (editor.js:675-752) out of the 950-line mountEditor closure into their own src/ui modules."
+      },
+      {
+        "id": "strategic-kill-this-01",
+        "severity": "MED",
+        "lens": "strategic-kill-this",
         "priority": 9,
-        "title": "Carry a source citation on each herb label as the nightly lane adds it; 546 herbs left at about four a night (BACKLOG.md:39)."
+        "title": "Record in BACKLOG.md that edge-case test hardening stops until B20 or a visitor count lands, since ten test-only commits since 2026-12-12 added coverage to a tool with no usage number."
       }
     ],
     "deferred": [
@@ -76,48 +83,55 @@
       },
       {
         "id": "strategic-kill-this-02",
-        "severity": "MED",
+        "severity": "LOW",
         "lens": "strategic-kill-this",
-        "title": "No record that anyone has printed a label or visited the page, so the project's value rests on no number.",
-        "reason": "the print half is B20 (Kane's hands); the visitor count needs a read of the Cloudflare web analytics dashboard, an account portal"
+        "title": "The Cloudflare web analytics beacon is allowed in the page policy, yet no visitor figure appears in the project's records.",
+        "reason": "the visitor count needs a read of the Cloudflare web analytics dashboard, an account portal"
       }
     ],
     "health": 90,
     "lensScores": {
-      "architecture": 91,
-      "reliability": 94,
+      "architecture": 90,
+      "reliability": 93,
       "security": 95,
-      "performance": 84,
-      "data-integrity": 92,
-      "maintainability": 90,
-      "solo-tool-ux": 86,
-      "cost-economics": 82,
-      "dependency": 93,
-      "observability": 84,
-      "strategic-kill-this": 66,
-      "compliance-data-steward": 92,
-      "generative-art-schema-driven-correctness": 95,
+      "performance": 88,
+      "data-integrity": 91,
+      "maintainability": 86,
+      "solo-tool-ux": 88,
+      "cost-economics": 92,
+      "dependency": 92,
+      "observability": 91,
+      "strategic-kill-this": 68,
+      "compliance-data-steward": 76,
+      "generative-art-schema-driven-correctness": 93,
       "generative-art-print-fidelity": 88,
-      "generative-art-palette-discipline": 92,
+      "generative-art-palette-discipline": 94,
       "release-pipeline-per-project-ps1-stack": 94,
-      "release-pipeline-discord-notify-wiring": 90,
-      "release-pipeline-version-pill-drift": 98,
+      "release-pipeline-discord-notify-wiring": 93,
+      "release-pipeline-version-pill-drift": 96,
       "release-pipeline-gate-page-publish": 96
     },
     "openFindings": [
       {
-        "id": "bar-raise-2026-12-09-apothecary-performance-01",
+        "id": "compliance-data-steward-01",
+        "severity": "MED",
+        "priority": 15,
+        "runsOpen": 1,
+        "firstSeen": "2026-12-16"
+      },
+      {
+        "id": "maintainability-01",
         "severity": "MED",
         "priority": 12,
         "runsOpen": 1,
-        "firstSeen": "2026-12-09"
+        "firstSeen": "2026-12-16"
       },
       {
-        "id": "bar-raise-2026-12-09-apothecary-compliance-01",
+        "id": "strategic-kill-this-01",
         "severity": "MED",
         "priority": 9,
         "runsOpen": 1,
-        "firstSeen": "2026-12-09"
+        "firstSeen": "2026-12-16"
       }
     ],
     "tensionsOpen": [
@@ -126,52 +140,80 @@
           "strategic-kill-this",
           "maintainability"
         ],
-        "runsSeen": 4
+        "runsSeen": 5
       },
       {
         "lenses": [
-          "performance",
-          "maintainability"
-        ],
-        "runsSeen": 3
-      },
-      {
-        "lenses": [
-          "cost-economics",
-          "maintainability"
+          "strategic-kill-this",
+          "reliability"
         ],
         "runsSeen": 1
-      },
-      {
-        "lenses": [
-          "dependency",
-          "performance"
-        ],
-        "runsSeen": 2
-      },
-      {
-        "lenses": [
-          "architecture",
-          "maintainability"
-        ],
-        "runsSeen": 2
-      },
-      {
-        "lenses": [
-          "observability",
-          "solo-tool-ux"
-        ],
-        "runsSeen": 2
       },
       {
         "lenses": [
           "compliance-data-steward",
           "solo-tool-ux"
         ],
+        "runsSeen": 2
+      },
+      {
+        "lenses": [
+          "maintainability",
+          "reliability"
+        ],
         "runsSeen": 1
+      },
+      {
+        "lenses": [
+          "architecture",
+          "maintainability"
+        ],
+        "runsSeen": 3
+      },
+      {
+        "lenses": [
+          "dependency",
+          "performance"
+        ],
+        "runsSeen": 3
+      },
+      {
+        "lenses": [
+          "dependency",
+          "security"
+        ],
+        "runsSeen": 1
+      },
+      {
+        "lenses": [
+          "observability",
+          "strategic-kill-this"
+        ],
+        "runsSeen": 1
+      },
+      {
+        "lenses": [
+          "observability",
+          "compliance-data-steward"
+        ],
+        "runsSeen": 1
+      },
+      {
+        "lenses": [
+          "performance",
+          "maintainability"
+        ],
+        "runsSeen": 4
+      },
+      {
+        "lenses": [
+          "cost-economics",
+          "maintainability"
+        ],
+        "runsSeen": 2
       }
     ],
-    "reconcileNote": "2026-12-09: previous openFindings empty, so nothing to close. The live queue holds no Apothecary row. The three 2026-12-02 rows (strategic-kill-this-01, maintainability-01, cost-economics-01) are completed in the archive; the maintainability lens re-read README.md:29-49 and found the eight suites and boot.js named, and the cost lens found no test-only release since the 2026-12-03 lock. cost-economics-01 of this run is merged into strategic-kill-this-01 (same driver, same fix).",
+    "reconcileNote": "2026-12-16: closed both 2026-12-09 findings after reading the code. performance-01: src/render.js:746-755 calls markPrintStageDirty and flushPrintStage builds the stage only at print, export and beforeprint; queue row completed (v1.6.0, 80f67ca). compliance-01: BACKLOG.md:39 records B31 as demand-driven since 2026-12-10, so the four-a-night rate it measured is gone; its queue row was folded into strategic-kill-this-01, completed. The live queue held no Apothecary row before this run.",
     "closedLog": [
       {
         "date": "2026-09-02",
@@ -444,6 +486,16 @@
         "id": "strategic-kill-this-01",
         "by": "backlog burndown",
         "evidence": "Landed: BACKLOG.md B31 reads demand-driven since 2026-12-10 (YesAndApothecary b5ffd51), and the foreman apothecary lane brief matches (X:/Claude 65f14e0, foreman/lanes/apothecary.md lines 57-58)."
+      },
+      {
+        "id": "bar-raise-2026-12-09-apothecary-performance-01",
+        "closed": "2026-12-16",
+        "evidence": "src/render.js:746-755 marks the print stage dirty and flushPrintStage builds it only at print or export; queue row completed, shipped v1.6.0 (80f67ca)"
+      },
+      {
+        "id": "bar-raise-2026-12-09-apothecary-compliance-01",
+        "closed": "2026-12-16",
+        "evidence": "superseded: BACKLOG.md:39 makes B31 sourcing demand-driven since 2026-12-10, so the nightly citation rate the finding measured no longer exists; queue row apothecary-bar-raise-2026-12-09-strategic-kill-this-01 completed"
       }
     ],
     "agentRouting": {
@@ -483,7 +535,7 @@
       "v": "75"
     }
   ],
-  "workQueueDepth": 0,
+  "workQueueDepth": 3,
   "stale": false,
   "tags": [
     "generative-art",
