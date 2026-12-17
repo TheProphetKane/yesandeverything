@@ -125,6 +125,21 @@ export function normalizeLayoutPresets(presets, ctx) {
   return out;
 }
 
+// Layout presets belong to the person, not to one label. A saved label
+// snapshots the whole state, presets included, so loading one used to put the
+// preset list back as it stood on the day of that save, and Reset put back
+// none at all. Both now keep the current list, and a preset only the snapshot
+// holds (one deleted or lost since) is added after it, matched by id, so an
+// old label can give a preset back but never take one away. The price is that
+// a preset deleted on purpose returns with an older label; deleting it again
+// is one click, while a lost preset could not be rebuilt.
+export function mergeLayoutPresets(current, incoming) {
+  const kept = Array.isArray(current) ? current : [];
+  const ids = new Set(kept.map(p => p && p.id));
+  const extra = (Array.isArray(incoming) ? incoming : []).filter(p => p && !ids.has(p.id));
+  return [...kept, ...extra];
+}
+
 // The copy count is a whole number from 1 to the cap sheet-layout.js sets,
 // which arrives as ctx.copiesMax. Anything else prints one copy, and a count
 // over the cap prints the cap.

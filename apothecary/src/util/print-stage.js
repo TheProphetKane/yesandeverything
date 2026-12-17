@@ -131,6 +131,39 @@ export function flushPrintStage() {
   }
 }
 
+// Fits a list of autofit nodes. A sheet holds up to a hundred copies of the
+// same front and back, and fitting each one from scratch made every
+// keystroke with the print preview open take over a second. Card interiors
+// whose markup is the same before the fit come to the same fit, so only the
+// first of each is fitted and the others take its fitted markup, its class
+// and its fit flag. A node inside a card in the list is fitted by that card.
+export function fitNodes(nodes, fit) {
+  const list = Array.from(nodes || []);
+  const isCard = el => !!(el && el.dataset && el.dataset.autofit === 'card');
+  const cards = new Set(list.filter(isCard));
+  // Read before any copy replaces a card's children.
+  const loose = list.filter(el => {
+    if (cards.has(el)) return false;
+    const host = el && typeof el.closest === 'function' ? el.closest('[data-autofit="card"]') : null;
+    return !(host && cards.has(host));
+  });
+  const fitted = new Map();
+  for (const el of cards) {
+    const key = el.className + '\n' + el.innerHTML;
+    const done = fitted.get(key);
+    if (!done) {
+      fit(el);
+      fitted.set(key, el);
+      continue;
+    }
+    el.className = done.className;
+    el.innerHTML = done.innerHTML;
+    if (done.dataset.fit != null) el.dataset.fit = done.dataset.fit;
+    else delete el.dataset.fit;
+  }
+  loose.forEach(el => fit(el));
+}
+
 // v1.1.1 print fidelity: fit the print-stage's own autofit nodes directly.
 // The stage is display:none on screen, where scrollWidth reads 0, so it is
 // made measurable offscreen for the fit pass and restored after - the same
@@ -146,7 +179,7 @@ function fitPrintStage(mounts, autofitFn) {
   const prev = stage.getAttribute('style') || '';
   stage.style.cssText = `${prev};display:flex !important;position:fixed !important;left:-10000px !important;top:0 !important;z-index:-1;`;
   try {
-    fits.forEach(el => autofitFn(el));
+    fitNodes(fits, autofitFn);
   } finally {
     if (prev) stage.setAttribute('style', prev);
     else stage.removeAttribute('style');

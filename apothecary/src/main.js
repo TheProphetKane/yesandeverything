@@ -192,6 +192,7 @@ async function main() {
   if (savedMount) mountSavedLabels(savedMount, state, {
     listSaved, saveLabel, loadLabel, deleteLabel, duplicateLabel, renameLabel,
     normalize: (snap) => normalizeState(snap, migrateCtx),
+    mergeLayoutPresets: migrateMod.mergeLayoutPresets,
   });
 
   mountEditor(document.querySelector('[data-editor]'), {
@@ -219,9 +220,12 @@ async function main() {
     // back as a static import in editor.js.
     rankSuggestions,
     ACCENT_SWATCHES, ITEM_COLOR_PRESETS, ITEM_GLOW_PRESETS,
+    // Reset clears the label's fields. The layout presets are the person's,
+    // so they stay (migrate.js mergeLayoutPresets).
     onReset: () => {
+      const presets = migrateMod.mergeLayoutPresets(state.get().layoutPresets, []);
       clearState();
-      state.set(defaultState(TEMPLATES, DEFAULT_TEMPLATE_ID, herbDB));
+      state.set({ ...defaultState(TEMPLATES, DEFAULT_TEMPLATE_ID, herbDB), layoutPresets: presets });
     },
   });
   document.removeEventListener('yaa:storage-error', holdStorageError);

@@ -97,6 +97,25 @@ export const LAYOUT_RULES = {
 
 const LAYOUT_CLASSES = Object.keys(LAYOUT_RULES);
 
+// What the PNG holds. A sheet exports whole pages, as it prints. A plain
+// print (one copy, no stock) used to export the same 8.5in-wide page strip:
+// a Medium label came out 1632 by 384 pixels with three quarters of it
+// blank, at 192 dots per inch. Export PNG is how a label goes into another
+// document, so a plain export is now cropped to the card, or to the front
+// and back with the print's gap between them, and drawn at 300 dots per
+// inch. A sheet keeps scale 2: a hundred Extra Large copies already pass
+// the browser's canvas limit there, and a higher scale would only fail
+// sooner.
+export const PLAIN_EXPORT_SCALE = 300 / 96;
+export const SHEET_EXPORT_SCALE = 2;
+export function exportFrame(layoutClass) {
+  const layout = LAYOUT_RULES[layoutClass] || LAYOUT_RULES['layout-single'];
+  if (layoutClass === 'layout-sheet') {
+    return { width: '8.5in', padding: layout.padding, gap: layout.gap, flexDirection: layout.flexDirection, scale: SHEET_EXPORT_SCALE, cardMargin: null };
+  }
+  return { width: 'max-content', padding: '0', gap: '0.15in', flexDirection: layout.flexDirection, scale: PLAIN_EXPORT_SCALE, cardMargin: '0' };
+}
+
 function stageLayoutClass(stage) {
   return LAYOUT_CLASSES.find(c => stage.classList.contains(c)) || 'layout-single';
 }
@@ -121,6 +140,62 @@ export const PRINT_STAGE_RULES = `
     -webkit-print-color-adjust: exact;
   }
 `;
+
+// A symbol with a picked colour is a box painted that colour and cut to the
+// symbol's shape by a CSS mask (styles/label.css .lbl-symbol-tint).
+// html2canvas 1.4.1 draws no masks, so the export showed a solid square of
+// the colour where the symbol should be. Before the capture, each tint is
+// drawn here as a picture: the symbol PNG fitted into a square the way
+// mask-size: contain fits it, then filled with the colour wherever the PNG
+// is opaque, the same alpha the mask reads. In html2canvas's copy of the
+// page the masked box is swapped for that picture, and the black silhouette
+// under it is hidden, since the tint covers it on screen and on paper.
+async function tintPicture(src, color) {
+  const img = new Image();
+  img.src = src;
+  await img.decode();
+  const side = Math.max(img.naturalWidth, img.naturalHeight, 1);
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = side;
+  const g = canvas.getContext('2d');
+  const k = Math.min(side / img.naturalWidth, side / img.naturalHeight);
+  const w = img.naturalWidth * k, h = img.naturalHeight * k;
+  g.drawImage(img, (side - w) / 2, (side - h) / 2, w, h);
+  g.globalCompositeOperation = 'source-in';
+  g.fillStyle = color;
+  g.fillRect(0, 0, side, side);
+  return canvas.toDataURL('image/png');
+}
+
+// One picture per tint on the stage, in document order, or null where the
+// symbol would not load (that tint is left as it was).
+export async function symbolTintPictures(stage) {
+  const tints = Array.from(stage.querySelectorAll('.lbl-symbol-tint'));
+  return Promise.all(tints.map(async (el) => {
+    const base = el.parentElement && el.parentElement.querySelector('.lbl-symbol-img');
+    const color = el.style.backgroundColor;
+    if (!base || !color) return null;
+    try { return await tintPicture(base.src, color); } catch { return null; }
+  }));
+}
+
+// Run on html2canvas's copy of the document, whose print stage holds the
+// same tints in the same order.
+export function swapSymbolTints(doc, pictures) {
+  const tints = Array.from(doc.querySelectorAll('#print-stage .lbl-symbol-tint'));
+  tints.forEach((el, i) => {
+    const url = pictures[i];
+    if (!url) return;
+    const img = doc.createElement('img');
+    img.className = 'lbl-symbol-tint-export';
+    img.alt = '';
+    img.src = url;
+    img.style.cssText = 'position:absolute;left:0;top:0;width:100%;height:100%;';
+    const base = el.parentElement && el.parentElement.querySelector('.lbl-symbol-img');
+    if (base) base.style.visibility = 'hidden';
+    el.replaceWith(img);
+  });
+}
 
 // The one line a person sees when an export fails. It used to be
 // "See console for details", which told nobody without a developer console
@@ -162,10 +237,11 @@ export async function exportPng(filename = 'apothecary-label.png') {
   // Snapshot inline style for restore afterwards.
   const prev = stage.getAttribute('style') || '';
 
-  const layout = LAYOUT_RULES[stageLayoutClass(stage)] || LAYOUT_RULES['layout-single'];
+  const frame = exportFrame(stageLayoutClass(stage));
 
-  // Stage visible but offscreen, carrying the @media print box and whichever
-  // flex-direction pickPlainLayout's class calls for.
+  // Stage visible but offscreen, carrying whichever flex-direction
+  // pickPlainLayout's class calls for, in the frame exportFrame gives it: the
+  // page box for a sheet, the cards and nothing more for a plain print.
   //
   // height is the one deliberate departure from the stylesheet, which pins
   // 11in. A PNG is a single image, so layout-separate (one card per printed
@@ -177,11 +253,11 @@ export async function exportPng(filename = 'apothecary-label.png') {
     position: fixed !important;
     left: -10000px !important;
     top: 0 !important;
-    width: 8.5in;
+    width: ${frame.width};
     height: auto;
-    padding: ${layout.padding};
-    gap: ${layout.gap};
-    flex-direction: ${layout.flexDirection};
+    padding: ${frame.padding};
+    gap: ${frame.gap};
+    flex-direction: ${frame.flexDirection};
     align-items: flex-start;
     justify-content: flex-start;
     background: white;
@@ -192,15 +268,20 @@ export async function exportPng(filename = 'apothecary-label.png') {
   // cannot reach them. A temporary stylesheet can, and comes out again in the
   // finally below.
   const sheet = document.createElement('style');
-  sheet.textContent = PRINT_STAGE_RULES;
+  // A cropped plain export drops the page margin layout-separate gives each
+  // card, so the image ends at the card's edge.
+  sheet.textContent = PRINT_STAGE_RULES + (frame.cardMargin === null ? ''
+    : `\n  #print-stage .label-card { margin: ${frame.cardMargin} !important; }\n`);
   document.head.appendChild(sheet);
 
   try {
+    const tintPictures = await symbolTintPictures(stage);
     const canvas = await window.html2canvas(stage, {
       backgroundColor: '#ffffff',
-      scale: 2,
+      scale: frame.scale,
       useCORS: true,
       logging: false,
+      onclone: (doc) => swapSymbolTints(doc, tintPictures),
     });
     const link = document.createElement('a');
     link.download = filename.replace(/[^a-zA-Z0-9._-]/g, '_').toLowerCase();

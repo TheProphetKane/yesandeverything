@@ -29,6 +29,7 @@ export function mountSavedLabels(root, state, ctx) {
   const {
     listSaved, saveLabel, loadLabel, deleteLabel, duplicateLabel, renameLabel,
     normalize = (s) => s,
+    mergeLayoutPresets = (cur) => cur,
   } = ctx;
   root.innerHTML = `
     <div class="saved-panel">
@@ -104,7 +105,13 @@ export function mountSavedLabels(root, state, ctx) {
       const entry = loadLabel(id);
       // Clone before normalizing: normalize mutates, and the stored entry
       // should keep its original bytes until the user explicitly re-saves.
-      if (entry) state.set(normalize(structuredClone(entry.state)));
+      // The layout presets are the person's, not the label's, so the current
+      // list stays and the snapshot can only add to it.
+      if (entry) {
+        const next = normalize(structuredClone(entry.state));
+        next.layoutPresets = mergeLayoutPresets(state.get().layoutPresets, next.layoutPresets);
+        state.set(next);
+      }
     } else if (act === 'duplicate') {
       const copy = duplicateLabel(id);
       refresh();

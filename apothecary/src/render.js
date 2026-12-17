@@ -41,7 +41,7 @@ const {
 // module never imports this file back. flushPrintStage is re-exported here,
 // where main.js and the tests import it.
 const {
-  printPreviewHtml, markPrintStageDirty, discardPendingPrintStage, flushPrintStage,
+  printPreviewHtml, markPrintStageDirty, discardPendingPrintStage, flushPrintStage, fitNodes,
 } = await import('./util/print-stage.js' + ESC_V);
 export { flushPrintStage };
 
@@ -52,7 +52,7 @@ function wavyDivider(color) {
 }
 
 function backDividerSvg(color) {
-  return `<svg width="240" height="2" viewBox="0 0 240 2" xmlns="http://www.w3.org/2000/svg">
+  return `<svg class="back-divider" width="240" height="2" viewBox="0 0 240 2" xmlns="http://www.w3.org/2000/svg">
     <line x1="0" y1="1" x2="240" y2="1" stroke="${color}" stroke-width="0.5" opacity="0.6"/>
   </svg>`;
 }
@@ -66,7 +66,15 @@ function runeItem(rune, color, glow) {
   </div>`;
 }
 
-function parchmentSvg(theme) {
+// grainOn false keeps the grain filter defined but off. An opaque texture
+// covers the gradient completely, yet Chrome and Edge still turned the
+// filtered rect into a picture of each card, about 0.5 MB apiece, so a full
+// Avery 5160 sheet printed at 10.5 MB. handleImageError switches the grain
+// back on if that texture fails to load and the gradient shows after all.
+function parchmentSvg(theme, grainOn = true) {
+  const grain = theme.paperGrain
+    ? (grainOn ? 'filter="url(#paperGrain)"' : 'data-grain="url(#paperGrain)"')
+    : '';
   return `<svg class="parchment-bg" xmlns="http://www.w3.org/2000/svg" preserveAspectRatio="none">
     <defs>
       <radialGradient id="parchGrad" cx="50%" cy="50%" r="70%">
@@ -79,7 +87,7 @@ function parchmentSvg(theme) {
         <feBlend in="SourceGraphic" mode="multiply"/>
       </filter>` : ''}
     </defs>
-    <rect width="100%" height="100%" fill="url(#parchGrad)" ${theme.paperGrain ? 'filter="url(#paperGrain)"' : ''}/>
+    <rect width="100%" height="100%" fill="url(#parchGrad)" ${grain}/>
   </svg>`;
 }
 
@@ -111,12 +119,13 @@ export function parchmentBg(state, theme, ctx, variant = 'print') {
 
   const textures = ctx.parchmentTextures || [];
   const slot = textures.find(t => t.id === id);
-  const svg = parchmentSvg(theme);
   let html;
   if (!slot || !slot.file) {
-    html = svg;
+    html = parchmentSvg(theme);
   } else {
     const op = (typeof slot.opacity === 'number') ? slot.opacity : 1;
+    // Slots 12 to 16 are translucent and show the grain through them.
+    const svg = parchmentSvg(theme, op < 1);
     // v0.15: per-slot scale override for textures that sit too narrow inside
     // the label and leak white on the edges. scale > 1 overruns the box;
     // overflow on the parent clips it cleanly. Default 1.
@@ -202,12 +211,14 @@ function ingredientSlug(name) {
 // Section card factory for back-style labeled text blocks.
 // v0.11: title is optional - when empty, just the body renders (no title row).
 // v0.15: instance carries optional per-instance color + glow.
-function sectionCard(title, body, titleColor, bodyColor, glow) {
+// give marks a descriptive section the card fit may cut when the card runs
+// out of room (src/util/autofit.js fitCard). Cautions never carry it.
+function sectionCard(title, body, titleColor, bodyColor, glow, give = false) {
   const titleHtml = title
     ? `<div class="back-section-title" style="color:${titleColor}${glow ? `;text-shadow:${textGlow(glow)}` : ''}">${esc(title)}</div>`
     : '';
   const bodyStyle = `color:${bodyColor}${glow ? `;text-shadow:${textGlow(glow)}` : ''}`;
-  return `<div class="back-section${title ? '' : ' back-section--no-title'}">
+  return `<div class="back-section${title ? '' : ' back-section--no-title'}"${give ? ' data-give' : ''}>
     ${titleHtml}
     <div class="back-section-body" style="${bodyStyle}">${esc(body)}</div>
   </div>`;
@@ -260,9 +271,13 @@ export const ITEM_RENDERERS = {
     // a color (inst.color set), an additional masked tint overlay paints on
     // top to recolor. Without an explicit color the tint is omitted so we
     // never replace a working black silhouette with a possibly-broken mask.
+    // The mask's address sits in the style attribute itself, so the browser
+    // resolves it against the page. Passed through a custom property it was
+    // resolved against styles/label.css, where var() is read, and fetched
+    // styles/data/symbols/, which does not exist, so the pick showed nothing.
     const filterStyle = glow ? ` style="filter:${imageGlow(glow)}"` : '';
     const tint = customColor
-      ? `<div class="lbl-symbol-tint" style="--symbol-url:url('${url}');background-color:${customColor}"></div>`
+      ? `<div class="lbl-symbol-tint" style="-webkit-mask-image:url('${url}');mask-image:url('${url}');background-color:${customColor}"></div>`
       : '';
     return `<div class="lbl-symbol"${filterStyle}>
       <img class="lbl-symbol-img" src="${url}" alt="" data-fallback="hide-parent"/>
@@ -337,14 +352,14 @@ export const ITEM_RENDERERS = {
     const t = titleFor(s, 'back-desc-full');
     const color = (inst && inst.color) || ctx.theme.descColor;
     const glow  = instanceGlow(inst);
-    if (t) return sectionCard(t, s.descFull, instanceColor(s, inst), color, glow);
-    return `<div class="back-desc-full" style="color:${color}${glow ? `;text-shadow:${textGlow(glow)}` : ''}">${esc(s.descFull)}</div>`;
+    if (t) return sectionCard(t, s.descFull, instanceColor(s, inst), color, glow, true);
+    return `<div class="back-desc-full" data-give style="color:${color}${glow ? `;text-shadow:${textGlow(glow)}` : ''}">${esc(s.descFull)}</div>`;
   },
-  historic:  (s, ctx, inst) => sectionCard(titleFor(s, 'historic'),  s.historicUses, instanceColor(s, inst), ctx.theme.descColor, instanceGlow(inst)),
+  historic:  (s, ctx, inst) => sectionCard(titleFor(s, 'historic'),  s.historicUses, instanceColor(s, inst), ctx.theme.descColor, instanceGlow(inst), true),
   notes:     (s, ctx, inst) => sectionCard(titleFor(s, 'notes'),     [s.compounds, s.cautions].filter(Boolean).join(' '), instanceColor(s, inst), ctx.theme.descColor, instanceGlow(inst)),
   compounds: (s, ctx, inst) => sectionCard(titleFor(s, 'compounds'), s.compounds, instanceColor(s, inst), ctx.theme.descColor, instanceGlow(inst)),
   cautions:  (s, ctx, inst) => sectionCard(titleFor(s, 'cautions'),  s.cautions,  instanceColor(s, inst), ctx.theme.descColor, instanceGlow(inst)),
-  pairings:  (s, ctx, inst) => sectionCard(titleFor(s, 'pairings'),  s.pairings,  instanceColor(s, inst), ctx.theme.descColor, instanceGlow(inst)),
+  pairings:  (s, ctx, inst) => sectionCard(titleFor(s, 'pairings'),  s.pairings,  instanceColor(s, inst), ctx.theme.descColor, instanceGlow(inst), true),
 };
 
 // Migration aliases: old item keys still in saved state map to new ones at
@@ -527,9 +542,7 @@ function previewCardHtml({ state, fullCtx, designSize, phys, side, zones, theme,
         ">
           ${parchmentBg(state, theme, fullCtx, 'screen')}
           ${borderSvg(state.accent, theme, designSize, state.borderStyle)}
-          <div class="label-interior label-interior--${side}" style="width:${designW}in; height:${designH}in;">
-            ${zonesHtml(zones, state, fullCtx)}
-          </div>
+          ${interiorHtml({ state, fullCtx, designW, designH, side, zones, theme })}
         </div>
       </div>
     </div>
@@ -547,11 +560,52 @@ function previewCardHtml({ state, fullCtx, designSize, phys, side, zones, theme,
 const PRINT_QUALIFIER_TEXT = 'Folklore and general reference, not medical advice. Consult a professional before ingesting anything.';
 const INTERACTION_ITEM_KEYS = new Set(['compounds', 'cautions', 'notes']); // notes merges compounds + cautions text
 
-function zonesCarryInteractionInfo(zones) {
+function zonesCarryKeys(zones, keys) {
   return (zones || []).some(z => (z.items || []).some(raw => {
     const key = normalizeItem(raw).key;
-    return key && INTERACTION_ITEM_KEYS.has(resolveItemKey(key));
+    return key && keys.has(resolveItemKey(key));
   }));
+}
+function zonesCarryInteractionInfo(zones) {
+  return zonesCarryKeys(zones, INTERACTION_ITEM_KEYS);
+}
+// What the fit notice may say about the back. The cautions print on the back
+// only when one of its zones holds the cautions item or the notes item, which
+// carries the cautions after the compounds, so the notice says they print
+// whole only then: moved to the front, they are not on the back at all. The
+// not-medical-advice strip sits under the back's interior whenever the back
+// carries interaction text, and a back that runs over runs into it first.
+const CAUTION_ITEM_KEYS = new Set(['cautions', 'notes']);
+export function backFitFacts(zones, state) {
+  return {
+    cautions: !!(state && String(state.cautions ?? '').trim()) && zonesCarryKeys(zones, CAUTION_ITEM_KEYS),
+    strip: zonesCarryInteractionInfo(zones),
+  };
+}
+
+// The qualifier has its own strip along the bottom, inside the border, in
+// the theme's darkest ink (shopColor). Against each parchment's mean colour,
+// averaged over every pixel of its screen copy and laid at the slot's
+// opacity over the gradient's darker stop, that ink reads 7.08 to 1 at
+// worst (parchment-04) and 14.48 to 1 at best (parchment-06), with 9.32 on
+// parchment-14. The line used to lie over the last two lines of the
+// cautions in the page's cream (it set no colour of its own and inherited
+// the editor's), and the preview never drew it. Now the interior stops
+// short of the strip, so the card fit (src/util/autofit.js fitCard) keeps
+// every line above it where the text can give way, and the preview shows
+// the strip so it fits the same way the print does. Two lines of 6px type
+// at a line height of 1.1 take 13.2px.
+export const QUALIFIER_STRIP_PX = 14;
+function interiorHtml({ state, fullCtx, designW, designH, side, zones, theme }) {
+  const strip = zonesCarryInteractionInfo(zones);
+  const height = strip ? `calc(${designH}in - ${QUALIFIER_STRIP_PX}px)` : `${designH}in`;
+  const qualifier = strip
+    ? `<div class="print-qualifier" style="color:${theme.shopColor}; height:${QUALIFIER_STRIP_PX}px">${esc(PRINT_QUALIFIER_TEXT)}</div>`
+    : '';
+  return `<div class="label-interior label-interior--${side}" data-autofit="card" style="width:${designW}in; height:${height};">
+          ${zonesHtml(zones, state, fullCtx)}
+        </div>
+        ${qualifier}`;
 }
 
 // rect, when given, places the card absolutely on a sheet page at that
@@ -563,9 +617,6 @@ function printCardHtml({ state, fullCtx, designSize, phys, side, zones, theme, r
   const cardW = rect ? rect.w : phys.wIn;
   const cardH = rect ? rect.h : phys.hIn;
   const physicalScale = cardW / designW;
-  const qualifier = zonesCarryInteractionInfo(zones)
-    ? `<div class="print-qualifier">${esc(PRINT_QUALIFIER_TEXT)}</div>`
-    : '';
   const size = rect
     ? `position:absolute; left:${inches(rect.x)}; top:${inches(rect.y)}; width:${inches(cardW)}; height:${inches(cardH)};`
     : `
@@ -581,10 +632,7 @@ function printCardHtml({ state, fullCtx, designSize, phys, side, zones, theme, r
       ">
         ${parchmentBg(state, theme, fullCtx, variant)}
         ${borderSvg(state.accent, theme, designSize, state.borderStyle)}
-        <div class="label-interior label-interior--${side}" style="width:${designW}in; height:${designH}in;">
-          ${zonesHtml(zones, state, fullCtx)}
-        </div>
-        ${qualifier}
+        ${interiorHtml({ state, fullCtx, designW, designH, side, zones, theme })}
       </div>
     </div>
   `;
@@ -617,11 +665,22 @@ export function handleImageError(ev) {
     img.src = full;
   } else if (mode === 'full' || mode === 'remove') {
     reportImageFailure(img);
+    restoreGrain(img);
     img.remove();
   } else if (mode === 'hide-parent' && img.parentElement) {
     reportImageFailure(img);
     img.parentElement.style.display = 'none';
   }
+}
+
+// A texture that will not load leaves the gradient showing, so the grain an
+// opaque texture kept switched off comes back on.
+function restoreGrain(img) {
+  const parent = img.parentElement;
+  const rect = parent && typeof parent.querySelector === 'function'
+    ? parent.querySelector('svg.parchment-bg rect[data-grain]')
+    : null;
+  if (rect) rect.setAttribute('filter', rect.getAttribute('data-grain'));
 }
 
 // Once the fallback has run the image is gone for good, so the status line
@@ -706,6 +765,7 @@ export function render(state, mounts, ctx) {
   const previewCards = [
     previewSection('front', 'Front', frontOpen, frontCard),
     ...(showBack ? [previewSection('back', 'Back', backOpen, backCard)] : []),
+    '<p class="desc-hint fit-notice" data-fit-notice role="status" hidden></p>',
   ].join('');
 
   // Preview wrapper sizes itself off the design width when at least one
@@ -744,8 +804,9 @@ export function render(state, mounts, ctx) {
   });
 
   // The print-stage rebuild and its fit pass (fitPrintStage forces the stage
-  // visible for layout measurement) can build up to a hundred cards and
-  // autofit each one. The stage is invisible on screen until the user prints
+  // visible for layout measurement) can build up to a hundred cards, and
+  // fitNodes fits one of each side and copies it to the rest. The stage is
+  // invisible on screen until the user prints
   // or exports, so a state change only marks it out of date and keeps the
   // latest arguments. flushPrintStage, which runs before printLabel,
   // exportPng and the browser's beforeprint event, builds it then, and only
@@ -754,10 +815,12 @@ export function render(state, mounts, ctx) {
     markPrintStageDirty({ mounts, state, fullCtx, tmpl, phys, frontZones, backZones, showBack, cardCount, theme, ctx, sheet, printCardHtml });
   }
 
+  const backFacts = backFitFacts(backZones, state);
   const fits = [mounts.preview, mounts.printPreview].filter(Boolean)
     .flatMap(m => Array.from(m.querySelectorAll('[data-autofit]')));
   if (fontsReady) {
-    fits.forEach(el => ctx.autofitText(el));
+    fitNodes(fits, ctx.autofitText);
+    noteCardFit(mounts.preview, state.sizeId, backFacts);
   } else {
     // Every render before the fonts land queues its own .then holding that
     // render's NodeList. A later render replaces the preview's innerHTML, so
@@ -765,9 +828,58 @@ export function render(state, mounts, ctx) {
     // the render that owns the live nodes autofits them itself.
     document.fonts.ready.then(() => {
       fontsReady = true;
-      fits.forEach(el => { if (el.isConnected) ctx.autofitText(el); });
+      fitNodes(fits.filter(el => el.isConnected), ctx.autofitText);
+      noteCardFit(mounts.preview, state.sizeId, backFacts);
     });
   }
+}
+
+// One plain sentence under the preview when the card fit had to cut text
+// (src/util/autofit.js fitCard), since the cut copy is what prints. The
+// preview, the print and the export come to the same fit.
+//
+// The advice depends on the size. Every size of a template lays the label
+// out in the same design space and scales it, so Medium, Large and Extra
+// Large reach the same fit on every herb, and so do Mini and Small. What
+// changes is the type: Mini and Small set the label in the wider upright
+// Cinzel (styles/label.css), so there Medium holds more. From Medium up a
+// larger size only prints the same text bigger, and the way to show more is
+// a shorter field or one field fewer on the back.
+const SMALL_TYPE_SIZES = new Set(['mini', 'small']);
+// The front's zones are centred, so text that will not fit there runs into
+// the border at the top and the bottom both, or squeezes the two-line
+// description until it is clipped, and the notice names the front.
+// back comes from backFitFacts. With nothing known the notice claims the
+// least: no word on the cautions, and a back that runs over runs off the card.
+export function fitNotice(fit, sizeId, side = 'back', back = {}) {
+  const small = SMALL_TYPE_SIZES.has(sizeId);
+  const face = side === 'front' ? 'front' : 'back';
+  const fewer = `shorten a field or move one off the ${face}`;
+  if (fit === 'cut') {
+    return `The ${face} is too full for this size, so its descriptive text is cut, longest first. `
+      + (face === 'back' && back.cautions ? 'The cautions print whole. ' : '')
+      + (small ? 'Medium holds more.' : `To show more, ${fewer}.`);
+  }
+  if (fit === 'over') {
+    const what = face === 'back'
+      ? 'The back is too full for this size even with the descriptive text cut, so its last lines run '
+        + (back.strip ? 'into the not-medical-advice line or off the card. ' : 'off the card. ')
+      : 'The front is too full for this size, so some of its text is clipped or runs into the border. ';
+    return what + (small ? `Choose Medium, or ${fewer}.` : `${fewer[0].toUpperCase()}${fewer.slice(1)}.`);
+  }
+  return '';
+}
+export function noteCardFit(preview, sizeId, back = {}) {
+  if (!preview || typeof preview.querySelector !== 'function') return;
+  const note = preview.querySelector('[data-fit-notice]');
+  if (!note) return;
+  const lines = ['front', 'back'].map(side => {
+    const fits = Array.from(preview.querySelectorAll(`.label-interior--${side}[data-fit]`)).map(el => el.dataset.fit);
+    const worst = fits.includes('over') ? 'over' : fits.includes('cut') ? 'cut' : null;
+    return worst ? fitNotice(worst, sizeId, side, back) : '';
+  }).filter(Boolean);
+  note.textContent = lines.join(' ');
+  note.hidden = !lines.length;
 }
 
 // A side reads as collapsed when its flag is true. The print page preview
