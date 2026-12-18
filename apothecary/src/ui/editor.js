@@ -4,7 +4,9 @@
 // their own modules: src/ui/title-editor.js, src/ui/custom-items.js,
 // src/ui/layout-presets.js, src/ui/layout-designer.js and
 // src/ui/illustration-picker.js (this file used to carry all seven mounters
-// directly and had grown to 1642 lines, 2.6x render.js).
+// directly and had grown to 1642 lines, 2.6x render.js). The herb suggestion
+// list lives in src/ui/herb-autocomplete.js and the field sync from the
+// state in src/ui/editor-sync.js.
 //
 // v0.11: editor reorganized into four collapsible accordion sections so the
 // UI scales. New customization surface area: per-section title editing +
@@ -45,6 +47,9 @@ const [
   sheetGeom,
   { writeStatus },
   { exactHerb, sourcesMarkup },
+  { mountHerbAutocomplete },
+  { mountEditorSync, counterUpdate },
+  { askConfirm, askText, showNotice },
 ] = await Promise.all([
   import('../util/escape-html.js' + ESC_V),
   import('./title-editor.js' + ESC_V),
@@ -72,6 +77,13 @@ const [
   // The Sources disclosure under the herb field: the exact record match and
   // its escaped citation markup (PROJECT_SPEC.md section 4.1).
   import('../util/herb-sources.js' + ESC_V),
+  // The herb field's suggestion list, and the field sync from the state.
+  import('./herb-autocomplete.js' + ESC_V),
+  import('./editor-sync.js' + ESC_V),
+  // The in-page confirm and text prompts that stand in for the browser's
+  // confirm() and prompt(); custom-items.js and layout-presets.js get them
+  // through deps.
+  import('./dialog.js' + ESC_V),
 ]);
 
 // Runs a sub-panel mounter and contains a throw to that one panel instead of
@@ -449,67 +461,10 @@ export function mountEditor(root, ctx) {
 
   wireAccordion(root);
 
-  // --- Herb autocomplete (unchanged from v0.10) ---
+  // The herb suggestion list mounts from src/ui/herb-autocomplete.js after
+  // the field's own listener below, so herbName is stored first.
   const autocompleteRoot = root.querySelector('[data-herb-autocomplete]');
   const suggestList      = root.querySelector('[data-herb-suggestions]');
-  const titleCase = (s) => s.replace(/(^|\s)\w/g, c => c.toUpperCase());
-
-  const searchIndex = [];
-  for (const k of Object.keys(herbDB)) {
-    searchIndex.push({ display: titleCase(k), canonical: k, latin: herbDB[k].latin ?? '', alias: false });
-  }
-  if (aliasMap) {
-    for (const k of Object.keys(aliasMap)) {
-      const canon = aliasMap[k];
-      if (herbDB[canon]) {
-        searchIndex.push({ display: titleCase(k), canonical: canon, latin: herbDB[canon].latin ?? '', alias: true });
-      }
-    }
-  }
-  searchIndex.sort((a, b) => a.display.localeCompare(b.display));
-
-  let suggestionIdx = -1;
-  let activeSuggestions = [];
-
-  // Scoring lives in src/util/suggest.js so it can run
-  // without a DOM and carry its own test coverage; this wrapper just gives
-  // it the editor's live search index.
-  function filterSuggestions(q) {
-    return rankSuggestions(q, searchIndex);
-  }
-
-  function renderSuggestions(items) {
-    activeSuggestions = items;
-    suggestionIdx = -1;
-    if (items.length === 0) { suggestList.hidden = true; return; }
-    suggestList.innerHTML = items.map((it, i) => {
-      const latin = it.latin ? `<span class="herb-suggest__latin">${esc(it.latin)}</span>` : '';
-      const aliasTag = it.alias ? '<span class="herb-suggest__alias">alias</span>' : '';
-      return `<li class="herb-suggest" role="option" data-idx="${i}" data-canonical="${esc(it.canonical)}">
-        <span class="herb-suggest__name">${esc(it.display)}</span>${latin}${aliasTag}
-      </li>`;
-    }).join('');
-    suggestList.hidden = false;
-  }
-
-  function highlightSuggestion(idx) {
-    suggestionIdx = idx;
-    suggestList.querySelectorAll('.herb-suggest').forEach((el, i) => {
-      el.classList.toggle('is-active', i === idx);
-      if (i === idx) el.scrollIntoView({ block: 'nearest' });
-    });
-  }
-
-  function selectSuggestion(idx) {
-    const item = activeSuggestions[idx];
-    if (!item) return;
-    herbInput.value = item.display;
-    state.set({ herbName: item.display });
-    const h = lookupHerb(item.canonical);
-    if (h) state.set({ botanical: h.botanical, icon: h.icon ?? null });
-    suggestList.hidden = true;
-    herbInput.focus();
-  }
 
   // --- Selects ---
   {
@@ -648,7 +603,7 @@ export function mountEditor(root, ctx) {
   const deps = {
     ITEM_LABELS, ALL_ITEM_KEYS, BORDER_STYLES, BORDER_STYLE_LABELS,
     makeZone, ZONE_LAYOUT_MODES, ZONE_WIDTHS, defaultLayout, DEFAULT_SECTION_TITLES,
-    FACTORY_PRESETS, esc, preserveScroll, layoutOps, isWellFormedLayout,
+    FACTORY_PRESETS, esc, preserveScroll, layoutOps, isWellFormedLayout, askConfirm, askText,
     ITEM_COLOR_PRESETS, ITEM_GLOW_PRESETS,
   };
   // Each mounter used to run back to back with no try/catch, so one throw
@@ -672,81 +627,13 @@ export function mountEditor(root, ctx) {
     state.set({ customItems: items, layout });
   });
 
-  function syncFromState() {
-    const s = state.get();
-    herbInput.value  = s.herbName;
-    latinInput.value = s.latin;
-    propsInput.value = s.props;
-    descInput.value  = s.description;
-    symbolSel.value  = s.symbol;
-    const currentParch = s.parchmentTexture ?? 'gradient';
-    parchPicker.querySelectorAll('.parchment-tile').forEach(tile => {
-      tile.classList.toggle('is-selected', tile.dataset.parchmentId === currentParch);
-      tile.setAttribute('aria-checked', tile.dataset.parchmentId === currentParch ? 'true' : 'false');
-    });
-    borderPicker.querySelectorAll('.border-tile').forEach(tile => {
-      tile.classList.toggle('is-selected', tile.dataset.borderStyle === (s.borderStyle ?? 'celtic'));
-      tile.setAttribute('aria-checked', tile.dataset.borderStyle === (s.borderStyle ?? 'celtic') ? 'true' : 'false');
-    });
-    templateSel.value = s.templateId;
-    fillSizes(s.templateId);
-    sizeSel.value    = s.sizeId;
-    syncSheetControls(s);
-    syncHerbSources(s);
-    colorPicker.value = s.accent;
-    // normalizeState pads runes to exactly 3, but guard anyway: a malformed
-    // snapshot reaching here must not throw and take the whole sync down.
-    const runes = Array.isArray(s.runes) ? s.runes : [];
-    for (let i = 0; i < 3; i++) {
-      runeChar[i].value = runes[i]?.c ?? '';
-      runeMean[i].value = runes[i]?.m ?? '';
-    }
-    backToggle.checked = !!s.backEnabled;
-    backFieldsBox.hidden = !s.backEnabled;
-    descFullInput.value  = s.descFull ?? '';
-    historicInput.value  = s.historicUses ?? '';
-    compoundsInput.value = s.compounds ?? '';
-    cautionsInput.value  = s.cautions  ?? '';
-    pairingsInput.value  = s.pairings ?? '';
-    updateAllCounters();
-    updateSwatchSelection();
-  }
-
-  // The Sources disclosure lists the citations of the herb the field names
-  // exactly, and hides for a herb with none. Rebuilt only when the named
-  // record changes, so typing elsewhere keeps it open or closed as left.
-  let sourcesFor;
-  function syncHerbSources(s) {
-    const match = exactHerb(herbDB, aliasMap, s.herbName);
-    const key = match ? match.key : null;
-    if (key === sourcesFor) return;
-    sourcesFor = key;
-    const markup = sourcesMarkup(match, esc);
-    herbSources.innerHTML = markup;
-    herbSources.open = false;
-    herbSources.hidden = !markup;
-  }
-
-  // The page settings shown are the current label kind's own. A stock
-  // fixes the paper, so the paper list is locked while one is picked, and
-  // the summary line says what the print will hold.
-  function syncSheetControls(s) {
-    const page = sheetGeom.pageForTemplate(s.printPage, s.templateId);
-    const copies = sheetGeom.clampCopies(s.printCopies ?? 1);
-    if (document.activeElement !== copiesInput) copiesInput.value = String(copies);
-    // A sheet of copies prints from the same button, so its wording follows
-    // the count. The Ctrl/Cmd+P line in index.html covers both.
-    const printText = sheetGeom.printButtonLabel(copies);
-    if (printBtn.textContent !== printText) printBtn.textContent = printText;
-    stockSel.value = page.stockId ?? '';
-    paperSel.value = page.paperId;
-    paperSel.disabled = !!page.stockId;
-    const t = templates[s.templateId] ?? tmpl;
-    const size = t.sizes.find(z => z.id === s.sizeId) ?? t.sizes.find(z => z.id === t.defaultSize) ?? t.sizes[0];
-    const cardCount = s.backEnabled && (s.layout?.back?.length ?? 0) > 0 ? 2 : 1;
-    const layout = sheetGeom.sheetLayout({ label: size, cardCount, paperId: page.paperId, stockId: page.stockId, copies });
-    sheetSummary.textContent = sheetGeom.describeLayout(layout);
-  }
+  const { syncFromState, updateSwatchSelection } = mountEditorSync({
+    herbInput, latinInput, propsInput, descInput, symbolSel, parchPicker, borderPicker,
+    templateSel, sizeSel, colorPicker, swatchBox, runeChar, runeMean,
+    backToggle, backFieldsBox, descFullInput, historicInput, compoundsInput, cautionsInput, pairingsInput,
+    descCounter, descFullCounter, historicCounter, compoundsCounter, cautionsCounter, pairingsCounter,
+    copiesInput, printBtn, stockSel, paperSel, sheetSummary, herbSources,
+  }, state, { templates, tmpl, fillSizes, sheetGeom, exactHerb, sourcesMarkup, herbDB, aliasMap, esc });
 
   // Writes one label kind's page entry. Picking a stock writes its paper
   // too; picking plain paper keeps the paper already chosen.
@@ -758,80 +645,8 @@ export function mountEditor(root, ctx) {
     state.set({ printPage: { ...(s.printPage ?? {}), [s.templateId]: next } });
   }
 
-  function counterUpdate(input, counter, max) {
-    const len = input.value.length;
-    counter.textContent = `${len} / ${max}`;
-    counter.classList.toggle('warn', len > max * 0.75);
-  }
-  function updateAllCounters() {
-    counterUpdate(descInput, descCounter, tmpl.descMaxChars);
-    counterUpdate(descFullInput, descFullCounter, tmpl.descFullMaxChars);
-    counterUpdate(historicInput, historicCounter, tmpl.historicMaxChars);
-    counterUpdate(compoundsInput, compoundsCounter, tmpl.compoundsMaxChars);
-    counterUpdate(cautionsInput,  cautionsCounter,  tmpl.cautionsMaxChars);
-    counterUpdate(pairingsInput, pairingsCounter, tmpl.pairingsMaxChars);
-  }
-  function updateSwatchSelection() {
-    const cur = state.get().accent;
-    swatchBox.querySelectorAll('.swatch').forEach(sw => {
-      sw.classList.toggle('selected', sw.dataset.color === cur);
-    });
-  }
-
-  herbInput.addEventListener('input', () => {
-    state.set({ herbName: herbInput.value });
-    // The live preview used to run its own lookupHerb pass (longest-key-first
-    // prefix/contains match) independently of the dropdown's rankSuggestions
-    // scoring, so the art shown while typing could name a different herb than
-    // the suggestion ranked first.
-    // Drive the preview off the same ranked list the dropdown renders, so
-    // they can't disagree; the lookup still runs through lookupHerb (same as
-    // selectSuggestion) to get the full herb record, not just the name match.
-    const suggestions = filterSuggestions(herbInput.value);
-    renderSuggestions(suggestions);
-    const top = suggestions[0];
-    const h = top ? lookupHerb(top.canonical) : null;
-    if (h) state.set({ botanical: h.botanical, icon: h.icon ?? null });
-  });
-  herbInput.addEventListener('focus', () => {
-    renderSuggestions(filterSuggestions(herbInput.value));
-  });
-  herbInput.addEventListener('keydown', (e) => {
-    if (suggestList.hidden) {
-      if (e.key === 'ArrowDown') {
-        e.preventDefault();
-        renderSuggestions(filterSuggestions(herbInput.value));
-        if (activeSuggestions.length) highlightSuggestion(0);
-      }
-      return;
-    }
-    if (e.key === 'ArrowDown') {
-      e.preventDefault();
-      highlightSuggestion(Math.min(activeSuggestions.length - 1, suggestionIdx + 1));
-    } else if (e.key === 'ArrowUp') {
-      e.preventDefault();
-      highlightSuggestion(Math.max(0, suggestionIdx - 1));
-    } else if (e.key === 'Enter' && suggestionIdx >= 0) {
-      e.preventDefault();
-      selectSuggestion(suggestionIdx);
-    } else if (e.key === 'Escape') {
-      suggestList.hidden = true;
-    }
-  });
-  suggestList.addEventListener('mousedown', (e) => {
-    const li = e.target.closest('.herb-suggest');
-    if (!li) return;
-    e.preventDefault();
-    selectSuggestion(parseInt(li.dataset.idx, 10));
-  });
-  suggestList.addEventListener('mouseover', (e) => {
-    const li = e.target.closest('.herb-suggest');
-    if (!li) return;
-    highlightSuggestion(parseInt(li.dataset.idx, 10));
-  });
-  document.addEventListener('mousedown', (e) => {
-    if (!autocompleteRoot.contains(e.target)) suggestList.hidden = true;
-  });
+  herbInput.addEventListener('input', () => state.set({ herbName: herbInput.value }));
+  mountSafely('Herb suggestions', suggestList, () => mountHerbAutocomplete({ autocompleteRoot, suggestList, herbInput }, state, { herbDB, aliasMap, lookupHerb, rankSuggestions, esc }));
   latinInput.addEventListener('input', () => state.set({ latin: latinInput.value }));
   propsInput.addEventListener('input', () => state.set({ props: propsInput.value }));
   descInput.addEventListener('input', () => {
@@ -949,14 +764,15 @@ export function mountEditor(root, ctx) {
     // the renderer was still downloading re-entered the loader.
     exportBtn.disabled = true;
     try {
-      await exportPng(name + '.png');
+      await exportPng(name + '.png', { notify: showNotice });
     } finally {
       exportBtn.disabled = false;
     }
   });
 
-  resetBtn.addEventListener('click', () => {
-    if (!confirm('Reset all fields to defaults? Saved label will be cleared.')) return;
+  resetBtn.addEventListener('click', async () => {
+    const ok = await askConfirm('Reset all fields to defaults? Saved label will be cleared.', { confirmLabel: 'Reset', danger: true });
+    if (!ok) return;
     ctx.onReset();
   });
 

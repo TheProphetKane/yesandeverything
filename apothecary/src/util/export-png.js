@@ -219,18 +219,21 @@ export function explainExportFailure(err) {
   return 'PNG export failed: ' + reason + '. Reload the page and try again; the full error is in the browser console.';
 }
 
-export async function exportPng(filename = 'apothecary-label.png') {
+// opts.notify shows a failure to the person; the editor passes its in-page
+// notice, and anything else falls back to the browser's alert().
+export async function exportPng(filename = 'apothecary-label.png', opts = {}) {
   if (typeof window === 'undefined') return;
+  const notify = typeof opts.notify === 'function' ? opts.notify : (msg) => window.alert(msg);
   try {
     await loadHtml2Canvas();
   } catch (err) {
     console.error('PNG export renderer failed to load:', err);
-    alert(explainLoaderFailure(err));
+    notify(explainLoaderFailure(err));
     return;
   }
   const stage = document.getElementById('print-stage');
   if (!stage) {
-    alert('PNG export failed because the page has no print area to draw from. Reload the page and try again.');
+    notify('PNG export failed because the page has no print area to draw from. Reload the page and try again.');
     return;
   }
 
@@ -296,7 +299,7 @@ export async function exportPng(filename = 'apothecary-label.png') {
     document.body.removeChild(link);
   } catch (err) {
     console.error('PNG export failed:', err);
-    alert(explainExportFailure(err));
+    notify(explainExportFailure(err));
   } finally {
     sheet.remove();
     stage.setAttribute('style', prev);

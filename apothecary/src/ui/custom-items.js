@@ -10,7 +10,7 @@
 // references travel through ctx/deps in this app).
 
 export function mountCustomItems(root, state, deps) {
-  const { esc, preserveScroll } = deps;
+  const { esc, preserveScroll, askConfirm } = deps;
 
   // The cards are rebuilt only when the set of
   // custom sections changes (one added or removed). A keystroke in a title or
@@ -68,8 +68,8 @@ export function mountCustomItems(root, state, deps) {
     const items = (state.get().customItems ?? []).map(c => c.id === id ? fn(c) : c);
     state.set({ customItems: items });
   }
-  function removeCustom(id) {
-    if (!confirm('Delete this custom section?')) return;
+  async function removeCustom(id) {
+    if (!(await askConfirm('Delete this custom section?', { confirmLabel: 'Delete', danger: true }))) return;
     const items = (state.get().customItems ?? []).filter(c => c.id !== id);
     // Also strip from layout (front/back/hidden).
     const layout = structuredClone(state.get().layout);

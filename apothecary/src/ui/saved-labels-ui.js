@@ -15,6 +15,9 @@
 const ESC_V = '?v=' + (typeof window !== 'undefined' && window.__APOTHECARY_BUILD
   ? window.__APOTHECARY_BUILD : '0');
 const { escapeHtml: esc } = await import('../util/escape-html.js' + ESC_V);
+// Rename and delete ask through the editor's in-page dialogs, not the
+// browser's prompt() and confirm().
+const { askConfirm, askText } = await import('./dialog.js' + ESC_V);
 
 function fmt(ts) {
   if (!ts) return '';
@@ -95,7 +98,7 @@ export function mountSavedLabels(root, state, ctx) {
     (next || nameInput).focus();
   };
 
-  listEl.addEventListener('click', (e) => {
+  listEl.addEventListener('click', async (e) => {
     const btn = e.target.closest('button[data-act]');
     if (!btn) return;
     const id = btn.dataset.id;
@@ -118,12 +121,12 @@ export function mountSavedLabels(root, state, ctx) {
       (actionBtn(copy && copy.id, 'load') || actionBtn(id, 'duplicate') || nameInput).focus();
     } else if (act === 'rename') {
       const entry = loadLabel(id);
-      const newName = prompt('Rename label:', entry?.name ?? '');
+      const newName = await askText('Rename label:', { value: entry?.name ?? '', confirmLabel: 'Rename' });
       if (newName) { renameLabel(id, newName); refresh(); }
       (actionBtn(id, 'rename') || nameInput).focus();
     } else if (act === 'delete') {
       const entry = loadLabel(id);
-      if (confirm(`Delete "${entry?.name}"?`)) { deleteLabel(id); refresh(); focusAfterRemoval(index); }
+      if (await askConfirm(`Delete "${entry?.name}"?`, { confirmLabel: 'Delete', danger: true })) { deleteLabel(id); refresh(); focusAfterRemoval(index); }
     }
   });
 

@@ -8,7 +8,7 @@
 // through ctx/deps in this app).
 
 export function mountPresets({ select, saveBtn, actions }, state, deps) {
-  const { esc, FACTORY_PRESETS, DEFAULT_SECTION_TITLES, isWellFormedLayout } = deps;
+  const { esc, FACTORY_PRESETS, DEFAULT_SECTION_TITLES, isWellFormedLayout, askConfirm, askText } = deps;
   let lastPresets = null;
   let lastTemplate = null;
   // A preset carries the template its zones were cut for. Only the presets
@@ -28,8 +28,13 @@ export function mountPresets({ select, saveBtn, actions }, state, deps) {
     lastPresets = state.get().layoutPresets;
     lastTemplate = state.get().templateId;
     const presets = allPresets();
+    // Rebuilding the options drops the select back to its placeholder, which
+    // used to lose the preset just loaded or saved and with it the Delete
+    // button for a saved one. The choice is put back while it is still listed.
+    const chosen = select.value;
     select.innerHTML = '<option value="">Load a preset...</option>' +
       presets.map(p => `<option value="${esc(p.id)}">${esc(p.name)}${p.kind === 'user' ? ' (saved)' : ''}</option>`).join('');
+    if (chosen && presets.some(p => p.id === chosen)) select.value = chosen;
 
     // Show delete button only if the currently-selected preset is a user one.
     const cur = select.value;
@@ -37,8 +42,8 @@ export function mountPresets({ select, saveBtn, actions }, state, deps) {
     if (curPreset && curPreset.kind === 'user') {
       actions.hidden = false;
       actions.innerHTML = `<button type="button" class="btn-ghost preset-delete-btn" data-delete-preset>Delete "${esc(curPreset.name)}"</button>`;
-      actions.querySelector('[data-delete-preset]').addEventListener('click', () => {
-        if (!confirm(`Delete preset "${curPreset.name}"?`)) return;
+      actions.querySelector('[data-delete-preset]').addEventListener('click', async () => {
+        if (!(await askConfirm(`Delete preset "${curPreset.name}"?`, { confirmLabel: 'Delete', danger: true }))) return;
         const next = (state.get().layoutPresets ?? []).filter(p => p.id !== cur);
         state.set({ layoutPresets: next });
         select.value = '';
@@ -91,8 +96,8 @@ export function mountPresets({ select, saveBtn, actions }, state, deps) {
     paint();
   });
 
-  saveBtn.addEventListener('click', () => {
-    const name = prompt('Name this preset:');
+  saveBtn.addEventListener('click', async () => {
+    const name = await askText('Name this preset:', { confirmLabel: 'Save preset' });
     if (!name) return;
     const id = 'user-' + Math.random().toString(36).slice(2, 9);
     const layout = structuredClone(state.get().layout);

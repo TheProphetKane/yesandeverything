@@ -161,7 +161,7 @@ async function main() {
   // never called. These two wrappers are its only call sites; the editor gets
   // them under the same names it always had.
   const printLabelFresh = () => { flushPrintStage(); printLabel(); };
-  const exportPngFresh = (filename) => { flushPrintStage(); return exportPng(filename); };
+  const exportPngFresh = (filename, opts) => { flushPrintStage(); return exportPng(filename, opts); };
 
   // The editor's status line starts listening for yaa:storage-error inside
   // mountEditor, below. loadState runs first, so a boot-time read failure,
