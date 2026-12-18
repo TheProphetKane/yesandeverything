@@ -20,21 +20,13 @@
     }
   },
   "barRaise": {
-    "latestReportPath": "docs/BAR_RAISE-2026-12-10.md",
-    "latestReportAt": "2026-12-11T00:35:23Z",
+    "latestReportPath": "docs/BAR_RAISE-2026-12-17.md",
+    "latestReportAt": "2026-12-18T00:39:44Z",
     "verdict": "working",
-    "topFinding": "Hub healthy at 90 across 18 lenses, verdict working. Both medium actions from 2026-12-03 are closed and verified in code: the live check fails on a failing page audit (316b52b4), and the family-votes Worker reads plan and house bodies as text under a real 1024-byte cap (d0010c06, deployed). The one medium action open is what that first fix now exposes: the live check is red because the newest page audit (2026-12-06) fails two rows, Gnosis 0.3.972 and Rising 0.98.129 not named in the repo, and both failures come from a 40-commit-subject window that the automated status publishes flush within hours. No hard rule is breached.",
-    "actionsOpen": 1,
-    "actionsClosed": 114,
-    "actions": [
-      {
-        "id": "observability-03",
-        "severity": "MED",
-        "lens": "observability",
-        "priority": 12,
-        "title": "Make the page audit's repo version rows read the version from its owning source instead of the last 40 commit subjects, so the live check goes green."
-      }
-    ],
+    "topFinding": "Hub healthy at 91 across 18 lenses, verdict working, with no hard rule breached and no open action. The one medium action from 2026-12-10 is closed on evidence: the page audit's version rows no longer read a 40-commit-subject window (scripts/audit-dashboard-page.py, 7fb49ec8), and tonight's page audit reads 423 rows with 0 failing. The live check still exits 1 on a single line, the family-votes Worker running 0dbbc91f behind its source; that deploy is Kane's to run and sits in deferred. The only new medium finding is the Apothecary mirror's botanical illustrations, a retailer's art used without a license, which the Apothecary project owns and the hub only mirrors.",
+    "actionsOpen": 0,
+    "actionsClosed": 115,
+    "actions": [],
     "deferred": [
       {
         "id": "skill-suite-health-01",
@@ -42,56 +34,76 @@
         "lens": "skill-suite-health",
         "title": "Republish the personal-skills plugin from current source, then re-run check-plugin-snapshot.ps1.",
         "reason": "blocked on Kane: the plugin upload is his hands (queue row bar-raise-2026-08-26-scheduler-skill-suite-health-01, blocked-on-user)"
+      },
+      {
+        "id": "observability-05",
+        "severity": "MED",
+        "lens": "observability",
+        "title": "Deploy the family-votes Worker so the live check reads 0dbbc91f's successor and exits 0.",
+        "reason": "blocked on Kane: the deploy was refused by the automatic-approval layer and is his to run (OPEN-LOOPS.md, asked 2026-12-10)"
+      },
+      {
+        "id": "compliance-data-steward-01",
+        "severity": "MED",
+        "lens": "compliance-data-steward",
+        "title": "Replace or license the roughly 60 SpiceJungle botanical illustrations served from apothecary/data/illustrations/.",
+        "reason": "owned by the Apothecary project: the hub folder is a mirror that is never edited directly, so the fix lands in X:\\YesAndApothecary and arrives through its publish"
       }
     ],
-    "health": 90,
+    "health": 91,
     "lensScores": {
-      "architecture": 87,
+      "architecture": 88,
       "reliability": 90,
-      "security": 91,
+      "security": 92,
       "performance": 90,
       "data-integrity": 93,
       "maintainability": 90,
       "solo-tool-ux": 88,
       "cost-economics": 91,
       "dependency": 91,
-      "observability": 84,
-      "strategic-kill-this": 85,
-      "compliance-data-steward": 76,
+      "observability": 88,
+      "strategic-kill-this": 88,
+      "compliance-data-steward": 80,
       "static-site-build-config": 96,
       "static-site-page-weight": 88,
-      "static-site-link-rot": 95,
+      "static-site-link-rot": 96,
       "static-site-gh-pages-quirks": 95,
-      "static-site-seo-and-open-graph": 93,
+      "static-site-seo-and-open-graph": 96,
       "static-site-accessibility-baseline": 91
     },
-    "openFindings": [
-      {
-        "id": "observability-03",
-        "severity": "MED",
-        "priority": 12,
-        "runsOpen": 1,
-        "firstSeen": "2026-12-10"
-      }
-    ],
+    "openFindings": [],
     "tensionsOpen": [
       {
         "lenses": [
           "compliance-data-steward",
           "solo-tool-ux"
         ],
-        "runsSeen": 6
+        "runsSeen": 7
       },
       {
         "lenses": [
           "static-site-page-weight",
           "solo-tool-ux"
         ],
-        "runsSeen": 5
+        "runsSeen": 6
       },
       {
         "lenses": [
           "observability",
+          "maintainability"
+        ],
+        "runsSeen": 2
+      },
+      {
+        "lenses": [
+          "dependency",
+          "maintainability"
+        ],
+        "runsSeen": 1
+      },
+      {
+        "lenses": [
+          "strategic-kill-this",
           "maintainability"
         ],
         "runsSeen": 1
@@ -349,12 +361,18 @@
         "id": "security-01",
         "by": "bar-raise-rotating 2026-12-10",
         "evidence": "Verified in code: workers/family-votes/src/worker.js:435 readSmallJson reads the plan and house bodies as text and caps the real byte length at 1024 (d0010c06, pushed); per-address plan writes are limited by the PlanState durable object at PLAN_WRITES 300 an hour (worker.js:99, :385); the family-votes deploy is live per root commit 58c4403. Queue row bar-raise-2026-12-03-everything-security-01 completed 2026-12-03 22:08."
+      },
+      {
+        "date": "2026-12-17",
+        "id": "observability-03",
+        "by": "bar-raise-rotating 2026-12-17",
+        "evidence": "scripts/audit-dashboard-page.py repo_names() lines 165-190 no longer read the last 40 commit subjects (7fb49ec8); docs/DASHBOARD_AUDIT-2026-12-17.md:5 reads Rows 423, Failing 0."
       }
     ],
     "closedThisRun": [
-      "security-01"
+      "observability-03"
     ],
-    "reconcileNote": "2026-12-10: security-01 closed on code evidence (d0010c06, deployed). observability-01 was already out of openFindings; its row completed 2026-12-03 and 316b52b4 is in the tree. New MED observability-03 enqueued at P2 as bar-raise-2026-12-10-everything-observability-03.",
+    "reconcileNote": "2026-12-17: observability-03 closed on code and run evidence: audit-dashboard-page.py lines 165-190 search every commit subject plus version-file history (7fb49ec8), and the 2026-12-17 page audit reads 423 rows, 0 failing. Queue row bar-raise-2026-12-10-everything-observability-03 completed with that note. The remaining live-check red is the family-votes deploy, deferred as observability-05 on Kane's hands.",
     "constellationNote": "2026-11-22 constellation closed usage-collector-stalled-01 on the live feed"
   },
   "stale": false,
