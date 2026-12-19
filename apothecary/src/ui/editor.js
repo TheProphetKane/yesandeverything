@@ -770,10 +770,40 @@ export function mountEditor(root, ctx) {
     }
   });
 
+  // Reset keeps the label it cleared in memory and offers it back from the
+  // status line. The offer lasts until the next edit, another status message,
+  // or UNDO_RESET_MS, whichever comes first.
+  const UNDO_RESET_MS = 30000;
+  let dropUndo = null;
   resetBtn.addEventListener('click', async () => {
-    const ok = await askConfirm('Reset all fields to defaults? Saved label will be cleared.', { confirmLabel: 'Reset', danger: true });
+    const ok = await askConfirm('Reset all fields to defaults? The status line offers an Undo right after.', { confirmLabel: 'Reset', danger: true });
     if (!ok) return;
-    ctx.onReset();
+    if (dropUndo) dropUndo();
+    const before = ctx.onReset();
+    statusMsg.textContent = 'Fields reset to defaults.';
+    statusMsg.className = 'status-msg ok';
+    if (!before || typeof ctx.onUndoReset !== 'function') return;
+    const undo = document.createElement('button');
+    undo.type = 'button';
+    undo.className = 'status-download status-undo';
+    undo.textContent = 'Undo';
+    statusMsg.append(' ', undo);
+    let unsubscribe = null;
+    const timer = setTimeout(() => dropUndo && dropUndo(), UNDO_RESET_MS);
+    dropUndo = () => {
+      clearTimeout(timer);
+      if (unsubscribe) unsubscribe();
+      undo.remove();
+      dropUndo = null;
+    };
+    undo.addEventListener('click', () => {
+      if (dropUndo) dropUndo();
+      ctx.onUndoReset(before);
+      statusMsg.textContent = 'Label restored.';
+      statusMsg.className = 'status-msg ok';
+      resetBtn.focus();
+    });
+    unsubscribe = state.subscribe(() => { if (dropUndo) dropUndo(); });
   });
 
   syncFromState();

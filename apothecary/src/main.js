@@ -221,11 +221,20 @@ async function main() {
     rankSuggestions,
     ACCENT_SWATCHES, ITEM_COLOR_PRESETS, ITEM_GLOW_PRESETS,
     // Reset clears the label's fields. The layout presets are the person's,
-    // so they stay (migrate.js mergeLayoutPresets).
+    // so they stay (migrate.js mergeLayoutPresets). It hands back a copy of
+    // the label as it stood, which the editor's Undo gives to onUndoReset.
     onReset: () => {
-      const presets = migrateMod.mergeLayoutPresets(state.get().layoutPresets, []);
+      const before = structuredClone(state.get());
+      const presets = migrateMod.mergeLayoutPresets(before.layoutPresets, []);
       clearState();
       state.set({ ...defaultState(TEMPLATES, DEFAULT_TEMPLATE_ID, herbDB), layoutPresets: presets });
+      return before;
+    },
+    // Puts the pre-reset label back. Presets saved since the reset stay,
+    // and the debounced save writes the restored label back to storage.
+    onUndoReset: (before) => {
+      if (!before || typeof before !== 'object') return;
+      state.set({ ...before, layoutPresets: state.get().layoutPresets });
     },
   });
   document.removeEventListener('yaa:storage-error', holdStorageError);
