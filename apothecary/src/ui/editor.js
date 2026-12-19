@@ -434,6 +434,26 @@ export function mountEditor(root, ctx) {
     statusMsg.textContent = 'The preview failed to update. Your edits are still saved; try again or reload.';
     statusMsg.className = 'status-msg warn';
   });
+  // Another tab saved a different label. The next edit here saves over it,
+  // so the line says that and offers the other tab's version until then.
+  document.addEventListener('yaa:other-tab', () => {
+    if (typeof ctx.onLoadOtherTab !== 'function') return;
+    statusMsg.textContent = 'This label was changed in another tab. Your next edit here replaces that version.';
+    statusMsg.className = 'status-msg warn';
+    const load = document.createElement('button');
+    load.type = 'button';
+    load.className = 'status-download status-undo';
+    load.textContent = 'Load that version';
+    statusMsg.append(' ', load);
+    const unsubscribe = state.subscribe(() => { unsubscribe(); load.remove(); });
+    load.addEventListener('click', () => {
+      unsubscribe();
+      load.remove();
+      const ok = ctx.onLoadOtherTab();
+      statusMsg.textContent = ok ? 'Loaded the label from the other tab.' : 'The other tab\'s label could not be read.';
+      statusMsg.className = ok ? 'status-msg ok' : 'status-msg warn';
+    });
+  });
   const runeChar = [$('r1Char'), $('r2Char'), $('r3Char')];
   const runeMean = [$('r1Mean'), $('r2Mean'), $('r3Mean')];
 

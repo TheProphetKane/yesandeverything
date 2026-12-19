@@ -84,7 +84,7 @@ const { mountShopName } = shopMod;
 const { mountSavedLabels } = savedMod;
 const { listSaved, saveLabel, loadLabel, deleteLabel, duplicateLabel, renameLabel, configure: configureSavedLabels } = savedLabelsMod;
 const { makeLookup } = lookupMod;
-const { loadState, saveState, clearState, debounce, notifyStorageError } = persistMod;
+const { loadState, saveState, clearState, debounce, notifyStorageError, otherTabChange } = persistMod;
 const { exportPng } = exportPngMod;
 const { normalizeState } = migrateMod;
 const { SYMBOL_LABELS, SYMBOL_ALIASES } = symbolsMod;
@@ -236,6 +236,24 @@ async function main() {
       if (!before || typeof before !== 'object') return;
       state.set({ ...before, layoutPresets: state.get().layoutPresets });
     },
+    // Loads the label another tab saved last, through the same normalizeState
+    // as boot. Returns false when the stored entry is gone or unreadable.
+    onLoadOtherTab: () => {
+      const stored = loadState();
+      if (!stored) return false;
+      state.set(normalizeState(stored, migrateCtx));
+      return true;
+    },
+  });
+
+  // Another tab saving a different label fires a storage event here. The
+  // status line says so once, and again only after this tab is edited.
+  let otherTabNoticed = false;
+  state.subscribe(() => { otherTabNoticed = false; });
+  window.addEventListener('storage', (e) => {
+    if (otherTabNoticed || !otherTabChange(e, state.get())) return;
+    otherTabNoticed = true;
+    document.dispatchEvent(new CustomEvent('yaa:other-tab'));
   });
   document.removeEventListener('yaa:storage-error', holdStorageError);
   for (const detail of earlyStorageErrors) {

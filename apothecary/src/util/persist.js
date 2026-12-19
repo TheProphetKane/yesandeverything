@@ -76,6 +76,19 @@ export function saveState(state) {
   }
 }
 
+// True when a storage event says another tab wrote a label to the autosave
+// key that differs from the one open here. Two open tabs each autosave over
+// the same key, so the last one typed in wins; the editor uses this to say so
+// and to offer the other tab's version. A cleared key (newValue null) is not
+// offered, since there is nothing to load.
+export function otherTabChange(event, current) {
+  if (!event || event.key !== STORAGE_KEY) return false;
+  if (typeof event.newValue !== 'string') return false;
+  let mine;
+  try { mine = JSON.stringify(current); } catch { return true; }
+  return event.newValue !== mine;
+}
+
 export function clearState() {
   try {
     localStorage.removeItem(STORAGE_KEY);
