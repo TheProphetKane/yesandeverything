@@ -17,8 +17,8 @@ export function configure({ notifyStorageError: fn } = {}) {
   if (typeof fn === 'function') notifyStorageError = fn;
 }
 
-// A stored library that will not parse, or that holds an entry without a string id and an
-// object state, is copied whole to this key before anything else happens to
+// A stored library that will not parse, that holds an entry without a string id and an
+// object state, or that holds two entries with one id, is copied whole to this key before anything else happens to
 // it. read() then returns only the usable entries, and write() refuses to
 // replace an unreadable library until that copy is safely stored, because
 // every save, rename and delete writes a list built from read() straight
@@ -32,7 +32,10 @@ function isEntry(e) {
 }
 
 // { list, clean, error }: clean is false when the raw string did not parse to
-// an array, or when any entry in it failed isEntry.
+// an array, when any entry in it failed isEntry, or when two entries share an
+// id. Every row's buttons find their entry by id, so a repeat would open the
+// first label from the second row and delete both from either. Only the first
+// entry with an id is kept; the backup copy holds the rest.
 function parseLibrary(raw) {
   if (raw == null) return { list: [], clean: true, error: null };
   let v;
@@ -42,7 +45,8 @@ function parseLibrary(raw) {
     return { list: [], clean: false, error: err };
   }
   if (!Array.isArray(v)) return { list: [], clean: false, error: null };
-  const list = v.filter(isEntry);
+  const seen = new Set();
+  const list = v.filter(e => isEntry(e) && !seen.has(e.id) && seen.add(e.id));
   return { list, clean: list.length === v.length, error: null };
 }
 
