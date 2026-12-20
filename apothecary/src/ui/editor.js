@@ -445,13 +445,23 @@ export function mountEditor(root, ctx) {
     load.className = 'status-download status-undo';
     load.textContent = 'Load that version';
     statusMsg.append(' ', load);
-    const unsubscribe = state.subscribe(() => { unsubscribe(); load.remove(); });
+    // An edit here has replaced the other version, so the whole sentence goes,
+    // unless another message already took its place.
+    const unsubscribe = state.subscribe(() => {
+      unsubscribe();
+      if (!load.isConnected) return;
+      statusMsg.textContent = '';
+      statusMsg.className = 'status-msg';
+    });
     load.addEventListener('click', () => {
       unsubscribe();
-      load.remove();
       const ok = ctx.onLoadOtherTab();
       statusMsg.textContent = ok ? 'Loaded the label from the other tab.' : 'The other tab\'s label could not be read.';
       statusMsg.className = ok ? 'status-msg ok' : 'status-msg warn';
+      // The button is gone with the old sentence. Focus moves to the line
+      // that replaced it, so a keyboard user keeps their place.
+      statusMsg.tabIndex = -1;
+      statusMsg.focus();
     });
   });
   const runeChar = [$('r1Char'), $('r2Char'), $('r3Char')];

@@ -26,7 +26,21 @@
 // rendering. Colors in this app are always browser-native <input type=color>
 // or a fixed swatch, both always 3- or 6-digit hex, so the pattern costs
 // nothing on legitimate state and only rejects a tampered or hand-edited one.
+// Escaping alone would not do: `red;position:fixed` holds nothing to escape
+// and still adds a declaration.
 const HEX_COLOR_RE = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/;
+const isHexColor = (v) => typeof v === 'string' && HEX_COLOR_RE.test(v);
+
+// An item entry can be { key, color?, glow? }. A colour or glow that is not
+// bare hex is removed, so the item draws in its default colour or with no
+// glow. The null the designer's Clear button writes goes the same way.
+function repairItemColors(items) {
+  for (const it of items) {
+    if (!it || typeof it !== 'object') continue;
+    if (it.color !== undefined && !isHexColor(it.color)) delete it.color;
+    if (it.glow !== undefined && !isHexColor(it.glow)) delete it.glow;
+  }
+}
 
 // normalizeState used to check layout.front and nothing else, so
 // a back side that was not an array, a zone with no items array, or an item
@@ -63,8 +77,10 @@ export function isWellFormedLayout(layout) {
 // outside ctx.zoneLayoutModes becomes 'stack', a width that is not a number
 // from 1 to 100 becomes 100, an item that is neither a key nor a { key }
 // object is dropped, and an item colour or glow that is not bare hex is
-// removed. Used on the live layout and on every saved preset's layout.
-function repairZones(layout, ctx) {
+// removed. The hidden rail gets the same colour check: a chip keeps its
+// colour while it is hidden and takes it along when it is moved back onto
+// the label. Used on the live layout and on every saved preset's layout.
+function repairLayout(layout, ctx) {
   const zoneModes = Array.isArray(ctx.zoneLayoutModes) ? ctx.zoneLayoutModes : null;
   for (const side of ['front', 'back']) {
     for (const z of (layout?.[side] ?? [])) {
@@ -72,13 +88,10 @@ function repairZones(layout, ctx) {
       if (zoneModes && !zoneModes.includes(z.layoutMode)) z.layoutMode = 'stack';
       if (!(typeof z.width === 'number' && z.width >= 1 && z.width <= 100)) z.width = 100;
       z.items = (z.items ?? []).filter(isItemEntry);
-      for (const it of z.items) {
-        if (!it || typeof it !== 'object') continue;
-        if (it.color !== undefined && !HEX_COLOR_RE.test(it.color)) delete it.color;
-        if (it.glow !== undefined && !HEX_COLOR_RE.test(it.glow)) delete it.glow;
-      }
+      repairItemColors(z.items);
     }
   }
+  repairItemColors(layout?.hidden ?? []);
 }
 
 const isPlainObject = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
@@ -119,7 +132,7 @@ export function normalizeLayoutPresets(presets, ctx) {
       p.templateId = ctx.defaultTemplateId;
     }
     p.layout.hidden = (Array.isArray(p.layout.hidden) ? p.layout.hidden : []).filter(isItemEntry);
-    repairZones(p.layout, ctx);
+    repairLayout(p.layout, ctx);
     out.push(p);
   }
   return out;
@@ -343,10 +356,10 @@ export function normalizeState(initial, ctx) {
   // Accent and shopColor render straight into a style attribute
   // (render.js herb-name/latin/props/description/rune/shop/divider items) with
   // no escaping. Reject anything that isn't a bare hex color.
-  if (typeof initial.accent !== 'string' || !HEX_COLOR_RE.test(initial.accent)) {
+  if (!isHexColor(initial.accent)) {
     initial.accent = defaults.accent;
   }
-  if (typeof initial.shopColor !== 'string' || !HEX_COLOR_RE.test(initial.shopColor)) {
+  if (!isHexColor(initial.shopColor)) {
     initial.shopColor = defaults.shopColor;
   }
 
@@ -437,7 +450,7 @@ export function normalizeState(initial, ctx) {
   // number from 1 to 100 becomes 100. Each replacement is what render.js
   // already drew for a missing field. ctx.zoneLayoutModes is optional for
   // the same reason ctx.symbolIds is above.
-  repairZones(initial.layout, ctx);
+  repairLayout(initial.layout, ctx);
 
   // v0.8.3: validate parchmentTexture against the manifest. Old saved states
   // may reference 'gradient' (retired) or a slot id that no longer exists
@@ -465,8 +478,7 @@ export function normalizeState(initial, ctx) {
   // the flag rides in the saved state afterwards.
   if (initial.__shopColorSplit !== true) {
     const OLD_HEADER_DEFAULT = '#E8C172';
-    const picked = typeof initial.shopColor === 'string'
-      && HEX_COLOR_RE.test(initial.shopColor)
+    const picked = isHexColor(initial.shopColor)
       && initial.shopColor.toLowerCase() !== OLD_HEADER_DEFAULT.toLowerCase();
     if (picked) {
       for (const side of ['front', 'back']) {

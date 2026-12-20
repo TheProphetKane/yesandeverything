@@ -1,7 +1,7 @@
 // persist.js - save and restore state to localStorage.
 //
 // Versioned key so future schema migrations are explicit.
-// Debounced save so we don't write on every keystroke.
+// The autosave waits out a burst so we don't write on every keystroke.
 
 const STORAGE_KEY = 'yesandapothecary.v1.state';
 // An autosave entry that will not parse is copied here before
@@ -63,30 +63,64 @@ export function loadState() {
 // save resets the flag so a later failure warns again.
 let autosaveWarned = false;
 
+// Returns whether the label reached storage.
 export function saveState(state) {
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
     autosaveWarned = false;
+    return true;
   } catch (err) {
     // Persistence is best-effort, but silent loss used to masquerade as saved.
     if (!autosaveWarned) {
       autosaveWarned = true;
       notifyStorageError('state', err);
     }
+    return false;
   }
+}
+
+// The autosave. queue() owes storage the newest state and writes it once the
+// burst of edits has been quiet for `ms`. flush() writes at once, for a tab
+// that is being hidden or closed, and only when this tab still owes a write.
+// Two tabs share one key, so a flush that always wrote put a tab's old label
+// back over the one just typed in the other tab, with no edit made here. A
+// failed write stays owed, so the next flush tries it again.
+export function createAutosave(save, ms = 200) {
+  let timer = null;
+  let owed = null;
+  function flush() {
+    clearTimeout(timer);
+    timer = null;
+    if (owed && save(owed.state)) owed = null;
+  }
+  return {
+    queue(state) {
+      owed = { state };
+      clearTimeout(timer);
+      timer = setTimeout(flush, ms);
+    },
+    flush,
+  };
+}
+
+// The label as the notice below means it: everything stored except which
+// preview panels are folded, since folding one changes nothing on the label.
+function labelJson({ previewCollapse, ...label }) {
+  return JSON.stringify(label);
 }
 
 // True when a storage event says another tab wrote a label to the autosave
 // key that differs from the one open here. Two open tabs each autosave over
 // the same key, so the last one typed in wins; the editor uses this to say so
-// and to offer the other tab's version. A cleared key (newValue null) is not
-// offered, since there is nothing to load.
+// and to offer the other tab's version. A cleared key (newValue null) or an
+// entry that is not a label is not offered, since there is nothing to load.
 export function otherTabChange(event, current) {
   if (!event || event.key !== STORAGE_KEY) return false;
   if (typeof event.newValue !== 'string') return false;
-  let mine;
-  try { mine = JSON.stringify(current); } catch { return true; }
-  return event.newValue !== mine;
+  let theirs;
+  try { theirs = JSON.parse(event.newValue); } catch { return false; }
+  if (!theirs || typeof theirs !== 'object' || Array.isArray(theirs)) return false;
+  return labelJson(theirs) !== labelJson(current);
 }
 
 export function clearState() {
@@ -99,12 +133,4 @@ export function clearState() {
     // says something.
     notifyStorageError('state', err, 'clear');
   }
-}
-
-export function debounce(fn, ms = 200) {
-  let t = null;
-  return (...args) => {
-    clearTimeout(t);
-    t = setTimeout(() => fn(...args), ms);
-  };
 }

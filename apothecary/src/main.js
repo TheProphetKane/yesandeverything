@@ -84,7 +84,7 @@ const { mountShopName } = shopMod;
 const { mountSavedLabels } = savedMod;
 const { listSaved, saveLabel, loadLabel, deleteLabel, duplicateLabel, renameLabel, configure: configureSavedLabels } = savedLabelsMod;
 const { makeLookup } = lookupMod;
-const { loadState, saveState, clearState, debounce, notifyStorageError, otherTabChange } = persistMod;
+const { loadState, saveState, clearState, createAutosave, notifyStorageError, otherTabChange } = persistMod;
 const { exportPng } = exportPngMod;
 const { normalizeState } = migrateMod;
 const { SYMBOL_LABELS, SYMBOL_ALIASES } = symbolsMod;
@@ -237,11 +237,16 @@ async function main() {
       state.set({ ...before, layoutPresets: state.get().layoutPresets });
     },
     // Loads the label another tab saved last, through the same normalizeState
-    // as boot. Returns false when the stored entry is gone or unreadable.
+    // as boot. The layout presets follow the saved-label rule: the list here
+    // stays and the other tab's can only add to it, so a preset saved in this
+    // tab is not lost with the label it replaces. Returns false when the
+    // stored entry is gone or unreadable.
     onLoadOtherTab: () => {
       const stored = loadState();
       if (!stored) return false;
-      state.set(normalizeState(stored, migrateCtx));
+      const next = normalizeState(stored, migrateCtx);
+      next.layoutPresets = migrateMod.mergeLayoutPresets(state.get().layoutPresets, next.layoutPresets);
+      state.set(next);
       return true;
     },
   });
@@ -336,11 +341,14 @@ async function main() {
       if (saveIndicatorText) saveIndicatorText.textContent = 'Saved';
     }, 1100);
   }
-  const debouncedSave = debounce((s) => {
-    saveState(s);
-    flashSaveIndicator();
-  }, 200);
-  state.subscribe(debouncedSave);
+  // A save that failed flashes nothing, since the status line already says the
+  // label was not kept and "Saved" beside it would deny that.
+  const autosave = createAutosave((s) => {
+    const kept = saveState(s);
+    if (kept) flashSaveIndicator();
+    return kept;
+  });
+  state.subscribe(autosave.queue);
 
   document.addEventListener('pointerdown', (e) => {
     const btn = e.target.closest('.btn-primary, .btn-secondary, .btn-ghost');
@@ -420,8 +428,8 @@ async function main() {
       return;
     }
     if (mod && (e.key === 's' || e.key === 'S')) {
-      saveState(state.get());
-      flashSaveIndicator();
+      autosave.queue(state.get());
+      autosave.flush();
       e.preventDefault();
       return;
     }
@@ -460,12 +468,11 @@ async function main() {
   }, true);
 
   // v0.16: window-visibility persist guard. When the user backgrounds the
-  // tab on mobile, force a snapshot save so iOS Safari's aggressive page
-  // freezing doesn't drop the latest debounced state.
+  // tab on mobile, write a waiting edit at once so iOS Safari's aggressive page
+  // freezing doesn't drop it. With no edit waiting it writes nothing: another
+  // tab may have saved a newer label since, and only an edit here replaces it.
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'hidden') {
-      saveState(state.get());
-    }
+    if (document.visibilityState === 'hidden') autosave.flush();
   });
 
 }
