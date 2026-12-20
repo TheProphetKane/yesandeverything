@@ -88,4 +88,24 @@ export const STATUS_ROWS = PROJECTS
     short: p.id.toLowerCase(),
     ...(p.retired ? { retired: p.retired } : {}),
     ...(p.stalled ? { stalled: p.stalled } : {}),
+    ...(p.publicRepo ? { publicRepo: true } : {}),
   }));
+
+/* Whether a project is running, stalled or retired is written twice: here, and in the status
+ * file its own release publishes. Chains retired on 2026-10-12 and its status card said so for
+ * nearly ten weeks while the homepage still called it stalled and "paused rather than abandoned",
+ * because nothing compared the two. Returns one line per project that disagrees; a project
+ * with no status file has nothing to compare. `statusOf` takes an id and returns the parsed
+ * file, or null. */
+export function stateMismatches(projects, statusOf) {
+  const say = (retired, stalled) => (retired ? `retired ${retired}` : stalled ? `stalled ${stalled}` : "running");
+  const out = [];
+  for (const p of projects) {
+    const s = statusOf(p.id);
+    if (!s) continue;
+    const here = say(p.retired, p.stalled);
+    const there = say(s.retired && s.retired.on, s.paused && s.paused.since);
+    if (here !== there) out.push(`${p.id}: data/projects.json says ${here}, status/data/${p.id}.json says ${there}`);
+  }
+  return out;
+}

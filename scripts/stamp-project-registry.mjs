@@ -12,14 +12,28 @@
 //
 // Edit data/projects.json, run this, commit both.
 
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { writeFileAtomic } from "./atomic-write.mjs";
-import { PROJECTS, DASHBOARD_ROWS, STATUS_ROWS } from "./registry.mjs";
+import { PROJECTS, DASHBOARD_ROWS, STATUS_ROWS, stateMismatches } from "./registry.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const check = process.argv.includes("--check");
+
+// The registry repeats the retired and stalled dates the status files carry, so a page is
+// never stamped from a date the project itself has moved past.
+{
+  const wrong = stateMismatches(PROJECTS, (id) => {
+    const f = join(ROOT, "status", "data", `${id}.json`);
+    return existsSync(f) ? JSON.parse(readFileSync(f, "utf8")) : null;
+  });
+  if (wrong.length) {
+    for (const w of wrong) console.error(`  STATE    ${w}`);
+    console.error("\nSet retired or stalled in data/projects.json to the date the status file carries, then run this again.");
+    process.exit(1);
+  }
+}
 
 // One row per line, aligned the way both pages already write them, because a
 // stamped block somebody has to read should look like the hand-written one it
@@ -86,18 +100,34 @@ for (const t of TARGETS) {
 // update-project-pages.mjs already uses for version and milestone spans; a card whose
 // project is neither keeps whatever a person wrote, since there is nothing here to drive
 // it from.
-{
-  const file = join(ROOT, "index.html");
-  const rel = "index.html";
+//
+// The project's own two pages carry the same marker (2026-12-19). Only the card was driven
+// before, so a visitor who followed a card marked Stalled landed on a page that read Live.
+const STATE = { retired: "Retired", stalled: "Stalled" };
+const stateOf = (p) => (p.retired ? "retired" : p.stalled ? "stalled" : null);
+const BADGED = [{ rel: "index.html", projects: PROJECTS.filter((p) => p.slug), cls: "status" }];
+for (const p of PROJECTS) {
+  if (!p.slug) continue;
+  for (const [page, cls] of [["index.html", "pill status"], ["design.html", "pill"]]) {
+    const rel = `projects/${p.slug}/${page}`;
+    if (existsSync(join(ROOT, rel))) BADGED.push({ rel, projects: [p], cls });
+  }
+}
+for (const { rel, projects, cls } of BADGED) {
+  const file = join(ROOT, rel);
   const src = readFileSync(file, "utf8");
   let out = src;
-  for (const p of PROJECTS) {
-    if (!p.slug) continue;
-    const badge = p.retired ? '<span class="status retired">Retired</span>'
-      : p.stalled ? '<span class="status stalled">Stalled</span>'
-      : null;
-    if (!badge) continue;
+  for (const p of projects) {
+    const state = stateOf(p);
     const re = new RegExp(`(<!--live:status:${p.id}-->)([\\s\\S]*?)(<!--/live-->)`);
+    if (!state) {
+      // A project brought back keeps the badge this script gave it until a person writes the
+      // new one, so the old one is refused rather than left standing.
+      const was = (out.match(re) || [])[2] || "";
+      if (/\b(stalled|retired)"/.test(was)) throw new Error(`${rel}: ${p.id} is running again; write its badge by hand in place of ${was}`);
+      continue;
+    }
+    const badge = `<span class="${cls} ${state}">${STATE[state]}</span>`;
     if (!re.test(out)) throw new Error(`${rel}: no live:status marker for ${p.id}`);
     out = out.replace(re, (_, a, _old, b) => a + badge + b);
   }
@@ -116,4 +146,4 @@ if (check && drift) {
   console.error(`\n${drift} page(s) have drifted from data/projects.json. Run: node scripts/stamp-project-registry.mjs`);
   process.exit(1);
 }
-console.log(check ? "\nproject registry: both pages match data/projects.json" : "\nproject registry stamped.");
+console.log(check ? "\nproject registry: every stamped page matches data/projects.json" : "\nproject registry stamped.");

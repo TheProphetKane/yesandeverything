@@ -7,7 +7,7 @@
 // on a duplicate, in both fields, and stays quiet on a registry that has none, including the
 // real data/projects.json that importing registry.mjs already loaded once above.
 
-import { assertUnique, PROJECTS } from "./registry.mjs";
+import { assertUnique, PROJECTS, stateMismatches } from "./registry.mjs";
 
 let failed = 0;
 const is = (got, want, what) => {
@@ -35,6 +35,20 @@ is(throws(() => assertUnique("slug", [{ id: "A", slug: "a" }, { id: "B" }, { id:
 console.log("the real registry has no duplicates");
 is(throws(() => { assertUnique("id", PROJECTS); assertUnique("slug", PROJECTS); }), false,
    "data/projects.json passes its own guard (already proved by loading registry.mjs above)");
+
+console.log("a project's state agrees with its own status file");
+const files = {
+  Gone: { retired: { on: "2026-10-12" } }, Parked: { paused: { since: "2026-09-22" } }, Busy: {},
+};
+const statusOf = (id) => files[id] || null;
+is(stateMismatches([
+  { id: "Gone", retired: "2026-10-12" }, { id: "Parked", stalled: "2026-09-22" }, { id: "Busy" }, { id: "NoFile", stalled: "2026-01-01" },
+], statusOf).length, 0, "the same state in both places passes, and no status file is nothing to compare");
+is(stateMismatches([{ id: "Gone", stalled: "2026-09-22" }], statusOf).length, 1,
+   "a project its status file retired and the registry still calls stalled is named");
+is(stateMismatches([{ id: "Gone" }], statusOf).length, 1, "and so is one the registry still calls running");
+is(stateMismatches([{ id: "Parked", stalled: "2026-09-20" }], statusOf).length, 1, "and one with another date");
+is(stateMismatches([{ id: "Busy", retired: "2026-01-01" }], statusOf).length, 1, "and one the registry retired on its own");
 
 console.log(failed ? `\n${failed} failure(s)` : "\nselftest passed");
 process.exit(failed ? 1 : 0);

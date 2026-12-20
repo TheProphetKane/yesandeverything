@@ -29,7 +29,7 @@ def check():
     reg = load(os.path.join(ROOT, "data", "projects.json"))
     slug_to_id = {}
     for p in reg.get("projects") or []:
-        if p.get("slug") and p.get("id") and not p.get("retired"):
+        if p.get("slug") and p.get("id"):
             slug_to_id[p["slug"]] = p["id"]
     files = [("index.html", None)]
     for slug in slug_to_id:

@@ -36,7 +36,7 @@ try {
     { id: "Beta", slug: "beta", displayName: "Beta", blurb: "the second fixture", ld: { "@type": "WebApplication", applicationCategory: "Fixture" } },
   ] }));
   w("status/data/Alpha.json", JSON.stringify({ version: "1.2.3", milestone: { id: "M4", label: "Fixture lock", status: "active" } }));
-  w("status/data/Beta.json", JSON.stringify({ version: "v0.9.0", milestone: "Beta polish" }));
+  w("status/data/Beta.json", JSON.stringify({ version: "v0.9.0", milestone: "Beta polish; a note for whoever keeps it (section 5, ruled 2026-09-22)" }));
   w("index.html", [
     "<!doctype html><html><head>",
     '<meta name="description" content="old"><meta property="og:description" content="old"><meta name="twitter:description" content="old">',
@@ -71,7 +71,7 @@ try {
   ok(home.includes("<!--live:version:Alpha-->v1.2.3<!--/live-->"), "homepage card carries Alpha's version, with the v added");
   ok(home.includes("<!--live:version:Beta-->v0.9.0<!--/live-->"), "homepage card keeps Beta's version, no double v");
   ok(home.includes("<!--live:milestone:Alpha-->Fixture lock<!--/live-->"), "homepage card carries Alpha's milestone label");
-  ok(home.includes("<!--live:milestone:Beta-->Beta polish<!--/live-->"), "homepage card carries Beta's plain-string milestone");
+  ok(home.includes("<!--live:milestone:Beta-->Beta polish<!--/live-->"), "homepage card carries Beta's plain-string milestone, without the note behind it");
   ok(/<meta name="description" content="Projects by Kane\. Alpha: the first fixture\./.test(home), "meta description regenerated from the registry");
 
   const a = r("projects/alpha/index.html");
@@ -92,6 +92,15 @@ try {
   const second = run();
   ok(second.status === 0 && /0 file\(s\) rewritten/.test(second.stdout), "a second run rewrites nothing (idempotent)", second.stdout);
   ok(readFileSync(join(REAL, "index.html"), "utf8") === realBefore, "the real index.html was not touched");
+
+  // A long label is cut between words: the homepage once read "launch rea...".
+  w("status/data/Beta.json", JSON.stringify({ version: "v0.9.0", milestone: "Phase two built and waiting on its launch readiness review" }));
+  const long = run();
+  const cut = (r("index.html").match(/<!--live:milestone:Beta-->(.*?)<!--\/live-->/) || [, ""])[1];
+  ok(long.status === 0 && cut === "Phase two built and waiting on its launch...", "a long milestone is cut between words", cut);
+  w("status/data/Beta.json", JSON.stringify({ version: "v0.9.0", milestone: "v1.0 - first cut. Nothing after it" }));
+  run();
+  ok(r("index.html").includes("<!--live:milestone:Beta-->v1.0 - first cut<!--/live-->"), "a full stop inside a version does not end the label");
 
   // A copy that lacks a static page (the status publisher once stamped one with no budget/
   // folder and its commit put /budget/ back) stops the run and leaves the sitemap alone.

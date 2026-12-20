@@ -146,7 +146,7 @@
     border-radius: 999px;
     font-size: 11px;
   }
-  .card .retired-pill {
+  .card .retired-pill, .card .stalled-pill {
     background: var(--ink-2);
     color: var(--fg-2);
     border: 1px solid var(--ink-4);
@@ -221,6 +221,7 @@
   .card .panel.bar-raise .top-finding { color: var(--fg-0); margin-top: 4px; }
   .card .panel.bar-raise .placeholder { color: var(--fg-3); font-style: italic; }
   .card .panel.bar-raise .health { color: var(--cyan); font-size: 11px; margin-left: 8px; }
+  .card .panel.bar-raise .when { color: var(--fg-3); font-size: 11px; margin-left: 8px; }
   .card .panel.bar-raise .lens-bars {
     display: flex; align-items: flex-end; gap: 3px;
     height: 26px; margin-top: 6px;
@@ -345,9 +346,9 @@
     {"id": "Agents", "displayName": "Yes& Agents", "short": "agents", "stalled": "2026-09-22"},
     {"id": "Apothecary", "displayName": "Yes& Apothecary", "short": "apothecary"},
     {"id": "Budget", "displayName": "Yes& Budget", "short": "budget", "stalled": "2026-09-22"},
-    {"id": "Cattery", "displayName": "Yes& Cattery", "short": "cattery"},
-    {"id": "Chains", "displayName": "Yes& Chains", "short": "chains", "stalled": "2026-09-22"},
-    {"id": "Everything", "displayName": "Yes& Everything", "short": "everything"},
+    {"id": "Cattery", "displayName": "Yes& Cattery", "short": "cattery", "retired": "2026-08-31"},
+    {"id": "Chains", "displayName": "Yes& Chains", "short": "chains", "retired": "2026-10-12"},
+    {"id": "Everything", "displayName": "Yes& Everything", "short": "everything", "publicRepo": true},
     {"id": "Gnosis", "displayName": "Gnosis", "short": "gnosis"},
     {"id": "Hordes", "displayName": "Here Be Hordes", "short": "hordes", "stalled": "2026-09-20"},
     {"id": "Rising", "displayName": "Brackish Rising", "short": "rising"}
@@ -425,7 +426,9 @@
     // It keeps its card rather than disappearing, because a card that vanishes with
     // no explanation reads as a bug rather than as a decision.
     var retired = !!(data.retired && data.retired.on);
-    var stale = !retired && (data.stale === true ||
+    // A stalled project is frozen on purpose too, and its own status file says since when.
+    var stalled = retired ? null : ((data.paused && data.paused.since) || proj.stalled || null);
+    var stale = !retired && !stalled && (data.stale === true ||
       isStale(data.lastReleaseAt, (data.tags || []).indexOf("parked") >= 0));
 
     var card = el("div", { className: "card" + (stale ? " stale" : "") + (retired ? " retired" : "") });
@@ -441,6 +444,7 @@
       rp.setAttribute("title", data.retired.reason || "");
       pillBox.appendChild(rp);
     }
+    if (stalled) pillBox.appendChild(el("span", { className: "stalled-pill", text: "stalled " + stalled }));
     if (stale) pillBox.appendChild(el("span", { className: "stale-pill", text: "stale" }));
     if (data.version) pillBox.appendChild(el("span", { className: "version-pill", text: "v" + data.version }));
     head.appendChild(pillBox);
@@ -593,7 +597,10 @@
     // Links
     if (data.repoUrl) {
       var links = el("div", { className: "links" });
-      links.appendChild(el("a", { href: data.repoUrl, target: "_blank", rel: "noopener", text: "repo" }));
+      // A private repository answers 404 to everyone but its owner, so only an open one is linked.
+      links.appendChild(proj.publicRepo
+        ? el("a", { href: data.repoUrl, target: "_blank", rel: "noopener", text: "repo" })
+        : txt("private repo"));
       card.appendChild(links);
     }
 

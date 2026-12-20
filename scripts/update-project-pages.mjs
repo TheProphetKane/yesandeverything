@@ -40,7 +40,16 @@ for (const slug of Object.keys(SLUGS)) {
 
 const esc = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 const vfmt = (v) => { const s = String(v || "").trim(); return s ? (s.startsWith("v") ? s : "v" + s) : ""; };
-const mfmt = (m) => { const raw = (m && typeof m === "object") ? (m.label || m.name || m.title || m.id || "") : m; let s = String(raw || "").replace(/\s+/g, " ").trim(); if (s.length > 52) s = s.slice(0, 49).trimEnd() + "..."; return s; };
+// A milestone label opens with the milestone and often goes on to a note for whoever keeps the
+// project: "1.0 shipped; paused under D81", "v0.5 shipped; no numbered milestone follows
+// (spec section 5 ...". The page wants the first part. The rest was printed whole when it fitted and
+// cut through the middle of a word when it did not ("launch rea...").
+const mfmt = (m) => {
+  const raw = (m && typeof m === "object") ? (m.label || m.name || m.title || m.id || "") : m;
+  let s = String(raw || "").replace(/\s+/g, " ").trim().split(/;|\.(?= )| \(/)[0].trim().replace(/\.$/, "");
+  if (s.length > 52) s = s.slice(0, 50).replace(/\s+\S*$/, "") + "...";
+  return s;
+};
 // Milestone STATUS as prose. A page that hand-writes "in progress" beside a
 // milestone whose status field already reads done drifts the moment the project
 // ships it; Budget carried that contradiction through eight review runs.
