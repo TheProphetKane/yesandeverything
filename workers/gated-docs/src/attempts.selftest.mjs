@@ -9,7 +9,7 @@
 // is unreachable, and a correct password clears the count.
 
 import {
-  ATTEMPT_MAX, ATTEMPT_WINDOW_S, clearFailures, lockedOut, recordFailure,
+  ATTEMPT_MAX, ATTEMPT_WINDOW_S, callerOf, clearFailures, lockedOut, recordFailure,
 } from "./attempts.mjs";
 
 let failures = 0;
@@ -51,6 +51,42 @@ const req = (ip = "203.0.113.7") => new Request("https://example.invalid/x/login
   for (let i = 0; i < ATTEMPT_MAX; i++) await recordFailure(kv, "doc", req("203.0.113.7"));
   ok("a second address is unaffected by the first's lockout",
     (await lockedOut(kv, "doc", req("198.51.100.4"))) === false);
+}
+
+// --- one connection is one caller, however many addresses it holds ---------------
+{
+  ok("two addresses in one block are one caller",
+    callerOf("2001:db8:1:2::1") === callerOf("2001:0DB8:0001:0002:aaaa:bbbb:cccc:dddd"));
+  ok("the next block is another caller", callerOf("2001:db8:1:2::1") !== callerOf("2001:db8:1:3::1"));
+  ok("a short address stands for itself, in either spelling",
+    callerOf("203.0.113.7") === "203.0.113.7" && callerOf("::ffff:203.0.113.7") === "203.0.113.7");
+  ok("an address that opens on zeros still reads as eight groups", callerOf("::1") === "0:0:0:0::/64");
+  ok("no address at all is counted too", callerOf(null) === "unknown");
+
+  const kv = store();
+  let through = 0;
+  for (let i = 1; i <= 40; i++) {
+    const r = req(`2001:db8:9:9::${i.toString(16)}`);
+    if (await lockedOut(kv, "doc", r)) continue;
+    through++;
+    await recordFailure(kv, "doc", r);
+  }
+  ok(`40 guesses from 40 addresses in one block: ${ATTEMPT_MAX} are compared`, through === ATTEMPT_MAX);
+}
+
+// --- guesses sent together are counted together ------------------------------------
+{
+  const kv = store();
+  const slow = { ...kv, get: async (k) => { await new Promise((r) => setTimeout(r, 5)); return kv.get(k); } };
+  const r = req("198.51.100.77");
+  const answers = await Promise.all(Array.from({ length: 40 }, async () => {
+    if (await lockedOut(slow, "doc", r)) return false;
+    await recordFailure(slow, "doc", r);
+    return true;
+  }));
+  ok(`40 guesses at once: ${ATTEMPT_MAX} are compared`, answers.filter(Boolean).length === ATTEMPT_MAX);
+  await clearFailures(slow, "doc", r);
+  ok("and a correct password clears that tally too", (await lockedOut(slow, "doc", r)) === false);
 }
 
 // --- one document's count is its own ------------------------------------------

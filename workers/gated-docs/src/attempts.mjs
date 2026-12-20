@@ -17,23 +17,67 @@
 // It fails OPEN. A key-value outage must not lock the author out of their own
 // book, and the 600 millisecond delay is still there underneath as the floor
 // this was only ever meant to raise.
+//
+// Two ways round the count were closed on 2026-12-19, each shown by 40 wrong guesses of
+// which all 40 reached the comparison. One connection on the newer, longer kind of address
+// (IPv6) owns a block of them and could spend a fresh allowance from each, so the count is
+// now kept per block. Guesses sent together each read the stored count before any of them
+// had written it, so a tally in memory now counts every try as it arrives. That tally lives
+// in one running copy of the Worker, so it bounds a burst and the stored count still does
+// the rest.
 
 export const ATTEMPT_MAX = 8;          // wrong passwords allowed inside one window
 export const ATTEMPT_WINDOW_S = 900;   // fifteen minutes
 export const LOCKOUT_S = 900;          // and how long the lockout lasts
 
-function keyFor(scope, req, window) {
-  const who = req.headers.get("cf-connecting-ip") || "unknown";
-  return `gate:attempts:${scope}:${who}:${window}`;
+/* Who a try is counted against. A short address is one connection. A long one is eight
+ * groups, the first four name the connection and its owner picks the rest freely, so only
+ * those four count. A short address written in the long form counts as the short one. */
+export function callerOf(ip) {
+  const s = String(ip || "").trim().toLowerCase();
+  if (!s) return "unknown";
+  if (!s.includes(":")) return s;
+  const short = s.match(/^::ffff:(\d+\.\d+\.\d+\.\d+)$/);
+  if (short) return short[1];
+  const [head, tail] = s.split("::");
+  const groups = head ? head.split(":") : [];
+  if (tail !== undefined) {
+    const rest = tail ? tail.split(":") : [];
+    while (groups.length + rest.length < 8) groups.push("0");
+    groups.push(...rest);
+  }
+  return groups.slice(0, 4).map((g) => g.replace(/^0+(?=.)/, "")).join(":") + "::/64";
 }
 
-/* Is this caller locked out right now? Called before the password is checked,
- * so a locked-out caller never reaches the comparison at all. */
+function keyFor(scope, req, window) {
+  return `gate:attempts:${scope}:${callerOf(req.headers.get("cf-connecting-ip"))}:${window}`;
+}
+
+// Tries this copy of the Worker has seen in the current window, by the same key.
+const here = new Map();
+let hereWindow = 0;
+const HERE_MAX = 5000;   // callers remembered at once, so the tally cannot grow without end
+
+function countHere(key, window) {
+  if (window !== hereWindow || here.size >= HERE_MAX) {
+    here.clear();
+    hereWindow = window;
+  }
+  const n = (here.get(key) || 0) + 1;
+  here.set(key, n);
+  return n;
+}
+
+/* Is this caller locked out right now? Called once for every try, before the password is
+ * checked, so a locked-out caller never reaches the comparison at all. */
 export async function lockedOut(kv, scope, req) {
   if (!kv) return false;
   const window = Math.floor(Date.now() / 1000 / ATTEMPT_WINDOW_S);
+  const key = keyFor(scope, req, window);
+  // Before the first await, so guesses that arrive together each see the ones before them.
+  if (countHere(key, window) > ATTEMPT_MAX) return true;
   try {
-    const n = Number((await kv.get(keyFor(scope, req, window))) || "0");
+    const n = Number((await kv.get(key)) || "0");
     return n >= ATTEMPT_MAX;
   } catch {
     return false;   // fail open: an outage must not lock the author out
@@ -60,8 +104,10 @@ export async function recordFailure(kv, scope, req) {
 export async function clearFailures(kv, scope, req) {
   if (!kv) return;
   const window = Math.floor(Date.now() / 1000 / ATTEMPT_WINDOW_S);
+  const key = keyFor(scope, req, window);
+  here.delete(key);
   try {
-    await kv.delete(keyFor(scope, req, window));
+    await kv.delete(key);
   } catch {
     // Nothing to do. The count expires on its own.
   }
