@@ -231,7 +231,7 @@ async function main() {
       return before;
     },
     // Puts the pre-reset label back. Presets saved since the reset stay,
-    // and the debounced save writes the restored label back to storage.
+    // and the autosave writes the restored label back to storage.
     onUndoReset: (before) => {
       if (!before || typeof before !== 'object') return;
       state.set({ ...before, layoutPresets: state.get().layoutPresets });
@@ -325,7 +325,7 @@ async function main() {
     paint(state.get());
   });
 
-  // v0.16: save indicator flashes when the debounced save fires. The CSS class
+  // v0.16: save indicator flashes when the autosave writes. The CSS class
   // drives the visual; the textContent drives the screen-reader announcement
   // through the aria-live node. Both run here, on actual saves only - not on
   // every state change - so pure UI repaints (preview collapse, etc.) don't

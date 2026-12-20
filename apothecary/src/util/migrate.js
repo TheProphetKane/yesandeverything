@@ -31,6 +31,12 @@
 const HEX_COLOR_RE = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/;
 const isHexColor = (v) => typeof v === 'string' && HEX_COLOR_RE.test(v);
 
+// The state fields the editor fills from a text input or a herb record.
+export const LABEL_TEXT_FIELDS = [
+  'shopName', 'herbName', 'latin', 'props', 'description',
+  'descFull', 'historicUses', 'compounds', 'cautions', 'pairings',
+];
+
 // An item entry can be { key, color?, glow? }. A colour or glow that is not
 // bare hex is removed, so the item draws in its default colour or with no
 // glow. The null the designer's Clear button writes goes the same way.
@@ -353,6 +359,14 @@ export function normalizeState(initial, ctx) {
   }
   if (typeof initial.icon === 'undefined') initial.icon = defaults.icon;
 
+  // The label's text fields reach the page as text, so a stored object drew
+  // "[object Object]" on the label. Every input here writes a string; any
+  // other value can only come from a hand-edited or damaged entry, and it
+  // loads as an empty field.
+  for (const k of LABEL_TEXT_FIELDS) {
+    if (typeof initial[k] !== 'string') initial[k] = '';
+  }
+
   // Accent and shopColor render straight into a style attribute
   // (render.js herb-name/latin/props/description/rune/shop/divider items) with
   // no escaping. Reject anything that isn't a bare hex color.
@@ -398,8 +412,10 @@ export function normalizeState(initial, ctx) {
     initial.sectionTitles = { ...ctx.DEFAULT_SECTION_TITLES };
   } else {
     // Add any new default keys that didn't exist when this state was saved.
+    // A title that is not a string takes the default title, the same as a
+    // missing one.
     for (const k of Object.keys(ctx.DEFAULT_SECTION_TITLES)) {
-      if (!(k in initial.sectionTitles)) initial.sectionTitles[k] = ctx.DEFAULT_SECTION_TITLES[k];
+      if (typeof initial.sectionTitles[k] !== 'string') initial.sectionTitles[k] = ctx.DEFAULT_SECTION_TITLES[k];
     }
   }
   if (!Array.isArray(initial.customItems))   initial.customItems = [];
