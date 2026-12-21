@@ -71,23 +71,29 @@ function runeItem(rune, color, glow) {
 // filtered rect into a picture of each card, about 0.5 MB apiece, so a full
 // Avery 5160 sheet printed at 10.5 MB. handleImageError switches the grain
 // back on if that texture fails to load and the gradient shows after all.
-function parchmentSvg(theme, grainOn = true) {
+//
+// The ids carry the variant. A reference takes the first element in the page
+// with its id, and print hides the preview that holds the first one, so a
+// print card whose ids matched the preview's painted no gradient at all.
+function parchmentSvg(theme, grainOn = true, variant = 'print') {
+  const gradId = `parchGrad-${variant}`;
+  const grainId = `paperGrain-${variant}`;
   const grain = theme.paperGrain
-    ? (grainOn ? 'filter="url(#paperGrain)"' : 'data-grain="url(#paperGrain)"')
+    ? (grainOn ? `filter="url(#${grainId})"` : `data-grain="url(#${grainId})"`)
     : '';
   return `<svg class="parchment-bg" xmlns="http://www.w3.org/2000/svg" preserveAspectRatio="none">
     <defs>
-      <radialGradient id="parchGrad" cx="50%" cy="50%" r="70%">
+      <radialGradient id="${gradId}" cx="50%" cy="50%" r="70%">
         <stop offset="0%" stop-color="${theme.paperGradStart}"/>
         <stop offset="100%" stop-color="${theme.paperGradEnd}"/>
       </radialGradient>
-      ${theme.paperGrain ? `<filter id="paperGrain">
+      ${theme.paperGrain ? `<filter id="${grainId}">
         <feTurbulence type="fractalNoise" baseFrequency="0.65" numOctaves="4" stitchTiles="stitch"/>
         <feColorMatrix type="saturate" values="0"/>
         <feBlend in="SourceGraphic" mode="multiply"/>
       </filter>` : ''}
     </defs>
-    <rect width="100%" height="100%" fill="url(#parchGrad)" ${grain}/>
+    <rect width="100%" height="100%" fill="url(#${gradId})" ${grain}/>
   </svg>`;
 }
 
@@ -121,11 +127,11 @@ export function parchmentBg(state, theme, ctx, variant = 'print') {
   const slot = textures.find(t => t.id === id);
   let html;
   if (!slot || !slot.file) {
-    html = parchmentSvg(theme);
+    html = parchmentSvg(theme, true, variant);
   } else {
     const op = (typeof slot.opacity === 'number') ? slot.opacity : 1;
     // Slots 12 to 16 are translucent and show the grain through them.
-    const svg = parchmentSvg(theme, op < 1);
+    const svg = parchmentSvg(theme, op < 1, variant);
     // v0.15: per-slot scale override for textures that sit too narrow inside
     // the label and leak white on the edges. scale > 1 overruns the box;
     // overflow on the parent clips it cleanly. Default 1.
