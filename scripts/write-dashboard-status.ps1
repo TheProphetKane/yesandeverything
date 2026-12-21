@@ -3,7 +3,9 @@
 # Every project repo feeds status/data/<id>.json on release; YaE itself was
 # the one project without a writer, so the Everything card had no status
 # data. This runs inside YaE's release BEFORE push-to-github, so the JSON
-# rides the same commit - no self-commit, no self-push.
+# rides the same commit - no self-commit, no self-push. Since 2026-12-20 the
+# release runs it a second time after the push, because the first run cannot
+# name a commit that does not exist yet; publish-status.py pushes that copy.
 #
 # Read-modify-write: the audit + barRaise blocks are owned by the review
 # skills and are preserved verbatim; this script only refreshes the

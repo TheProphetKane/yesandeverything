@@ -265,6 +265,12 @@ for pid, c in sorted(canon.items()):
                     pub = _hv.skipped(_hv.subject(repo, v), _pre)
                     row("repo", "Everything version " + v + " is a hub hand commit", "skipped subject" if pub else "hand commit",
                         "hand commit", not pub, "write-dashboard-status.ps1 skips the subjects in everything-version-skip.json")
+                    # release.ps1 runs the writer again after its own push (2026-12-20), so the card
+                    # names the newest hand commit. Before that it named the one before it, from
+                    # each release until the next.
+                    _newest = _hv.pick(repo)
+                    row("repo", "Everything version is the newest hub hand commit", v, _newest[0] if _newest else "no hand commit",
+                        None, "release.ps1 restamps the status after its push")
         except Exception as e:
             row("repo", pid + " version", "git failed: %s" % e, "readable", False)
 gen = datetime.strptime(usage["generatedAt"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)

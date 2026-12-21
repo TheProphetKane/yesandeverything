@@ -224,6 +224,24 @@ try {
         exit $LASTEXITCODE
     }
 
+    # Step 2 runs before this release's own commit exists, so the status it writes names the
+    # hand commit before this one. Until 2026-12-20 the card then sat one release behind until
+    # the next release, and the nightly audit filed that gap as a finding after every hub
+    # release. The writer runs again here, with the commit on origin, and publish-status.py
+    # pushes the public copy as a status commit, which the version rule passes over.
+    # Non-fatal, like Step 2: a card one release behind must not unship a release. The page
+    # audit's "newest hub hand commit" row stays red until a later run lands the stamp.
+    Write-Host ""
+    Write-Host "==== Step 5, after the push: the status names the commit just pushed ====" -ForegroundColor Magenta
+    try {
+        $global:LASTEXITCODE = 0
+        & (Join-Path $here "write-dashboard-status.ps1")
+        python "X:\PortfolioOps\scripts\publish-status.py" Everything
+        if ($LASTEXITCODE -ne 0) { Write-Host "WARN: publish-status.py exited $LASTEXITCODE; Everything's public status copy did not publish." -ForegroundColor Yellow }
+    } catch {
+        Write-Host "WARN: the status restamp after the push failed ($_). The card names the release before this one." -ForegroundColor Yellow
+    }
+
     Write-Host ""
     Write-Host "==== Step 6/6: post to #yae-dev-log on Discord ====" -ForegroundColor Magenta
     # If scripts\.discord_webhook.txt is missing, discord-notify.ps1 logs a
