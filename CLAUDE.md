@@ -89,7 +89,9 @@ Each Worker ships through its own `deploy.ps1`, run by the session that changed 
 2026-12-09). Type it alone in its Bash call, exactly as the settings allow rules spell it:
 `powershell -NoProfile -File X:/YesAndEverything/workers/family-votes/deploy.ps1`, same shape for
 `workers/coiled-guardian/` and `dashboard-api/`. Any other spelling is refused as a production
-deploy; `python X:\Claude\allow-deploys.py --check` reads the rules.
+deploy; `python X:\Claude\allow-deploys.py --check` reads the rules. `workers/gated-docs/` has a
+`deploy.ps1` of the same shape since 2026-12-20 (self-test, deploy, then `verify.ps1` against the
+live site). No allow rule covers it, so Kane runs that one.
 
 Design documents are not published from this repo. The `workers/gated-docs` Worker serves them from the `GATED_DOCS` key-value store, and each game repo's `scripts/publish-gdd.ps1` writes to that store, so do **not** edit this repo for a design document.
 
