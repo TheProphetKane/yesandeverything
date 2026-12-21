@@ -1,9 +1,9 @@
 {
   "project": "Rising",
   "displayName": "Brackish Rising",
-  "version": "0.98.231",
-  "lastReleaseAt": "2026-12-20T05:51:35-06:00",
-  "lastReleaseMessage": "The save no longer loads an interface script. Releasing the pooled horde and seeding the map's sleeping enemies moved out of the mission setup screen code into a small module beside the enemies, and the old functions now pass straight through to it. A new preship check fails when any autoload names a script under the gameplay interface folder: it passes on this build and fails with the old load line put back. The ten campaign missions boot to the same fingerprints as before. The suite stands at 14335 passed. No tuning number changed.",
+  "version": "0.98.232",
+  "lastReleaseAt": "2026-12-20T21:28:51-06:00",
+  "lastReleaseMessage": "A soldier caught crossing the corner of blocked ground when a save was made used to stand there for good after the load, with his order lost. He now comes back on open ground beside it and walks on. The orders panel no longer ticks a pressure ceiling the meter has already broken. A load keeps a broken ceiling, a tower order, and the Reclaimed Hull discount, in save format 10. Soldiers sent into a tower walk the last tile in. The art notes now name the Bilgemaw among the figures that play a rig.",
   "milestone": {
     "id": "M6",
     "label": "Art Integration",
@@ -23,7 +23,7 @@
       "How the 67 is derived, countable off the GDD Roadmap tab: 35 of 52 deliverables shipped. M0 8/8, M1 7/7, M2 5/5, M3 5/5, M4 6/8, M5 1/4, M6 3/5, M7 0/5, M8 0/5. Recounted 2026-10-19 after v0.77.0 struck the Hatchery spawn loop (M1) and the Ledger, Record and Roll rail (M3). The same counting rule applies, one struck Roadmap deliverable is one shipped item. Recounted again 2026-10-23 straight off the Roadmap tab's list items: the same 32 of 51, no change. Recounted 2026-11-29: M2 gained the struck One enemy path entry (2026-10-26), M3 struck the Leviathan Cyst fight on Kane's ruling of 2026-10-26 (D-OPEN-57), and M5 struck Random-seed reproducibility. scripts/check_gdd_line_counts.py now fails when this block and the Roadmap tab disagree.",
       "M1 Vertical Slice, seven of seven shipped. The last, the Hatchery spawn loop, shipped in v0.77.0 on 2026-10-16: the Hatchery, the Brood Mound and the Leviathan Cyst spawn on the Numbers tab rates into a sleeping garrison (source/buildings/structure_spawns.gd), and scripts/check_structure_spawns.py plays the third mission on every release to prove it. How the garrison should feel to fight waits on D-OPEN-56, a design ruling, and on a played mission.",
       "M3 Intro Campaign, five of five shipped: the mission selection rail (v0.65.0), the inter-mission save read back on the Campaign button (v0.73.0), the ten hand-authored missions, the Faculty Ledger, Record and Roll on the rail (2026-10-16), and the Leviathan Cyst with its boss fight. The Cyst is seated, marked through the fog and gestates one Leviathan every ten minutes (v0.77.0); the fight is Kane's ruling of 2026-10-26 (D-OPEN-57) in enemy_leviathan.gd, and its spit flies on the Brinecaster's acid art until the artist's own lands.",
-      "M6 Art Integration, three of five shipped. Building sprites, terrain tile set and HUD icon set are in. Open: unit sheets, where three of six scenes carry Spine rigs (scout, rifleman, marksman) and harpoonist, tommy and trench_sweeper carry none; and enemy sheets, where the Shambler and the Lunger are rigged and baked and the other six are static single frames.",
+      "M6 Art Integration, three of five shipped. Building sprites, terrain tile set and HUD icon set are in. Open: unit sheets, where three of six scenes carry Spine rigs (scout, rifleman, marksman) and harpoonist, tommy and trench_sweeper carry none; and enemy sheets, where the Shambler, the Lunger and the Bilgemaw are rigged and baked and the other five are static single frames.",
       "M4 Keepers, six of eight shipped and the milestone still in progress. The registry autoload, the housing-capacity draft trigger, the 80-card pool, the draft modal, the gold reroll and the exclusive and standalone card families are struck. Open: the keeper card art, so the modal ships on placeholder presentation, and the category filter on the skirmish setup screen."
     ]
   },
@@ -35,7 +35,7 @@
     ]
   },
   "repoUrl": "https://github.com/TheProphetKane/brackish-rising",
-  "workTreeClean": false,
+  "workTreeClean": true,
   "audit": {
     "latestReportPath": "docs/CANONICAL_AUDIT-2026-12-20.md",
     "latestReportAt": "2026-12-20T19:07:46Z",
@@ -117,13 +117,6 @@
         "lens": "dependency",
         "title": "Godot 4.6.2, the Spine runtime 4.3 and the Spine editor 4.3 form one coupled pin with an undated licence decision.",
         "reason": "money: the Spine editor licence"
-      },
-      {
-        "id": "performance-01",
-        "severity": "MED",
-        "lens": "performance",
-        "title": "Every frame figure comes from one high-end machine; 400 roaming with 40 units reads 17.26 to 17.46 ms against 16.67.",
-        "reason": "needs a mid-tier machine; check once before milestone M4"
       }
     ],
     "health": 89,
@@ -694,6 +687,12 @@
         "id": "game-design-asset-pipeline-03",
         "by": "PortfolioOps bookkeeping 2026-10-16 22:30 -05:00",
         "evidence": "Verified fixed in BrackishRising 55f8028 (v0.74.37) with the full suite passing (3636 passed, 0 failed, 2026-10-16 22:10)."
+      },
+      {
+        "date": "2026-12-20",
+        "id": "performance-01",
+        "by": "attended session on Kane-PC",
+        "evidence": "a GeForce GTX 1070 with an i7-5930K ran the scale bench and three frame traces at v0.98.208 on 2026-12-16 (docs/proofs/midtier-frames-2026-12-10.md, merged into main 2026-12-20): with 400 Drowned called onto Give Ground the attack's median frame was 9.73 ms and one in a hundred passed 15.18, against 16.67; the synthetic roaming row of 400 enemies and 40 units reads 17.94 there, and 2D lights are the card's largest cost in a standing colony"
       }
     ],
     "closedThisRun": []
@@ -713,7 +712,7 @@
     },
     {
       "k": "tests",
-      "v": "243"
+      "v": "245"
     },
     {
       "k": "scenes",
