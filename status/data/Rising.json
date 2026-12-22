@@ -1,9 +1,9 @@
 {
   "project": "Rising",
   "displayName": "Brackish Rising",
-  "version": "0.98.239",
-  "lastReleaseAt": "2026-12-21T13:38:45-06:00",
-  "lastReleaseMessage": "A quick load now starts the noise field silent. The save holds no noise, on purpose, and a load from the menu clears the field when the scene starts. A load in place starts no scene, so nothing cleared it. The gunfire of the game the player left went on luring the sleepers the load had just put back, toward a fight the loaded game never had. The world restore now clears the field before the saved world goes in, so both loads bring up the same map. The new check failed on v0.98.238, reading 40 at each of two tiles where the field should read nothing. No game value changed.",
+  "version": "0.98.240",
+  "lastReleaseAt": "2026-12-21T20:49:22-06:00",
+  "lastReleaseMessage": "A release's publish warnings now reach the Discord post. When the design document mirror or the dashboard status failed after the push, the release folded a warning into the message it handed to the post. The post's body is the version's changelog section, which took the message's place, so the warning never showed. The warnings now travel in their own argument and close the body, under the section. A long section gives up room, so the whole stays inside 3800 characters. A rerun after a warned release no longer posts the version twice, because the post's marker is the version and the plain summary. Three cases in the release warnings test read the built payload and post nothing.",
   "milestone": {
     "id": "M6",
     "label": "Art Integration",
@@ -47,55 +47,98 @@
     }
   },
   "barRaise": {
-    "latestReportPath": "docs/BAR_RAISE-2026-12-14.md",
-    "latestReportAt": "2026-12-15T00:40:00Z",
+    "latestReportPath": "docs/BAR_RAISE-2026-12-21.md",
+    "latestReportAt": "2026-12-22T00:39:30Z",
     "verdict": "in-progress",
-    "topFinding": "Engineering is in good shape and the milestone finally moved a little. 67 commits since 2026-12-08 (v0.98.132 to v0.98.194) closed every action the 2026-12-07 review left open, got every script under the 1000-line cap, took the roaming case from about 23 ms to 17.3 ms, and landed the artist's Bilgemaw rig and splatter textures, so six of fourteen figures are now rigged. Two things pull against that. About 25 of those releases built a live, tuned siege behind the main menu that the Scope Lock never asked for, while the default mission still has no played run since its waves were tuned. One real save defect surfaced: the new 30-second payout clock is read back on load but never written, so every load resets it to zero. That is the one open action and it is queued.",
-    "actionsOpen": 0,
+    "topFinding": "Engineering is in its best shape yet, and the milestone did not move. 57 commits since 2026-12-14 (v0.98.195 to v0.98.239) fixed the one open action, took saves to format 11, and cut the 1000-enemy frame from about 17 ms to 7.5 on the editor bench. Four new medium findings share a theme: the game or its tools know something went wrong and do not say so. A failed design document publish never reaches the release post, a refused load hides its reason, and each release wipes the logs of earlier play sessions. The fourth is a missing engine licence notice in the built game. The art count stands where it did on 2026-11-29, at 35 of 52 deliverables, with eight of fourteen figures still waiting on rigs.",
+    "actionsOpen": 4,
     "actionsClosed": 156,
-    "actions": [],
+    "actions": [
+      {
+        "id": "observability-11",
+        "severity": "MED",
+        "priority": 15,
+        "title": "Send every gate, soak, and tool launch to its own log file under the ignored builds folder, hold that in scripts/check_tool_launches.py, and raise the number of logs kept.",
+        "lens": "observability"
+      },
+      {
+        "id": "release-pipeline-discord-notify-wiring-02",
+        "severity": "MED",
+        "priority": 15,
+        "title": "Pass the publish warnings to discord-notify.ps1 as their own argument, append them after the changelog section is chosen, and test the built payload.",
+        "lens": "release-pipeline-discord-notify-wiring"
+      },
+      {
+        "id": "solo-tool-ux-06",
+        "severity": "MED",
+        "priority": 10,
+        "title": "Route F6, F7, and the picker through one helper that shows the reason, the backup-copy note, and the partial-load warning.",
+        "lens": "solo-tool-ux"
+      },
+      {
+        "id": "compliance-data-steward-05",
+        "severity": "MED",
+        "priority": 8,
+        "title": "Add a tracked engine notices file and have every build path carry it beside the Spine licence.",
+        "lens": "compliance-data-steward"
+      }
+    ],
     "deferred": [
+      {
+        "id": "dependency-01",
+        "severity": "MED",
+        "title": "Godot 4.6.2, the Spine runtime 4.3, and the Spine editor 4.3 form one coupled pin with an undated licence decision. The repository now hands a playable build to anyone with access, which today means a private repository.",
+        "lens": "dependency",
+        "reason": "money"
+      },
       {
         "id": "game-design-scope-discipline-01",
         "severity": "MED",
-        "title": "The Scope Lock names a Main Menu background, but about a third of this window's commits built a simulated, timed, test-covered siege behind the menu with no Scope Lock row or decision recording that expansion.",
+        "title": "The menu runs a live, release-gated siege that no Scope Lock row or decision records.",
         "lens": "game-design-scope-discipline",
-        "reason": "a Brackish Rising design ruling: what the menu fight is in scope (Kane, D52)"
+        "reason": "a Brackish Rising design ruling, D-OPEN-69"
       },
       {
         "id": "game-design-asset-pipeline-01",
         "severity": "MED",
-        "title": "Eight figures (Trench Sweeper, Tommy, Harpoonist; Wrecker, Brinecaster, Shoaling, Siren, Leviathan) still render a frozen single frame with no death clip; six of fourteen are rigged, up one (Bilgemaw) since 2026-12-07.",
+        "title": "Eight figures still draw one static frame beside six rigged ones: Trench Sweeper, Tommy, Harpoonist, Wrecker, Brinecaster, Shoaling, Siren, Leviathan.",
         "lens": "game-design-asset-pipeline",
         "reason": "waiting on the artist's rigs"
       },
       {
         "id": "game-design-asset-pipeline-02",
         "severity": "MED",
-        "title": "The Leviathan still fights on borrowed Brinecaster acid art with nothing of its own for spit, summon, roar or impact, and the removed burst sheet leaves acid impacts blank.",
+        "title": "The Leviathan still fights on borrowed Brinecaster acid art.",
         "lens": "game-design-asset-pipeline",
         "reason": "waiting on the artist's Leviathan kit"
       },
       {
+        "id": "game-design-sound-design-discipline-01",
+        "severity": "MED",
+        "title": "Every cue is still free-licence placeholder audio, and the Harpoonist line shot still plays a plank thunk.",
+        "lens": "game-design-sound-design-discipline",
+        "reason": "waiting on composers"
+      },
+      {
         "id": "game-design-art-direction-consistency-01",
         "severity": "LOW",
-        "title": "Narrowed: Bilgemaw now has the artist's splatter textures and a baked rig, so only the Leviathan spit still flies as the Brinecaster acid stand-in.",
+        "title": "The Leviathan spit flies as the Brinecaster's acid blob, and that blob is itself a placeholder from the 2026-05-25 port.",
         "lens": "game-design-art-direction-consistency",
-        "reason": "waiting on the artist's Leviathan projectile"
+        "reason": "waiting on the artist's acid and Leviathan projectiles"
       },
       {
         "id": "game-design-art-direction-consistency-02",
         "severity": "MED",
-        "title": "Both tower types, both gate types and the Brood Mound still draw as the test House sprite beside the artist's Spine buildings.",
+        "title": "Both towers, both gates, and the Brood Mound still draw as the test House sprite.",
         "lens": "game-design-art-direction-consistency",
         "reason": "waiting on the artist"
       },
       {
-        "id": "game-design-sound-design-discipline-01",
-        "severity": "MED",
-        "lens": "game-design-sound-design-discipline",
-        "title": "Every audio cue is free-licence placeholder material; the Harpoonist line shot plays a Kenney plank thunk.",
-        "reason": "waiting on composers"
+        "id": "game-design-art-direction-consistency-03",
+        "severity": "LOW",
+        "title": "The Trench Sweeper's shot still draws a wedge made in code, while the no-visual-without-an-asset rule of 2026-10-12 names no exception for it.",
+        "lens": "game-design-art-direction-consistency",
+        "reason": "a Brackish Rising design ruling"
       },
       {
         "id": "game-design-playability-02",
@@ -110,74 +153,96 @@
         "lens": "strategic-kill-this",
         "title": "The Spine editor licence and the signed artist agreement have no decision date.",
         "reason": "money and Kane's hands"
-      },
-      {
-        "id": "dependency-01",
-        "severity": "MED",
-        "lens": "dependency",
-        "title": "Godot 4.6.2, the Spine runtime 4.3 and the Spine editor 4.3 form one coupled pin with an undated licence decision.",
-        "reason": "money: the Spine editor licence"
       }
     ],
-    "health": 89,
+    "health": 88,
     "lensScores": {
-      "architecture": 92,
-      "reliability": 93,
-      "security": 96,
-      "performance": 91,
+      "architecture": 91,
+      "reliability": 91,
+      "security": 91,
+      "performance": 93,
       "data-integrity": 94,
-      "maintainability": 93,
+      "maintainability": 92,
       "solo-tool-ux": 89,
       "cost-economics": 90,
-      "dependency": 91,
-      "observability": 91,
-      "strategic-kill-this": 80,
-      "compliance-data-steward": 95,
-      "release-pipeline-per-project-ps1-stack": 94,
-      "release-pipeline-discord-notify-wiring": 95,
-      "release-pipeline-version-pill-drift": 96,
-      "release-pipeline-gate-page-publish": 94,
-      "game-design-playability": 82,
-      "game-design-scope-discipline": 78,
-      "game-design-scale-architecture": 91,
-      "game-design-asset-pipeline": 72,
+      "dependency": 86,
+      "observability": 87,
+      "strategic-kill-this": 84,
+      "compliance-data-steward": 90,
+      "release-pipeline-per-project-ps1-stack": 87,
+      "release-pipeline-discord-notify-wiring": 84,
+      "release-pipeline-version-pill-drift": 97,
+      "release-pipeline-gate-page-publish": 93,
+      "game-design-playability": 83,
+      "game-design-scope-discipline": 80,
+      "game-design-scale-architecture": 92,
+      "game-design-asset-pipeline": 74,
       "game-design-voice-and-tone": 93,
       "game-design-sound-design-discipline": 80,
-      "game-design-art-direction-consistency": 85,
-      "game-design-save-format-stability": 91
+      "game-design-art-direction-consistency": 84,
+      "game-design-save-format-stability": 96
     },
-    "openFindings": [],
+    "openFindings": [
+      {
+        "id": "observability-11",
+        "severity": "MED",
+        "priority": 15,
+        "runsOpen": 1,
+        "firstSeen": "2026-12-21"
+      },
+      {
+        "id": "release-pipeline-discord-notify-wiring-02",
+        "severity": "MED",
+        "priority": 15,
+        "runsOpen": 1,
+        "firstSeen": "2026-12-21"
+      },
+      {
+        "id": "solo-tool-ux-06",
+        "severity": "MED",
+        "priority": 10,
+        "runsOpen": 1,
+        "firstSeen": "2026-12-21"
+      },
+      {
+        "id": "compliance-data-steward-05",
+        "severity": "MED",
+        "priority": 8,
+        "runsOpen": 1,
+        "firstSeen": "2026-12-21"
+      }
+    ],
     "tensionsOpen": [
       {
         "lenses": [
-          "game-design-scope-discipline",
+          "scope-discipline",
           "strategic-kill-this"
         ],
+        "runsSeen": 2
+      },
+      {
+        "lenses": [
+          "scope-discipline",
+          "performance"
+        ],
+        "runsSeen": 2
+      },
+      {
+        "lenses": [
+          "security",
+          "solo-tool-ux"
+        ],
         "runsSeen": 1
       },
       {
         "lenses": [
-          "architecture",
-          "maintainability"
-        ],
-        "runsSeen": 6
-      },
-      {
-        "lenses": [
-          "game-design-art-direction-consistency",
-          "performance"
-        ],
-        "runsSeen": 1
-      },
-      {
-        "lenses": [
-          "game-design-scope-discipline",
-          "performance"
+          "dependency",
+          "cost-economics"
         ],
         "runsSeen": 1
       }
     ],
-    "reconcileNote": "2026-12-14: no openFindings carried from 2026-12-07 (actionsOpen was 0), so the close leg had nothing to close. Deferred strategic-kill-this-03 dropped: art moved this week (89a19f2, v0.98.193, v0.98.194). One new MED action, game-design-save-format-stability-01, verified in save_snapshot.gd:27-61 and :168 and enqueued as bar-raise-2026-12-14-rising-game-design-save-format-stability-01.",
+    "reconcileNote": "2026-12-21: openFindings was empty, so the close leg had nothing to close. Last week's game-design-save-format-stability-01 was re-read in the code and is fixed (save_snapshot.gd:48, economy.gd:193, v0.98.206). Four new MED actions enqueued: observability-11, release-pipeline-discord-notify-wiring-02, solo-tool-ux-06, compliance-data-steward-05. release-pipeline-per-project-ps1-stack-04 and reliability-07 merged into them, compliance-data-steward-06 into dependency-01.",
     "closedLog": [
       {
         "date": "2026-09-22",
@@ -720,7 +785,7 @@
     },
     {
       "k": "gdd kb",
-      "v": "1958"
+      "v": "1959"
     }
   ],
   "workQueueDepth": 0,
