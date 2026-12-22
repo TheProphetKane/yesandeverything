@@ -1,9 +1,9 @@
 {
   "project": "Rising",
   "displayName": "Brackish Rising",
-  "version": "0.98.244",
-  "lastReleaseAt": "2026-12-22T00:39:21-06:00",
-  "lastReleaseMessage": "A fresh checkout no longer crashes the engine on its first scripted run. Since the last release every scripted launch writes its log under the ignored builds folder. The engine crashes at start when that log folder is missing, and nothing made it, so a new checkout or worktree crashed on its first gate run. The flag helper the Python gates share now makes the folder first. The resolver that finds the engine does the same, as do the test runner and the headless boot. A new case in the release gate test runs each of the four against a folder that has none, and it fails with the fix taken out. No game value changed.",
+  "version": "0.98.245",
+  "lastReleaseAt": "2026-12-22T01:03:04-06:00",
+  "lastReleaseMessage": "A launch typed by hand no longer crashes the engine in a new checkout. The engine makes the folders of an absolute log path, but it crashes at start on a relative one whose folder is missing. The launch lines in the tools' headers are relative, and the last release made the folder only inside four launchers. The log folder is now in the repository itself, held by one tracked file, so every checkout and worktree starts with it. The launch gate fails when that file is gone or ignored. No game value changed.",
   "milestone": {
     "id": "M6",
     "label": "Art Integration",
@@ -35,7 +35,7 @@
     ]
   },
   "repoUrl": "https://github.com/TheProphetKane/brackish-rising",
-  "workTreeClean": false,
+  "workTreeClean": true,
   "audit": {
     "latestReportPath": "docs/CANONICAL_AUDIT-2026-12-21.md",
     "latestReportAt": "2026-12-21T19:06:54Z",
@@ -727,7 +727,7 @@
     },
     {
       "k": "gdd kb",
-      "v": "1962"
+      "v": "1963"
     }
   ],
   "workQueueDepth": 0,
