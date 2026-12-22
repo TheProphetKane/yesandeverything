@@ -1159,6 +1159,63 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
   var W = 640, H = 130, MID = 58, AMP = 48;
   var SCAN_MS = 7000;
   var REDUCED = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+  /* ---------- One clock for the idle motion (idle-clock:start) ----------
+     The sky, the chart's scan line and every endless style animation each asked for a frame at the
+     screen's own rate, so on a 240 hertz monitor the open board drew itself 240 times a second. With
+     nobody touching it, that measured one processor core in the page, one and a half in the browser's
+     graphics process, and an eighth of the graphics card (2026-12-22). Stopping any one of them saved
+     almost nothing, because the price is per frame and the others still asked. They now step
+     together, IDLE_FPS times a second: a subscriber draws on the step, and an endless style animation
+     is held and moved on by the step's length. Entrances, hovers and transitions are left alone, so
+     they keep the screen's rate for as long as they last. Reduced motion starts no clock at all.
+     Thirty is the slowest the ticker's text still reads as a glide; scripts/dashboard-idle.selftest.mjs
+     holds the clock's rules. */
+  var IDLE_FPS = 30;
+  var VSYNC = 1000 / 60; // one frame of this screen in milliseconds, read off its first frames below
+  var idleFns = [], idleArmed = false, idlePrev = 0;
+  function idleEach(fn) { idleFns.push(fn); idleArm(); }
+  function idleArm() {
+    if (idleArmed || REDUCED) return;
+    idleArmed = true;
+    // the timer sleeps through most of the step and the frame request lands it on a real frame;
+    // a hidden tab gets no frame, so the clock rests there without being told
+    setTimeout(function () { requestAnimationFrame(idleStep); }, 1000 / IDLE_FPS - 6);
+  }
+  function idleStep(now) {
+    idleArmed = false;
+    var dt = idlePrev ? Math.min(now - idlePrev, 250) : 0;
+    idlePrev = now;
+    for (var i = idleFns.length - 1; i >= 0; i--) { if (idleFns[i](now) === false) idleFns.splice(i, 1); }
+    holdEndless(dt);
+    idleArm();
+  }
+  function holdEndless(dt) {
+    if (!document.getAnimations) return;
+    var all = document.getAnimations(), held = [], i, a, fx, t, rests;
+    for (i = 0; i < all.length; i++) {
+      a = all[i]; fx = a.effect; t = fx && fx.getComputedTiming ? fx.getComputedTiming() : null;
+      if (!t || t.iterations !== Infinity || !fx.target) continue;
+      // a style rule may rest one of them (the ticker under the pointer): every such rule is read
+      // before anything is written, so the page's styles are worked out once a step
+      rests = String(getComputedStyle(fx.target, fx.pseudoElement || null).animationPlayState).indexOf("paused") >= 0;
+      held.push(a, rests);
+    }
+    for (i = 0; i < held.length; i += 2) {
+      a = held[i];
+      if (a.playState !== "paused") a.pause();
+      if (!held[i + 1]) a.currentTime = (a.currentTime || 0) + dt;
+    }
+  }
+  if (!REDUCED) {
+    (function () {
+      var n = 0, p = 0;
+      function m(t) { if (p && t - p > 2 && t - p < VSYNC) VSYNC = t - p; p = t; if (++n < 40) requestAnimationFrame(m); }
+      requestAnimationFrame(m);
+    })();
+    idleArm();
+  }
+  /* (idle-clock:end) */
   var SVGNS = "http://www.w3.org/2000/svg";
   var GATE_HASH = "953eea09bebd215e49145b5bb9dbc4dea0c270a302e199efd312747f1a62b3b1";
 
@@ -1622,13 +1679,19 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
         });
       }
     }
-    function frame() {
+    // The speeds here are written per frame of the screen the page is on, as they always were. A step
+    // of the idle clock moves the sky by the frames it skipped, so the drift a screen shows is unchanged.
+    var prevT = 0;
+    function frame(now) {
+      var k = prevT && now ? Math.min((now - prevT) / VSYNC, 60) : 1;
+      prevT = now || 0;
       ctx.clearRect(0, 0, cv.width, cv.height);
       for (var i = 0; i < stars.length; i++) {
         var s = stars[i];
-        s.x += s.vx; s.y += s.vy;
-        if (s.x < 0 || s.x > cv.width) s.vx *= -1;
-        if (s.y < 0 || s.y > cv.height) s.vy *= -1;
+        s.x += s.vx * k; s.y += s.vy * k;
+        // a long step can carry a star well past an edge, so the edge sets the heading outright
+        if (s.x < 0) s.vx = Math.abs(s.vx); else if (s.x > cv.width) s.vx = -Math.abs(s.vx);
+        if (s.y < 0) s.vy = Math.abs(s.vy); else if (s.y > cv.height) s.vy = -Math.abs(s.vy);
         ctx.beginPath();
         ctx.arc(s.x, s.y, s.r, 0, 6.2832);
         if (s.m) { ctx.shadowColor = "rgba(255,0,255,0.85)"; ctx.shadowBlur = 7; ctx.fillStyle = "rgba(255,90,255,0.85)"; }
@@ -1648,23 +1711,28 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
           }
         }
       }
-      if (!shoot && Math.random() < 0.0012) {
+      var born = false;
+      if (!shoot && Math.random() < 0.0012 * k) {
         shoot = { x: Math.random() * cv.width, y: Math.random() * cv.height * 0.4, vx: 7 + Math.random() * 5, vy: 2.5 + Math.random() * 2, life: 36 };
+        born = true;
       }
       if (shoot) {
         ctx.strokeStyle = "rgba(255,102,255," + (shoot.life / 60).toFixed(2) + ")";
         ctx.lineWidth = 1.2;
         ctx.beginPath();
         ctx.moveTo(shoot.x, shoot.y);
-        ctx.lineTo(shoot.x - shoot.vx * 3.2, shoot.y - shoot.vy * 3.2);
+        // the tail covers the ground the last step crossed, so a streak drawn 30 times a second reads unbroken
+        var tail = Math.max(3.2, shoot.back || 0);
+        ctx.lineTo(shoot.x - shoot.vx * tail, shoot.y - shoot.vy * tail);
         ctx.stroke();
-        shoot.x += shoot.vx; shoot.y += shoot.vy; shoot.life--;
+        var ks = born ? 1 : k;
+        shoot.x += shoot.vx * ks; shoot.y += shoot.vy * ks; shoot.life -= ks; shoot.back = ks;
         if (shoot.life <= 0 || shoot.x > cv.width + 60) shoot = null;
       }
-      if (!REDUCED) requestAnimationFrame(frame);
     }
     addEventListener("resize", function () { resize(); seed(); if (REDUCED) frame(); });
     resize(); seed(); frame();
+    idleEach(frame);
   })();
 
   var FPILLS = null;
@@ -2493,7 +2561,7 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
         return arr[arr.length - 1][1];
       }
       function loop(now) {
-        if (!svg.isConnected) return;
+        if (!svg.isConnected) return false;
         if (!samples) {
           try {
             samples = {
@@ -2508,9 +2576,8 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
           if (riderO && samples.o) place(riderO, x, yAt(samples.o, x));
           if (riderI && samples.i) place(riderI, x, yAt(samples.i, x));
         }
-        requestAnimationFrame(loop);
       }
-      requestAnimationFrame(loop);
+      idleEach(loop);
     }
     if (labelUp) wrap.appendChild(el("span", { className: "side-label in", text: labelUp, title: VIEW === "cost" ? "estimated dollars per day" : VIEW === "cache" ? "context re-read from cache" : "prompt + context tokens in" }));
     if (labelDn) wrap.appendChild(el("span", { className: "side-label out", text: labelDn, title: VIEW === "cache" ? "context written to cache" : "generated tokens out" }));

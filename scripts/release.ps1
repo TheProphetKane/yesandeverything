@@ -146,7 +146,8 @@ try {
         "workers\family-votes\src\worker.selftest.mjs",
         "scripts\registry.selftest.mjs",
         "scripts\update-project-pages.selftest.mjs",
-        "scripts\page-basics.selftest.mjs"
+        "scripts\page-basics.selftest.mjs",
+        "scripts\dashboard-idle.selftest.mjs"
     )) {
         $full = Join-Path (Split-Path $here -Parent) $t
         # A missing file is a fault, not a skip. Two of these paths shipped with a
