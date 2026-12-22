@@ -2092,6 +2092,62 @@
     (function () {
       const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
+      /* ---------- One clock for the idle motion (idle-clock:start) ----------
+         The constellation and a dozen endless style animations each asked for a frame at the screen's
+         own rate, so on a 240 hertz monitor this page drew itself as fast as it could and never caught
+         up: more than one processor core in the page, one and a half in the browser's graphics
+         process, and a tenth of the graphics card, for a page nobody was touching (2026-12-22). The
+         price is per frame, so they now step together, IDLE_FPS times a second: a subscriber draws on
+         the step, and an endless style animation is held and moved on by the step's length. Entrances,
+         hovers and scrolling are left alone. Reduced motion starts no clock at all. The same lines run
+         on the dashboard, and scripts/dashboard-idle.selftest.mjs holds both copies to one text. */
+      var REDUCED = reduceMotion;
+      var IDLE_FPS = 30;
+      var VSYNC = 1000 / 60; // one frame of this screen in milliseconds, read off its first frames below
+      var idleFns = [], idleArmed = false, idlePrev = 0;
+      function idleEach(fn) { idleFns.push(fn); idleArm(); }
+      function idleArm() {
+        if (idleArmed || REDUCED) return;
+        idleArmed = true;
+        // the timer sleeps through most of the step and the frame request lands it on a real frame;
+        // a hidden tab gets no frame, so the clock rests there without being told
+        setTimeout(function () { requestAnimationFrame(idleStep); }, 1000 / IDLE_FPS - 6);
+      }
+      function idleStep(now) {
+        idleArmed = false;
+        var dt = idlePrev ? Math.min(now - idlePrev, 250) : 0;
+        idlePrev = now;
+        for (var i = idleFns.length - 1; i >= 0; i--) { if (idleFns[i](now) === false) idleFns.splice(i, 1); }
+        holdEndless(dt);
+        idleArm();
+      }
+      function holdEndless(dt) {
+        if (!document.getAnimations) return;
+        var all = document.getAnimations(), held = [], i, a, fx, t, rests;
+        for (i = 0; i < all.length; i++) {
+          a = all[i]; fx = a.effect; t = fx && fx.getComputedTiming ? fx.getComputedTiming() : null;
+          if (!t || t.iterations !== Infinity || !fx.target) continue;
+          // a style rule may rest one of them (the ticker under the pointer): every such rule is read
+          // before anything is written, so the page's styles are worked out once a step
+          rests = String(getComputedStyle(fx.target, fx.pseudoElement || null).animationPlayState).indexOf("paused") >= 0;
+          held.push(a, rests);
+        }
+        for (i = 0; i < held.length; i += 2) {
+          a = held[i];
+          if (a.playState !== "paused") a.pause();
+          if (!held[i + 1]) a.currentTime = (a.currentTime || 0) + dt;
+        }
+      }
+      if (!REDUCED) {
+        (function () {
+          var n = 0, p = 0;
+          function m(t) { if (p && t - p > 2 && t - p < VSYNC) VSYNC = t - p; p = t; if (++n < 40) requestAnimationFrame(m); }
+          requestAnimationFrame(m);
+        })();
+        idleArm();
+      }
+      /* (idle-clock:end) */
+
       // Reload scroll fix: stop the browser restoring (and drifting) scroll
       // position on hard refresh, which was nudging the page down each reload.
       if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
@@ -2731,12 +2787,12 @@
           addEventListener('pointerleave', function () { mouse.x = mouse.y = -99999; });
         }
         var link = (small ? 110 : 155) * dpr;
-        var vis = true, last = 0, minDelta = small ? 33 : 0;
-        document.addEventListener('visibilitychange', function () { vis = !document.hidden; if (vis) requestAnimationFrame(loop); });
-
+        // The speeds are written per frame of the screen the page is on, as they always were, so a step
+        // of the idle clock moves the nodes by the frames it skipped. A small screen already drew 30
+        // times a second and moved once a draw, and it still does. A hidden tab gets no step.
+        var last = 0;
         function loop(ts) {
-          if (!vis) return;
-          if (small && ts && ts - last < minDelta) { requestAnimationFrame(loop); return; }
+          var k = small || !last || !ts ? 1 : Math.min((ts - last) / VSYNC, 60);
           last = ts || 0;
           var moving = (performance.now() - t0) > HOLD;
           ctx.clearRect(0, 0, W, H);
@@ -2744,10 +2800,11 @@
           for (i = 0; i < nodes.length; i++) {
             p = nodes[i];
             if (moving) {
-              p.x += p.vx; p.y += p.vy;
-              if (p.x < 0 || p.x > W) p.vx *= -1;
-              if (p.y < 0 || p.y > H) p.vy *= -1;
-              if (!touch) { var mxx = p.x - mouse.x, myy = p.y - mouse.y, md = Math.sqrt(mxx * mxx + myy * myy); if (md < 140 * dpr) { p.x += mxx / md * 0.6; p.y += myy / md * 0.6; } }
+              p.x += p.vx * k; p.y += p.vy * k;
+              // a long step can carry a node well past an edge, so the edge sets the heading outright
+              if (p.x < 0) p.vx = Math.abs(p.vx); else if (p.x > W) p.vx = -Math.abs(p.vx);
+              if (p.y < 0) p.vy = Math.abs(p.vy); else if (p.y > H) p.vy = -Math.abs(p.vy);
+              if (!touch) { var mxx = p.x - mouse.x, myy = p.y - mouse.y, md = Math.sqrt(mxx * mxx + myy * myy); if (md < 140 * dpr) { p.x += mxx / md * 0.6 * k; p.y += myy / md * 0.6 * k; } }
             }
             ctx.beginPath(); ctx.arc(p.x, p.y, 2.4 * dpr, 0, 6.2832); ctx.fillStyle = 'rgba(255,0,255,0.85)'; ctx.fill();
           }
@@ -2755,9 +2812,8 @@
             dx = nodes[a].x - nodes[b].x; dy = nodes[a].y - nodes[b].y; d = Math.sqrt(dx * dx + dy * dy);
             if (d < link) { ctx.beginPath(); ctx.moveTo(nodes[a].x, nodes[a].y); ctx.lineTo(nodes[b].x, nodes[b].y); ctx.strokeStyle = 'rgba(2,164,211,' + (0.32 * (1 - d / link)).toFixed(3) + ')'; ctx.lineWidth = 1.4 * dpr; ctx.stroke(); }
           }
-          requestAnimationFrame(loop);
         }
-        (window.requestIdleCallback || function (f) { setTimeout(f, 200); })(function () { requestAnimationFrame(loop); });
+        (window.requestIdleCallback || function (f) { setTimeout(f, 200); })(function () { idleEach(loop); });
       })();
 
       // ---- Collapsible project cards (head arrow -> title + buttons) ------
