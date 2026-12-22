@@ -11,6 +11,9 @@
 // page never caught up with the screen. Stopping any one motion saved almost nothing, so the rule
 // is about all of them: one clock a page, and every endless motion on it.
 //
+// On the clock, the homepage's page still took three quarters of a core. Its constellation built a
+// colour string for each of about 7,000 links a draw. Section 6 holds the fix: one colour a draw.
+//
 // Each page is self-contained, so each carries its own copy of the clock. The copy is cut out of
 // the page between its two markers and run here against a fake page, so the test reads the code
 // that ships, and the two copies are held to one text.
@@ -23,7 +26,7 @@ import vm from "node:vm";
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const PAGES = [
   { file: "dashboard/index.html", draws: ["frame", "loop"] }, // the sky, the chart's scan line
-  { file: "index.html", draws: ["loop"] },                    // the constellation
+  { file: "index.html", draws: ["loop"], links: true },       // the constellation
 ];
 
 let failed = 0;
@@ -151,6 +154,47 @@ for (const p of PAGES) {
   }
   check(selfLoops.length === 0, "no function asks for its own next frame without a condition (" + selfLoops.join(" | ") + ")");
   for (const fn of p.draws) check(script.includes("idleEach(" + fn + ")"), "the drawing function " + fn + " is on the clock");
+
+  // 6. The constellation sets one colour and one width for its links a draw. It used to build a
+  //    colour string for every link, about 7,000 a draw while the nodes spell the name, and the
+  //    browser parsed each one: that alone was half a processor core at 30 draws a second. The
+  //    drawing function is cut out of the page and run against a canvas that only counts.
+  if (p.links) {
+    const at = script.indexOf("function loop(ts) {");
+    let depth = 0, end = -1;
+    for (let i = script.indexOf("{", at); at > 0 && i < script.length; i++) {
+      if (script[i] === "{") depth++; else if (script[i] === "}" && --depth === 0) { end = i + 1; break; }
+    }
+    check(end > at && at > 0, "the constellation's drawing function is in the page");
+    if (end > at && at > 0) {
+      const N = 40, PAIRS = N * (N - 1) / 2; // every pair of these nodes is in reach of each other
+      const seen = { strokes: 0, colours: 0, widths: 0, linkAlphas: [], dotAlphas: [] };
+      const ctx = {
+        alpha: 1, clearRect() {}, beginPath() {}, moveTo() {}, lineTo() {}, arc() {},
+        stroke() { seen.strokes++; seen.linkAlphas.push(this.alpha); },
+        fill() { seen.dotAlphas.push(this.alpha); },
+        set strokeStyle(v) { seen.colours++; }, set lineWidth(v) { seen.widths++; }, set fillStyle(v) {},
+        set globalAlpha(v) { this.alpha = v; }, get globalAlpha() { return this.alpha; },
+      };
+      const nodes = [];
+      for (let i = 0; i < N; i++) nodes.push({ x: 100 + (i % 8) * 10, y: 100 + Math.floor(i / 8) * 10, vx: 0.05, vy: -0.05 });
+      const world = {
+        ctx, nodes, small: false, touch: true, last: 0, VSYNC: 1000 / 60, t0: 0, HOLD: 1500, W: 2000, H: 1800, dpr: 2,
+        link: 310, link2: 310 * 310, mouse: { x: -99999, y: -99999 }, performance: { now: () => 5000 }, Math,
+      };
+      let ran = "";
+      try { vm.createContext(world); vm.runInContext(script.slice(at, end) + "\nloop(0); loop(33);", world); } catch (e) { ran = String(e.message || e); }
+      check(!ran, "the drawing function runs against the counting canvas (" + ran + ")");
+      if (!ran) {
+        check(seen.strokes === 2 * PAIRS, "a draw strokes every link in reach (" + seen.strokes + " over two draws of " + PAIRS + ")");
+        check(seen.colours <= 2 && seen.widths <= 2, "the links' colour and width are set once a draw, never once a link (" + seen.colours + " colours and " + seen.widths + " widths over two draws)");
+        const nearest = 0.32 * (1 - 10 / 310); // the first link drawn joins two nodes 10 apart
+        check(Math.abs(seen.linkAlphas[0] - nearest) < 1e-9, "a link's strength rides on the context's alpha, stronger the nearer (" + seen.linkAlphas[0] + ")");
+        check(seen.linkAlphas.every((a) => a > 0 && a <= 0.32), "no link is drawn stronger than 0.32 or at nothing");
+        check(seen.dotAlphas.length === 2 * N && seen.dotAlphas.every((a) => a === 1), "every dot is drawn at full strength, so the alpha is put back after the links");
+      }
+    }
+  }
 }
 
 page = "both pages";

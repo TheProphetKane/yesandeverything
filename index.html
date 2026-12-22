@@ -2787,6 +2787,7 @@
           addEventListener('pointerleave', function () { mouse.x = mouse.y = -99999; });
         }
         var link = (small ? 110 : 155) * dpr;
+        var link2 = link * link;
         // The speeds are written per frame of the screen the page is on, as they always were, so a step
         // of the idle clock moves the nodes by the frames it skipped. A small screen already drew 30
         // times a second and moved once a draw, and it still does. A hidden tab gets no step.
@@ -2808,10 +2809,15 @@
             }
             ctx.beginPath(); ctx.arc(p.x, p.y, 2.4 * dpr, 0, 6.2832); ctx.fillStyle = 'rgba(255,0,255,0.85)'; ctx.fill();
           }
+          // One colour and one width for every link, set once a draw; a link's strength rides on the
+          // context's own alpha. The name spells itself with about 7,000 links, and building then
+          // parsing a colour string for each one cost more than drawing it.
+          ctx.strokeStyle = 'rgb(2,164,211)'; ctx.lineWidth = 1.4 * dpr;
           for (a = 0; a < nodes.length; a++) for (b = a + 1; b < nodes.length; b++) {
-            dx = nodes[a].x - nodes[b].x; dy = nodes[a].y - nodes[b].y; d = Math.sqrt(dx * dx + dy * dy);
-            if (d < link) { ctx.beginPath(); ctx.moveTo(nodes[a].x, nodes[a].y); ctx.lineTo(nodes[b].x, nodes[b].y); ctx.strokeStyle = 'rgba(2,164,211,' + (0.32 * (1 - d / link)).toFixed(3) + ')'; ctx.lineWidth = 1.4 * dpr; ctx.stroke(); }
+            dx = nodes[a].x - nodes[b].x; dy = nodes[a].y - nodes[b].y; d = dx * dx + dy * dy;
+            if (d < link2) { ctx.globalAlpha = 0.32 * (1 - Math.sqrt(d) / link); ctx.beginPath(); ctx.moveTo(nodes[a].x, nodes[a].y); ctx.lineTo(nodes[b].x, nodes[b].y); ctx.stroke(); }
           }
+          ctx.globalAlpha = 1;
         }
         (window.requestIdleCallback || function (f) { setTimeout(f, 200); })(function () { idleEach(loop); });
       })();
