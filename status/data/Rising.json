@@ -1,9 +1,9 @@
 {
   "project": "Rising",
   "displayName": "Brackish Rising",
-  "version": "0.98.243",
-  "lastReleaseAt": "2026-12-21T23:13:40-06:00",
-  "lastReleaseMessage": "A release's own runs no longer push a play session's log out of the player's folder. The project logs to that folder, and the engine kept five files there. One release starts the engine more than five times, so after any release every log left was the release's own. Every scripted launch now writes its log under the ignored builds folder instead. The flag is on 116 launch lines across the scripts, the tools' headers, the commands, and the handler, headless ones included, and the exported game's test boots carry it too. The launch gate fails a line without it. The project now keeps 30 logs, and the gate holds that number. No game value changed.",
+  "version": "0.98.244",
+  "lastReleaseAt": "2026-12-22T00:39:21-06:00",
+  "lastReleaseMessage": "A fresh checkout no longer crashes the engine on its first scripted run. Since the last release every scripted launch writes its log under the ignored builds folder. The engine crashes at start when that log folder is missing, and nothing made it, so a new checkout or worktree crashed on its first gate run. The flag helper the Python gates share now makes the folder first. The resolver that finds the engine does the same, as do the test runner and the headless boot. A new case in the release gate test runs each of the four against a folder that has none, and it fails with the fix taken out. No game value changed.",
   "milestone": {
     "id": "M6",
     "label": "Art Integration",
@@ -35,7 +35,7 @@
     ]
   },
   "repoUrl": "https://github.com/TheProphetKane/brackish-rising",
-  "workTreeClean": true,
+  "workTreeClean": false,
   "audit": {
     "latestReportPath": "docs/CANONICAL_AUDIT-2026-12-21.md",
     "latestReportAt": "2026-12-21T19:06:54Z",
@@ -727,7 +727,7 @@
     },
     {
       "k": "gdd kb",
-      "v": "1961"
+      "v": "1962"
     }
   ],
   "workQueueDepth": 0,
