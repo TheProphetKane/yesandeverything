@@ -356,7 +356,7 @@
 
   .spotlight { display: flex; flex-direction: column; overflow: hidden; position: relative; padding: 8px 10px; }
   .wheel { display: grid; grid-template-columns: 86px 1fr 86px; gap: 10px; flex: 1; min-height: 0; perspective: 1100px; }
-  @media (max-width: 1500px) { .wheel { grid-template-columns: 1fr; } .ghost { display: none; } }
+  @media (max-width: 1500px) { .wheel { grid-template-columns: 1fr; } }
   .ghost.swap { animation: ghostSwap 0.32s ease; }
   @keyframes ghostSwap { from { opacity: 0.04; } to { opacity: 0.32; } }
   .ghost {
@@ -366,6 +366,7 @@
     padding: 10px 6px;
     transition: opacity 0.25s, transform 0.25s var(--ease-out-quart), border-color 0.25s;
   }
+  @media (max-width: 1500px) { .ghost { display: none; } } /* after the rule above, or its display wins */
   .ghost.gprev { transform: rotateY(32deg) scale(0.94); }
   .ghost.gnext { transform: rotateY(-32deg) scale(0.94); }
   .ghost:hover { opacity: 0.65; border-color: var(--accent-dim); }
@@ -954,7 +955,8 @@
 
   @media (max-width: 1000px) {
     .totals { grid-template-columns: repeat(3, 1fr); }
-    .strip  { grid-template-columns: repeat(3, 1fr); }
+    /* the strip is a sliding row above this width and a plain grid of cards below it */
+    .strip  { display: grid; grid-template-columns: repeat(3, 1fr); overflow: visible; -webkit-mask-image: none; mask-image: none; }
   }
   @media (max-width: 680px) {
     .totals { grid-template-columns: repeat(2, 1fr); }
@@ -1225,7 +1227,7 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
     vsYesterday: "today vs yesterday, token totals",
     allTime: "every token since logging began",
     allTimeCost: "history priced at collection-time rates",
-    burnRate: "avg est cost per 1k tokens today; cache reads keep this low",
+    burnRate: "average estimated cost per million tokens today; cache reads keep this low",
     reviewActions: "open findings from the latest reviews",
     lastCollected: "when the collector last pushed data",
     complete: "owner-anchored percent to done",
@@ -1465,6 +1467,7 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
     });
     return n;
   }
+  /* ---------- Ages and Central days (day-key:start) ---------- */
   function fmtAgo(iso) {
     if (!iso) return "never";
     var t = new Date(iso).getTime();
@@ -1478,9 +1481,14 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
   // "today" is the CENTRAL calendar day (resets at midnight America/Chicago),
   // matching the collector's bucketing exactly.
   var dayFmt = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Chicago", year: "numeric", month: "2-digit", day: "2-digit" });
+  // Steps back by calendar day, from noon on today's date. Taking whole 24 hour blocks off the
+  // clock repeated or skipped a day in the hour beside midnight for thirty days after a clock change.
   function dayKey(offset) {
-    return dayFmt.format(new Date(Date.now() - offset * 86400000)); // en-CA = YYYY-MM-DD
+    var noon = new Date(dayFmt.format(new Date()) + "T12:00:00Z"); // en-CA = YYYY-MM-DD
+    noon.setUTCDate(noon.getUTCDate() - offset);
+    return noon.toISOString().slice(0, 10);
   }
+  /* (day-key:end) */
   function dow(iso) {
     var d = new Date(iso + "T12:00:00Z");
     return ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][d.getUTCDay()];
@@ -1808,7 +1816,7 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
       var dim = (FILTER !== "ALL" && !inFilter(p.id)) || r.val <= 0;
       var share = sum > 0 ? Math.round((r.val / sum) * 100) : 0;
       var held = VIEW !== "health" && isWithheld(p.id);
-      var li = el("span", { title: held ? p.tag + ": daily figures are withheld from the public feed; the all-time total is on the card" : p.tag + (VIEW === "health" ? " share of the open findings" : " share of today"), className: dim ? "dim" : "" });
+      var li = el("span", { "data-id": p.id, title: held ? p.tag + ": daily figures are withheld from the public feed; the all-time total is on the card" : p.tag + (VIEW === "health" ? " share of the open findings" : " share of today"), className: dim ? "dim" : "" });
       var sw = el("span", { className: "sw" }); sw.style.background = r.hue;
       li.appendChild(sw);
       li.appendChild(txt(held ? p.tag + " private" : p.tag + " " + fmt(r.val) + " · " + share + "%"));
@@ -2690,6 +2698,12 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
     return pct >= 90 ? "#00d68f" : pct >= 70 ? "#5fd6ff" : pct >= 50 ? "#cc8400" : "#ff5b6e";
   }
 
+  /* ---------- Burn rate (burn-rate:start) ----------
+     Dollars per million tokens. Per thousand, to three decimals, every day read $0.001. */
+  function burnRate(day) { return day.tok > 0 ? day.cost / (day.tok / 1000000) : 0; }
+  function fmtBurn(n) { return "$" + n.toFixed(2); }
+  /* (burn-rate:end) */
+
   // The eight top cells are built once and updated in place: numbers glide
   // between values via countUp, nothing is torn down, the page never blinks.
   var TOT = null;
@@ -2772,18 +2786,29 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
       }
       if (!REDUCED) { dc.n.classList.remove("bump"); void dc.n.offsetWidth; dc.n.classList.add("bump"); }
     }
+    /* (all-time-title:start) The title follows the view on screen. The enrichment script below adds
+       to baseTitle, so it is set with the title or the last view's figures come back. The line it
+       added stays, since picking a project does not run it again. */
+    function allTimeTitle(i, title) {
+      var tile = TOT[i].n.parentNode, added = tile.title.indexOf("  |  ");
+      tile.dataset.baseTitle = title + " · click for the full stats view";
+      tile.title = tile.dataset.baseTitle + (added < 0 ? "" : tile.title.slice(added));
+    }
     var bf = backfillFor(FILTER);
     if (bf) {
       setCell(3, tAll.tok + bf.estTokens, fmtTok, "tok est", "all-time" + scopeTag);
       setCell(4, tAll.cost + bf.estCostUSD, fmtUSD, "est", "all-time cost" + scopeTag);
       var hz = LAST.backfill.horizon || "the log horizon";
-      TOT[3].n.parentNode.title = "measured " + fmtTok(tAll.tok) + " since " + hz + " + ~" + fmtTok(bf.estTokens) + " estimated from pre-log commits · click for the full stats view";
-      TOT[4].n.parentNode.title = "measured " + fmtUSD(tAll.cost) + " since " + hz + " + ~" + fmtUSD(bf.estCostUSD) + " estimated from pre-log commits · click for the full stats view";
+      allTimeTitle(3, "measured " + fmtTok(tAll.tok) + " since " + hz + " + ~" + fmtTok(bf.estTokens) + " estimated from pre-log commits");
+      allTimeTitle(4, "measured " + fmtUSD(tAll.cost) + " since " + hz + " + ~" + fmtUSD(bf.estCostUSD) + " estimated from pre-log commits");
     } else {
       setCell(3, tAll.tok, fmtTok, "tok", "all-time" + scopeTag);
       setCell(4, tAll.cost, fmtUSD, "est", "all-time cost" + scopeTag);
+      allTimeTitle(3, TIPS.allTime);
+      allTimeTitle(4, TIPS.allTimeCost);
     }
-    setCell(5, tToday.tok > 0 ? (tToday.cost / (tToday.tok / 1000)) : 0, function (n) { return "$" + n.toFixed(3); }, "/1k", "burn rate today");
+    /* (all-time-title:end) */
+    setCell(5, burnRate(tToday), fmtBurn, "/1M", "burn rate today");
     setCell(6, actionsOpen, function (n) { return String(Math.round(n)); }, "open", "review actions" + scopeTag);
     setCell(7, usage && usage.generatedAt ? fmtAgo(usage.generatedAt) : "never", null, "", "last collected");
 
@@ -2828,13 +2853,16 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
     var w = LAST && LAST.usage && LAST.usage.dailyCurvesWithheld;
     return !!w && w.indexOf(id) >= 0;
   }
-  /* Live counts for the rollup band: open actions summed over the projects the rollup
-     scored, and closed-log rows dated after the rollup ran. A closed-log row is either
-     {date, id} (one closure) or {at, ids: [...]} (one batch); both shapes are counted. */
+  /* Live counts for the rollup band (rollup-counts:start): open actions summed over the projects
+     the rollup scored, and closed-log rows dated after the rollup ran. A closed-log row is {date, id}
+     or {closed, id} (one closure), or {at, ids: [...]} (one batch); every shape is counted. A row
+     with a date alone is read against the rollup's Central day: the rollup runs on Sunday evening,
+     when the universal date is already Monday's. */
   function liveRollupCounts(c) {
     var st = LAST && LAST.statuses; if (!st || !c || !c.generatedAt) return null;
-    var since = String(c.generatedAt);
-    var sinceDay = since.slice(0, 10);
+    var since = new Date(c.generatedAt).getTime();
+    if (!isFinite(since)) return null;
+    var sinceDay = dayFmt.format(new Date(since));
     var open = 0, closed = 0, n = 0;
     (c.projects || Object.keys(st)).forEach(function (name) {
       var pm = projByLoose(name);
@@ -2843,15 +2871,16 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
       n++;
       if (s.barRaise.actionsOpen != null) open += s.barRaise.actionsOpen;
       (s.barRaise.closedLog || []).forEach(function (row) {
-        var when = String(row.date || row.at || row.closedAt || "");
-        if (!when) return;
-        var after = when.length > 10 ? when > since : when > sinceDay;
+        var when = String(row.date || row.at || row.closedAt || row.closed || "");
+        if (!/^\d{4}-\d\d-\d\d/.test(when)) return;
+        var after = when.length > 10 ? new Date(when).getTime() > since : when > sinceDay;
         if (!after) return;
         closed += Array.isArray(row.ids) ? row.ids.length : 1;
       });
     });
     return n ? { open: open, closed: closed, projects: n } : null;
   }
+  /* (rollup-counts:end) */
   function renderBand() {
     var c = LAST && LAST.constellation;
     var box = $("band");
@@ -2952,7 +2981,8 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
     openOverlay("portfolio rollup", wrap);
   }
 
-  var TICKER_SIG = null;
+  /* ---------- Release ticker (ticker:start) ---------- */
+  var TICKER_SIG = null, TICKER_AGES = [];
   function renderTicker(statuses) {
     var track = $("ticker-track");
     var items = [];
@@ -2961,29 +2991,39 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
     PROJECTS.forEach(function (p) {
       var s = statuses[p.id];
       if (s && s.lastReleaseAt) {
-        items.push({ id: p.tag, v: s.version, msg: (s.lastReleaseMessage || "").slice(0, 110), ago: fmtAgo(s.lastReleaseAt), t: new Date(s.lastReleaseAt).getTime() });
+        items.push({ id: p.tag, v: s.version, msg: (s.lastReleaseMessage || "").slice(0, 110), at: s.lastReleaseAt, t: new Date(s.lastReleaseAt).getTime() });
       }
     });
     if (!items.length) { $("ticker").style.display = "none"; TICKER_SIG = null; return; }
     items.sort(function (a, b) { return b.t - a.t; });
     // only rebuild when the content actually changed; a rebuild restarts the
-    // marquee, so identical refreshes must leave it scrolling undisturbed
+    // marquee, so identical refreshes rewrite the ages and leave it scrolling
     var sig = items.map(function (it) { return it.id + "@" + it.v + "@" + it.t; }).join("|");
-    if (sig === TICKER_SIG) { $("ticker").style.display = ""; return; }
+    if (sig === TICKER_SIG) {
+      TICKER_AGES.forEach(function (a) { a.node.textContent = fmtAgo(a.at); });
+      $("ticker").style.display = "";
+      return;
+    }
     TICKER_SIG = sig;
+    TICKER_AGES = [];
     track.innerHTML = "";
     function emit() {
       items.forEach(function (it) {
         track.appendChild(el("span", { className: "pj", text: it.id }));
         track.appendChild(txt(" "));
         track.appendChild(el("span", { className: "vv", text: "v" + it.v }));
-        track.appendChild(txt(" " + it.msg + " (" + it.ago + ")"));
+        track.appendChild(txt(" " + it.msg + " ("));
+        var age = el("span", { text: fmtAgo(it.at) });
+        TICKER_AGES.push({ node: age, at: it.at });
+        track.appendChild(age);
+        track.appendChild(txt(")"));
         track.appendChild(el("span", { className: "sep", text: "///" }));
       });
     }
     emit(); emit();
     $("ticker").style.display = "";
   }
+  /* (ticker:end) */
 
   /* ---------- Glass overlay ---------- */
   var lastFocus = null;
@@ -3577,7 +3617,7 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
     var tokThisWeek = tokSeries.slice(7).reduce(function (a, b) { return a + b; }, 0);
     mini3("tokens this week", tokThisWeek, fmtTok, "tok", "in+out tokens over the last 7 days");
     mini3("cost this week", costThisWeek, fmtUSD, "est", "estimated cost over the last 7 days");
-    mini3("burn rate today", tToday.tok > 0 ? (tToday.cost / (tToday.tok / 1000)) : 0, function (n) { return "$" + n.toFixed(3); }, "/1k tok", TIPS.burnRate);
+    mini3("burn rate today", burnRate(tToday), fmtBurn, "/1M tok", TIPS.burnRate);
     grid.appendChild(row3);
     // bottom row, full width: sessions · review actions · last collected
     var brow = el("div", { className: "bigstat" });
@@ -3672,6 +3712,28 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
     updateGhost(GHOSTS.next, (SEL + 1) % n);
   }
 
+  /* ---------- The tunnel and credentials chips, by the age of the reading (probe-age:start) ----------
+     The status file keeps the last flag it was given, and the writer judges it only at the moment it
+     writes, so a day-old "up" read as a live one. Past six hours, one four-hour collection and a
+     margin, a flag is unknown. A tunnel that is down stops its own heartbeat, so "down" is dated by
+     the file that says it and "up" by the heartbeat. */
+  var PROBE_OLD_MS = 6 * 3600000;
+  function probeChips(status, now) {
+    var out = [];
+    function fresh(at) { return now - new Date(at || NaN).getTime() <= PROBE_OLD_MS; }
+    function chip(name, known, ok, yes, no, tip) {
+      out.push({ cls: known && ok ? "fresh" : "stalled", text: name + " " + (known ? (ok ? yes : no) : "unknown"),
+                 title: (known ? "" : "no reading in the last six hours \u00b7 ") + tip });
+    }
+    var t = status.tunnel, a = status.auth;
+    if (t) {
+      var up = !!t.up && t.serverHealthy !== false;
+      chip("tunnel", fresh(up ? t.lastSeen : status.generatedAt || t.lastSeen), up, "up", "down", "last heartbeat " + (t.lastSeen ? fmtAgo(t.lastSeen) : "unknown"));
+    }
+    if (a) chip("credentials", fresh(a.checkedAt), !!a.ok, "valid", "failing", (a.reason ? a.reason + " \u00b7 " : "") + "checked " + fmtAgo(a.checkedAt));
+    return out;
+  }
+  /* (probe-age:end) */
   function buildInner() {
     var usage = LAST.usage, statuses = LAST.statuses;
     var id = CYCLE[SEL];
@@ -3931,13 +3993,9 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
       if (status.workTreeClean === false) chips.appendChild(el("span", { className: "chip needs-attention", text: "tree dirty", title: "uncommitted changes in the repo" }));
       // Two live-service probes that had no home on this page: the Scheduler tunnel
       // heartbeat and the Agents headless credential check.
-      if (status.tunnel) {
-        var tOk = status.tunnel.up && status.tunnel.serverHealthy !== false;
-        chips.appendChild(el("span", { className: "chip " + (tOk ? "fresh" : "stalled"), text: "tunnel " + (tOk ? "up" : "down"), title: "heartbeat " + (status.tunnel.heartbeatAgeMin != null ? status.tunnel.heartbeatAgeMin + " minutes old" : "age unknown") + (status.tunnel.lastSeen ? ", last seen " + fmtAgo(status.tunnel.lastSeen) : "") }));
-      }
-      if (status.auth) {
-        chips.appendChild(el("span", { className: "chip " + (status.auth.ok ? "fresh" : "stalled"), text: "credentials " + (status.auth.ok ? "valid" : "failing"), title: (status.auth.reason || "") + (status.auth.checkedAt ? " \u00b7 checked " + fmtAgo(status.auth.checkedAt) : "") }));
-      }
+      probeChips(status, Date.now()).forEach(function (c) {
+        chips.appendChild(el("span", { className: "chip " + c.cls, text: c.text, title: c.title }));
+      });
     }
     if (chips.children.length) inner.appendChild(chips);
     // Tags decide which domain lenses a project attracts on every review pass, so they
@@ -4032,6 +4090,17 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
     for (var i = 0; i < n; i++) ids.push(CYCLE[(SEL - CENTER + i + n) % n]);
     return ids;
   }
+  /* (strip-order:start) On a narrow screen the strip is a grid of cards in registry order. Moving
+     them round the selected one, as the sliding row does, would send cards between rows. */
+  function stripIsGrid() { return getComputedStyle($("strip")).display === "grid"; }
+  function updateStripGrid(box) {
+    // out of order only when the window has just been narrowed
+    if (box.firstChild !== STRIP[CYCLE[0]].node) CYCLE.forEach(function (id) { box.appendChild(STRIP[id].node); });
+    CYCLE.forEach(function (id) { setMiniCenter(id, id === FILTER); });
+  }
+  // turning a tablet crosses the width between the two layouts, and each keeps its own order
+  if (window.matchMedia) window.matchMedia("(max-width: 1000px)").addEventListener("change", function () { if (LAST) updateStrip(); });
+  /* (strip-order:end) */
   function renderStrip() {
     if (!LAST) return;
     var statuses = LAST.statuses;
@@ -4051,7 +4120,7 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
         smax = Math.max(smax, v);
         series.push(v);
       }
-      var mini = el("div", { className: "panel mini", role: "button", tabindex: "0", "aria-label": meta.displayName }, [el("span", { className: "ck" })]);
+      var mini = el("div", { className: "panel mini", role: "button", tabindex: "0", "data-id": id, "aria-label": meta.displayName }, [el("span", { className: "ck" })]);
       var st = statuses[id];
       var mh = el("div", { className: "mhead" });
       var left = el("span");
@@ -4086,7 +4155,7 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
       return mini;
     }
 
-    stripOrderIds().forEach(function (cid, i) {
+    (stripIsGrid() ? CYCLE : stripOrderIds()).forEach(function (cid, i) {
       var m = miniFor(metaFor(cid), i);
       box.appendChild(m);
     });
@@ -4095,6 +4164,7 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
   function updateStrip() {
     var box = $("strip");
     if (!STRIP || !box.firstChild) { renderStrip(); return; }
+    if (stripIsGrid()) { updateStripGrid(box); return; }
     // FLIP: capture old positions, reorder, then animate the delta away
     var first = {};
     CYCLE.forEach(function (id) {
@@ -4208,16 +4278,20 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
   // heavy DOM (spotlight card, strip, radar) is only rebuilt when the
   // underlying data actually changed, so the auto-refresh never blinks.
   var DATA_SIG = null;
+  /* (data-sig:start) The Central day leads, so the card and the strip stop calling yesterday's
+     figure today at the first refresh after midnight. A probe chip going out of date counts too. */
   function dataSig() {
-    var s = (LAST.usage && LAST.usage.generatedAt) || "";
+    var s = dayKey(0) + "|" + ((LAST.usage && LAST.usage.generatedAt) || "");
     s += "|" + ((LAST.constellation && LAST.constellation.generatedAt) || "");
     PROJECTS.forEach(function (p) {
       var st = LAST.statuses[p.id];
       s += "|" + (st ? (st.version || "") + (st.lastReleaseAt || "") + String(st.workTreeClean) +
-        (st.barRaise ? (st.barRaise.latestReportAt || "") + (st.barRaise.actionsOpen || "") + (st.barRaise.verdict || "") : "") : "x");
+        (st.barRaise ? (st.barRaise.latestReportAt || "") + (st.barRaise.actionsOpen || "") + (st.barRaise.verdict || "") : "") +
+        probeChips(st, Date.now()).map(function (c) { return c.text; }).join("") : "x");
     });
     return s;
   }
+  /* (data-sig:end) */
   function renderAll() {
     if (!LAST) return;
     buildFilters();
@@ -4237,6 +4311,29 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
     renderLensGrid();
   }
 
+  /* ---------- One refresh of every feed (refresh:start) ----------
+     A request that fails answers null, never an error, so a refused refresh used to draw the whole
+     board as zeros under a fresh time. A feed that did not arrive now keeps the answer before it,
+     and a refresh without usage or statuses says so in the banner and leaves the time alone. */
+  function keepLast(prev, next) {
+    var data = {}, missed = [];
+    Object.keys(next).forEach(function (k) {
+      var gone = next[k] == null || (k === "statuses" && !Object.keys(next[k]).length);
+      if (gone && (k === "usage" || k === "statuses")) missed.push(k);
+      data[k] = gone && prev ? prev[k] : next[k];
+    });
+    data.statuses = data.statuses || {};
+    return { data: data, missed: missed };
+  }
+  function refreshFailed(why) {
+    var banner = $("error-banner");
+    banner.innerHTML = "";
+    banner.appendChild(txt("Refresh failed: " + why));
+    var rb = el("button", { type: "button", text: "retry" });
+    rb.addEventListener("click", refresh);
+    banner.appendChild(rb);
+    banner.style.display = "flex";
+  }
   function refresh() {
     var btn = $("refresh-btn");
     btn.disabled = true;
@@ -4268,35 +4365,33 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
           delete usage.projects[legacy];
         });
       }
-      var statuses = results[3] || {};
-      LAST = { usage: usage, statuses: statuses, backfill: backfill, queue: queueLive,
-               constellation: results[4], trend: results[5] };
+      var kept = keepLast(LAST, { usage: usage, statuses: results[3], backfill: backfill, queue: queueLive,
+                                  constellation: results[4], trend: results[5] });
+      LAST = kept.data;
+      renderAll();
       // Publish for the enrichment IIFE below, which used to fetch the SAME
       // usage.json a second time on load and again every 5 minutes. Nothing can
       // serve either copy from cache (no-store on both ends plus a unique bust),
       // so it was ~19 KB of duplicate transfer per load and per tick, per open
       // tab, forever. This refresh runs every 60s, so the enrichment now reads
-      // FRESHER data than it was fetching for itself.
+      // FRESHER data than it was fetching for itself. Published after the render, because
+      // the render writes the titles the enrichment adds to.
       try {
-        window.__YAE_USAGE__ = usage;
+        window.__YAE_USAGE__ = LAST.usage;
+        window.__YAE_RETIRED__ = PROJECTS.filter(function (p) { return p.retired; }).map(function (p) { return p.id; });
         window.dispatchEvent(new CustomEvent("yae:usage"));
       } catch (e) {}
-      renderAll();
-      $("last-refreshed").textContent = "refreshed " + new Date().toLocaleTimeString();
+      if (kept.missed.length) refreshFailed(kept.missed.join(" and ") + " did not arrive, so the board keeps the last figures it has");
+      else $("last-refreshed").textContent = "refreshed " + new Date().toLocaleTimeString();
       btn.disabled = false;
       btn.textContent = "refresh";
     }).catch(function (e) {
-      var banner = $("error-banner");
-      banner.innerHTML = "";
-      banner.appendChild(txt("Refresh failed: " + e.message));
-      var rb = el("button", { type: "button", text: "retry" });
-      rb.addEventListener("click", refresh);
-      banner.appendChild(rb);
-      banner.style.display = "flex";
+      refreshFailed(e.message);
       btn.disabled = false;
       btn.textContent = "refresh";
     });
   }
+  /* (refresh:end) */
 
   /* ---------- Wiring ---------- */
   $("auto-btn").addEventListener("click", function () {
@@ -4392,20 +4487,26 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
   }
   tickClock();
   clockTimer = setInterval(tickClock, 1000);
-  // pause the pollers while the tab is hidden
+  /* ---------- One refresh timer, paused while the tab is hidden (refresh-timer:start) ---------- */
+  function startRefresh() {
+    if (refreshTimer) clearInterval(refreshTimer);
+    refreshTimer = setInterval(refresh, 60000);
+  }
   document.addEventListener("visibilitychange", function () {
     if (document.hidden) {
       if (refreshTimer) { clearInterval(refreshTimer); refreshTimer = null; }
       if (autoTimer) { clearInterval(autoTimer); autoTimer = null; }
       if (clockTimer) { clearInterval(clockTimer); clockTimer = null; }
     } else {
-      refresh();
-      refreshTimer = setInterval(refresh, 60000);
-      resetAuto();
       tickClock();
       if (!clockTimer) clockTimer = setInterval(tickClock, 1000);
+      if ($("app").hidden) return; // still behind the gate: boot() starts the rest
+      refresh();
+      startRefresh();
+      resetAuto();
     }
   });
+  /* (refresh-timer:end) */
 
   /* ---------- A board left open takes the next build by itself (newer-build:start) ----------
      The board stays open on a monitor for days, and an open page keeps the code it loaded. On
@@ -4455,7 +4556,7 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
     var now = Date.now();
     if (document.hidden || now - buildChecked < BUILD_CHECK_MS - 5000) return;
     buildChecked = now;
-    buildRead("no-store").then(function (theirs) {
+    buildRead("no-cache").then(function (theirs) {
       if (!theirs) return;
       if (!buildMine) { buildMine = theirs; return; }
       buildNext = theirs === buildMine ? null : theirs;
@@ -4484,14 +4585,16 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
       }).join("");
     });
   }
+  /* (boot:start) */
   function boot() {
     $("gate").hidden = true;
     $("app").hidden = false;
     setHash();
     refresh();
     resetAuto();
-    refreshTimer = setInterval(refresh, 60000);
+    startRefresh();
   }
+  /* (boot:end) */
   function tryUnlock() {
     var v = $("gate-input").value || "";
     if (!window.crypto || !crypto.subtle) {
@@ -4549,6 +4652,7 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
     });
   }
 
+  /* ---------- Derived figures and the titles they go in (enrich:start) ---------- */
   function fUSD(n) { n = +n || 0; return "$" + (n >= 100 ? Math.round(n).toLocaleString() : n.toFixed(2)); }
   function fTok(n) { n = +n || 0; if (n >= 1e6) return (n / 1e6).toFixed(2) + "M"; if (n >= 1e3) return (n / 1e3).toFixed(1) + "k"; return String(Math.round(n)); }
   // Isolated from the main render IIFE (see file header), so this module needs its own copy
@@ -4562,22 +4666,40 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
     return m[id] || id;
   }
 
+  // The main script's dayKey, copied because the two scripts share no scope.
+  var dayFmt = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Chicago", year: "numeric", month: "2-digit", day: "2-digit" });
+  function dayBefore(key, offset) {
+    var noon = new Date(key + "T12:00:00Z");
+    noon.setUTCDate(noon.getUTCDate() - offset);
+    return noon.toISOString().slice(0, 10);
+  }
+
+  // The feed carries a row only for a day with use, so a week is seven calendar days and never
+  // seven rows, and a streak breaks where a date is missing. A project whose rows are withheld
+  // and a retired one are left out of the mover and the quietest.
   function compute(d) {
     var pr = d.projects || {}, ids = Object.keys(pr);
+    var today = dayFmt.format(new Date()), skip = (d.dailyCurvesWithheld || []).concat(window.__YAE_RETIRED__ || []);
     var port = { input: 0, output: 0, cacheRead: 0, allTime: 0, sessions: 0, cost: 0 };
     var per = {}, mover = null, quiet = null;
     ids.forEach(function (id) {
       var p = pr[id] || {}, daily = (p.daily || []).slice().sort(function (a, b) { return a.d < b.d ? -1 : 1; });
       var sum = { input: 0, output: 0, cacheRead: 0, cost: 0 }, active = 0, maxDay = { c: -1, d: null };
-      var streak = 0, best = 0;
+      var streak = 0, best = 0, costOn = {}, lastOn = null;
       daily.forEach(function (r) {
+        costOn[r.d] = (costOn[r.d] || 0) + (r.costUSD || 0);
         sum.input += r.input || 0; sum.output += r.output || 0; sum.cacheRead += r.cacheRead || 0; sum.cost += r.costUSD || 0;
         var act = totalTok(r) > 0;
-        if (act) { active++; streak++; if (streak > best) best = streak; } else { streak = 0; }
+        if (act && r.d !== lastOn) {
+          active++;
+          streak = lastOn && dayBefore(r.d, 1) === lastOn ? streak + 1 : 1;
+          lastOn = r.d;
+          if (streak > best) best = streak;
+        }
         if ((r.costUSD || 0) > maxDay.c) maxDay = { c: r.costUSD || 0, d: r.d };
       });
-      var n = daily.length, last7 = 0, prev7 = 0;
-      for (var i = 0; i < n; i++) { if (i >= n - 7) last7 += daily[i].costUSD || 0; else if (i >= n - 14) prev7 += daily[i].costUSD || 0; }
+      var last7 = 0, prev7 = 0;
+      for (var i = 0; i < 7; i++) { last7 += costOn[dayBefore(today, i)] || 0; prev7 += costOn[dayBefore(today, i + 7)] || 0; }
       var wow = prev7 > 0 ? (last7 - prev7) / prev7 * 100 : (last7 > 0 ? 100 : 0);
       var chr = (sum.cacheRead + sum.input) > 0 ? sum.cacheRead / (sum.cacheRead + sum.input) * 100 : 0;
       // p.allTime is an OBJECT ({input,output,cacheRead,cacheWrite,costUSD}), always
@@ -4588,6 +4710,7 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
       per[id] = { sum: sum, chr: chr, wow: wow, active: active, best: best, streak: streak, maxDay: maxDay, last7: last7, allTime: allTime, sessions: p.sessions || 0 };
       port.input += sum.input; port.output += sum.output; port.cacheRead += sum.cacheRead; port.cost += sum.cost;
       port.allTime += allTime; port.sessions += (p.sessions || 0);
+      if (skip.indexOf(id) >= 0) return;
       if (!mover || wow > mover.wow) mover = { id: id, wow: wow };
       if (!quiet || last7 < quiet.last7) quiet = { id: id, last7: last7 };
     });
@@ -4636,22 +4759,23 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
       badge.parentNode.removeChild(badge);
     }
 
-    document.querySelectorAll("#strip .mini, .clegend > *, .core-legend > *").forEach(function (node) {
-      var txt = node.textContent || "";
-      M.ids.forEach(function (id) {
-        var nm = nameFor(id);
-        if (txt.indexOf(nm) < 0) return;
-        var m = M.per[id]; if (!m) return;
-        if ((node.getAttribute("title") || "").indexOf("cache-hit") < 0) {
-          node.setAttribute("title", nm + ": cache-hit " + m.chr.toFixed(0) + "%, wk/wk " + pctStr(m.wow) +
-            ", active " + m.active + "d (best streak " + m.best + "), peak " + (m.maxDay.d || "-") + " " + fUSD(m.maxDay.c));
-        }
-        if (m.last7 <= 0 && m.allTime <= 0) node.classList.add("is-empty");
-      });
+    // Matched on the project id the main script writes on the card or legend row. Matching on the
+    // text gave the roster note, which names several projects, one project's figures. A project
+    // whose daily rows are withheld keeps the notice that says so.
+    var withheld = d.dailyCurvesWithheld || [];
+    document.querySelectorAll("#strip .mini[data-id], .core-legend > [data-id]").forEach(function (node) {
+      var id = node.getAttribute("data-id"), m = M.per[id];
+      if (!m || withheld.indexOf(id) >= 0) return;
+      if ((node.getAttribute("title") || "").indexOf("cache-hit") < 0) {
+        node.setAttribute("title", nameFor(id) + ": cache-hit " + m.chr.toFixed(0) + "%, wk/wk " + pctStr(m.wow) +
+          ", active " + m.active + "d (best streak " + m.best + "), peak " + (m.maxDay.d || "-") + " " + fUSD(m.maxDay.c));
+      }
+      if (m.last7 <= 0 && m.allTime <= 0) node.classList.add("is-empty");
     });
 
     try { console.info("[dashboard] derived metrics ready: portfolio cache-hit " + port.chr.toFixed(1) + "%, sessions " + port.sessions + ", projects " + M.ids.length); } catch (e) {}
   }
+  /* (enrich:end) */
 
   function go() {
     // Prefer the payload the main app has already fetched (it refreshes every

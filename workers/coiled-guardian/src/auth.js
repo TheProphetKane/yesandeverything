@@ -109,7 +109,9 @@ export function newLinkRole() {
  * or walked, which is what keeps an unpublished manuscript off the open web while still being
  * one thing he can paste into a message. Nothing links to it and every page under this Worker
  * is sent with noindex, so it reaches exactly the people he sends it to. Dropping it is one
- * secret delete, after which the site is back to phrases only.
+ * secret delete, after which the site is back to phrases only: the link stops opening, and
+ * validRole ends the sessions it already gave out. Swapping the token for a new one ends the
+ * old link and leaves its readers signed in until their thirty days run out.
  *
  * The secret is {"token": "...", "through": 30}, or a bare token string for the default span.
  * A token under 24 characters is refused rather than served, because a short one is guessable
@@ -184,7 +186,7 @@ function reviewers(env) {
  *
  * A chapter number bounds them. Null means no bound, which is the author's session and an
  * invited reader whose entry says `"all": true`. A reader the secret does not carry at all
- * cannot hold a valid cookie, because roleFor is the only thing that mints one.
+ * has no session, because validRole refuses a cookie whose reader is gone from the secrets.
  */
 export function reviewerThrough(role, env) {
   const slug = reviewerOf(role);
@@ -248,7 +250,16 @@ export async function issueCookie(doc, role, env, ttl) {
   ].join("; ");
 }
 
-// One cookie value checked: its signature, its expiry, and that the role is one this gate mints.
+// Is this reader still invited? A signed cookie outlives the secret that earned it, so deleting
+// SHARE or taking a name out of REVIEWERS has to be asked about on every request.
+function stillInvited(slug, env) {
+  if (isLinkSlug(slug)) return shareLink(env) !== null;
+  return reviewers(env).some(([s]) => s === slug);
+}
+
+// One cookie value checked: its signature, its expiry, that the role is one this gate mints, and
+// that a reader is still invited. The author's own sessions hang on SESSION_SECRET alone, so
+// rotating that secret is what ends them.
 async function validRole(val, doc, env) {
   const parts = val.split(".");
   if (parts.length !== 3) return null;
@@ -259,6 +270,8 @@ async function validRole(val, doc, env) {
   const expect = b64url(await hmac(env.SESSION_SECRET, `${doc.key}.${exp}.${role}`));
   if (!ctEqual(enc.encode(sig), enc.encode(expect))) return null;
   if (Number(exp) <= Date.now()) return null;
+  const slug = reviewerOf(role);
+  if (slug && !stillInvited(slug, env)) return null;
   return role;
 }
 

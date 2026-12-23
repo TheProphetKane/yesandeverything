@@ -530,5 +530,29 @@ console.log("a store that cannot be read, or holds something unreadable");
   store.set("cg:verdicts", keep);
 }
 
+console.log("a dropped link");
+{
+  const dropped = await worker.fetch(new Request(BASE + "/book-a/", { headers: { cookie: link } }), { ...env, SHARE: undefined });
+  const page = await dropped.text();
+  is(page.includes("Access password") && !page.includes("INDEX"), true, "its old cookie gets the sign-in form and no page");
+}
+
+console.log("the plain http address");
+{
+  const PLAIN = BASE.replace("https:", "http:");
+  const read = await worker.fetch(new Request(PLAIN + "/book-a/ch-1?x=1", { headers: { cookie: author } }), env);
+  is(read.status, 301, "a read is sent on");
+  is(read.headers.get("location"), BASE + "/book-a/ch-1?x=1", "to the same address on https");
+  is(await read.text(), "", "with nothing in the answer");
+  const shared = await worker.fetch(new Request(PLAIN + "/r/" + TOKEN), env);
+  is(shared.status === 301 && !shared.headers.get("set-cookie"), true, "a share link signs nobody in there");
+  const typed = await worker.fetch(new Request(PLAIN + "/login", {
+    method: "POST", body: new URLSearchParams({ password: "the-author-phrase" }) }), env);
+  is(typed.status, 403, "a phrase posted in the clear is refused, the right one included");
+  is(typed.headers.get("set-cookie"), null, "and opens no session");
+  const local = await worker.fetch(new Request("http://localhost:8787/coiledguardian/"), env);
+  is(local.status, 200, "a test server on this machine still answers over http");
+}
+
 console.log(failed ? `\n${failed} failure(s)` : "\nselftest passed");
 process.exit(failed ? 1 : 0);

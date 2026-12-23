@@ -2,7 +2,14 @@
 #
 # Verifies every status/data/*.json parses as JSON, contains no embedded NUL
 # bytes, and ends with a closing brace. Catches FUSE / interrupted-write
-# truncation before it ships to the live dashboard.
+# truncation before it ships to the live dashboard. The files the dashboard
+# reads from dashboard/data get the same checks. A run that finds no status
+# card at all is a failure, because a guard over nothing proves nothing.
+#
+# It also fails when a file under status/data or dashboard/data quotes an access
+# phrase of the gated design documents. The phrases are read from -PhraseFile,
+# which exists only on the release machine; where it is absent, as on the deploy
+# runner, one line says the comparison was skipped.
 #
 # Trailing-NUL handling (2026-06-14): the FUSE mount routinely null-pads the
 # tail of these files after the 06:33 dashboard writers run (a valid JSON body
@@ -16,7 +23,12 @@
 #
 # Exit 0 when clean (or successfully healed); exit 1 listing the bad files.
 # Called as Step 0 of release.ps1; also runnable standalone after any bulk
-# status write.
+# status write. Pinned by check-status-json.selftest.mjs.
+
+param(
+  # The file workers/gated-docs/install-secrets.ps1 installs the phrases from.
+  [string]$PhraseFile = 'X:\.secrets\YesAndEverything\gated-docs-access.txt'
+)
 
 $ErrorActionPreference = "Stop"
 Set-Location (Join-Path $PSScriptRoot "..")
@@ -67,14 +79,18 @@ function Find-Mojibake([byte[]]$bytes, [int]$end) {
   return $null
 }
 
-# status/data/*.json AND the two files the live dashboard actually reads. The
-# dashboard pair crossed no guard at all, despite the header above claiming this
+# status/data/*.json AND the files the live dashboard actually reads. The
+# dashboard files once crossed no guard at all, despite the header above claiming this
 # script catches corruption before it ships to the live dashboard.
 $targets = @()
 Get-ChildItem "status\data\*.json" -ErrorAction SilentlyContinue | ForEach-Object {
   $targets += [PSCustomObject]@{ File = $_; IsStatusCard = ($ContractExempt -notcontains $_.Name) }
 }
 Get-ChildItem "dashboard\data\usage.json" -ErrorAction SilentlyContinue | ForEach-Object {
+  $targets += [PSCustomObject]@{ File = $_; IsStatusCard = $false }
+}
+# status/index.html reads the one-day summary on every load.
+Get-ChildItem "dashboard\data\usage-today.json" -ErrorAction SilentlyContinue | ForEach-Object {
   $targets += [PSCustomObject]@{ File = $_; IsStatusCard = $false }
 }
 Get-ChildItem "dashboard\data\queue.json" -ErrorAction SilentlyContinue | ForEach-Object {
@@ -89,6 +105,10 @@ Get-ChildItem "dashboard\data\backfill.json" -ErrorAction SilentlyContinue | For
 Get-ChildItem "dashboard\data\health-trend.json" -ErrorAction SilentlyContinue | ForEach-Object {
   $targets += [PSCustomObject]@{ File = $_; IsStatusCard = $false }
 }
+
+# The listings above hide their own errors, so an empty tree used to pass as clean.
+$cardCount = @($targets | Where-Object { $_.IsStatusCard }).Count
+if ($cardCount -eq 0) { $bad += "status/data: no status card found, so nothing was checked" }
 
 $targets | ForEach-Object {
   $path         = $_.File.FullName
@@ -194,32 +214,60 @@ $targets | ForEach-Object {
   if ($why) { $bad += "${name}: $why" }
 }
 
-# --- Gate-secret republish guard (2026-07-24) ---
-# Bar-raise prose kept quoting the mirrors' gate phrases into topFinding fields,
-# which then shipped to the public status tree. Rather than hard-code the
-# literals here (that would be the same leak in a new file), read them back out
-# of the generated gate pages and check the status JSONs for a match. No gate
-# page present = nothing to compare, so the check skips quietly.
-$secrets = @()
-foreach ($gate in @("hordes\index.html", "brackish-rising\index.html")) {
-  if (-not (Test-Path -LiteralPath $gate)) { continue }
-  $html = Get-Content -LiteralPath $gate -Raw -Encoding utf8
-  foreach ($varName in @("PASSWORD", "EDITOR")) {
-    $m = [regex]::Match($html, "var\s+$varName\s*=\s*(['`"])(.*?)\1")
-    if ($m.Success -and $m.Groups[2].Value.Length -ge 6) { $secrets += $m.Groups[2].Value }
-  }
+# --- Gate-secret republish guard (2026-07-24, source of the phrases moved 2026-12-23) ---
+# Review prose once quoted the gate phrases into topFinding fields, which then
+# shipped to the public status tree. The phrases used to be read out of the two
+# static gate pages; those pages are gone, so the list was always empty and the
+# search never ran. They are read from the same file, with the same patterns, that
+# workers/gated-docs/install-secrets.ps1 uses. Nothing here prints a phrase: a
+# failure names the file that quotes one, never the text.
+# File.Exists rather than Test-Path, because the default path names a drive the
+# deploy runner does not have.
+if (-not [System.IO.File]::Exists($PhraseFile)) {
+  Write-Host "Gate-phrase comparison skipped: no phrases file on this machine."
 }
-$secrets = $secrets | Sort-Object -Unique
+else {
+  $phraseText = [System.IO.File]::ReadAllText($PhraseFile)
+  $needles = @()
+  $unread  = @()
+  $read    = 0
+  $phrasePatterns = [ordered]@{
+    "Hordes viewer" = 'hordes/\s+viewer: (.+)'
+    "Hordes editor" = 'hordes/[^\r\n]*\r?\n\s+editor: (.+)'
+    "Rising viewer" = 'brackish-rising/\s+viewer: (.+)'
+    "Rising editor" = 'brackish-rising/[^\r\n]*\r?\n\s+editor: (.+)'
+  }
+  foreach ($label in $phrasePatterns.Keys) {
+    $m = [regex]::Match($phraseText, $phrasePatterns[$label])
+    $phrase = $(if ($m.Success) { $m.Groups[1].Value.Trim() } else { "" })
+    # Under six characters a phrase would match ordinary words.
+    if ($phrase.Length -lt 6) { $unread += $label; continue }
+    $read++
+    # As typed, and as a JSON writer escapes it (an apostrophe becomes \u0027).
+    $needles += $phrase
+    $needles += (ConvertTo-Json -InputObject $phrase -Compress).Trim('"')
+  }
+  $needles = @($needles | Sort-Object -Unique -CaseSensitive)
 
-if ($secrets.Count -gt 0) {
-  Get-ChildItem "status\data\*.json" -ErrorAction SilentlyContinue | ForEach-Object {
-    $text = Get-Content -LiteralPath $_.FullName -Raw -Encoding utf8
-    foreach ($s in $secrets) {
-      if ($text -and $text.Contains($s)) {
-        $bad += "$($_.Name): republishes a gate phrase from the mirror pages (rewrite the prose to name the finding without quoting the secret)"
-        break
+  if ($read -eq 0) {
+    $bad += "gate-phrase comparison: the phrases file is present and no phrase could be read from it"
+  }
+  else {
+    if ($unread.Count -gt 0) {
+      Write-Host "WARN: the phrases file gave no usable phrase for: $($unread -join ', ')." -ForegroundColor Yellow
+    }
+    foreach ($folder in @("status\data", "dashboard\data")) {
+      Get-ChildItem "$folder\*.json" -ErrorAction SilentlyContinue | ForEach-Object {
+        $text = [System.IO.File]::ReadAllText($_.FullName)
+        foreach ($s in $needles) {
+          if ($text.Contains($s)) {
+            $bad += "$($_.Name): republishes an access phrase of the gated documents (rewrite the prose to name the finding without quoting the secret)"
+            break
+          }
+        }
       }
     }
+    Write-Host "Gate-phrase comparison ran: $read of $($phrasePatterns.Count) phrases read."
   }
 }
 
@@ -271,5 +319,5 @@ if ($bad.Count -gt 0) {
   exit 1
 }
 
-Write-Host "All status/data JSONs parse clean." -ForegroundColor Green
+Write-Host "All status/data JSONs parse clean ($cardCount status cards, $($targets.Count) files)." -ForegroundColor Green
 exit 0

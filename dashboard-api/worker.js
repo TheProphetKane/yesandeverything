@@ -30,6 +30,13 @@ export default {
     if (url.pathname === "/" || url.pathname === "/health") {
       return new Response("ok", { headers: { ...CORS, "Content-Type": "text/plain" } });
     }
+    // Build stamp: deploy.ps1 passes BUILD_HASH, a hash of this source, so
+    // scripts/check-dashboard-live.ps1 can tell when the live Worker is behind it.
+    if (url.pathname === "/version") {
+      return new Response(JSON.stringify({ worker: "dashboard-api", build: env.BUILD_HASH || "unstamped" }), {
+        headers: { ...CORS, "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" },
+      });
+    }
     const key = KEYS[url.pathname];
     if (!key) return new Response("not found", { status: 404, headers: CORS });
     let val;

@@ -822,6 +822,8 @@
       opacity: 1;
       pointer-events: auto;
     }
+    /* The class above sets display, which beats the browser's own rule for the attribute. */
+    .gate[hidden] { display: none; }
 
     .gate-card {
       width: min(560px, 100%);
@@ -1285,6 +1287,15 @@
       .gate-clause > details > div { padding-left: 30px; padding-right: 0; }
     }
 
+    /* A short window (a phone on its side, a desktop at 400 percent zoom) has no room for
+       three zones, so the whole card scrolls and the button row stays at its foot. */
+    @media (max-height: 500px) {
+      .gate-card { display: block; overflow-y: auto; overscroll-behavior: contain; }
+      .gate-scroll { overflow: visible; }
+      .gate-scroll summary, .gate-scroll button { scroll-margin-bottom: 128px; }  /* focus stops above the row */
+      .gate-actions { position: sticky; bottom: 0; background: var(--ink-1); }
+    }
+
     /* -----------------------------------------------------------
        Print - black-on-white, all terms expanded, no modal
        ----------------------------------------------------------- */
@@ -1740,6 +1751,14 @@
   </div>
 
   <main id="main" class="wrap">
+
+    <!-- The sections stay hidden here: section 6 of the terms puts the notice before the page. -->
+    <noscript>
+      <p style="font-family: var(--sans); color: var(--fg-1);">
+        This page needs JavaScript to show its notice and its projects. The
+        <a href="/terms/" style="color: var(--accent);">terms</a> and the <a href="/sitemap/" style="color: var(--accent);">site map</a> can be read without it.
+      </p>
+    </noscript>
 
     <!-- ============================================================
          Hero - "running app" window
@@ -2198,6 +2217,7 @@
         // Esc / backdrop). First-visit mandatory gate is NOT dismissible.
         let reviewMode = false;
         let previousFocus = null;
+        let hideTimer = 0;
 
         function isVisible(node) {
           return !!(node.offsetWidth || node.offsetHeight || node.getClientRects().length);
@@ -2239,8 +2259,10 @@
 
         function show(review) {
           reviewMode = !!review;
+          clearTimeout(hideTimer);   // reopened during the fade: the pending hide must not land on it
           previousFocus = document.activeElement;
           el.hidden = false;
+          void el.offsetWidth;       // lay the box out once, or it has no start state to fade from
           root.classList.add('gated');
           body.classList.add('gated');
           requestAnimationFrame(() => {
@@ -2256,7 +2278,7 @@
           root.classList.remove('gated');
           body.classList.remove('gated');
           document.removeEventListener('keydown', trap, true);
-          setTimeout(() => {
+          hideTimer = setTimeout(() => {
             el.hidden = true;
             if (previousFocus && previousFocus.focus) {
               try { previousFocus.focus({ preventScroll: true }); } catch (_) {}
@@ -2355,7 +2377,7 @@
             io.unobserve(entry.target);
           }
         });
-      }, { threshold: 0.12, rootMargin: '0px 0px -8% 0px' });
+      }, { threshold: 0, rootMargin: '0px 0px -8% 0px' });   // any share above 0 is out of reach for a section many windows tall
 
       document.querySelectorAll('.reveal, .reveal-stagger').forEach((el) => io.observe(el));
 
@@ -2613,7 +2635,7 @@
         var wrap = document.createElement('div');
         wrap.className = 'cmdk'; wrap.setAttribute('role', 'dialog'); wrap.setAttribute('aria-modal', 'true');
         wrap.setAttribute('aria-label', 'Command palette');
-        wrap.innerHTML = '<div class="cmdk-box"><input type="text" placeholder="Jump to a project or section…" aria-label="Command palette" /><ul></ul></div>';
+        wrap.innerHTML = '<div class="cmdk-box"><input type="text" placeholder="Jump to a project or section…" aria-label="Command palette" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="cmdk-list" /><ul id="cmdk-list" role="listbox" aria-label="Results"></ul></div>';
         document.body.appendChild(wrap);
         var input = wrap.querySelector('input');
         var list = wrap.querySelector('ul');
@@ -2621,20 +2643,26 @@
 
         function render() {
           list.innerHTML = '';
-          if (!filtered.length) { list.innerHTML = '<li class="empty">No matches</li>'; return; }
+          input.setAttribute('aria-expanded', String(filtered.length > 0));
+          if (!filtered.length) { input.removeAttribute('aria-activedescendant'); list.innerHTML = '<li class="empty">No matches</li>'; return; }
           filtered.forEach(function (t, i) {
             var li = document.createElement('li');
-            if (i === sel) li.className = 'sel';
+            li.id = 'cmdk-option-' + i; li.setAttribute('role', 'option');
             li.innerHTML = '<span class="ic">' + t.ic + '</span><span>' + t.label + '</span><span class="meta">' + t.meta + '</span>';
             li.addEventListener('click', function () { go(t); });
             li.addEventListener('mousemove', function () { sel = i; paint(); });
             list.appendChild(li);
           });
+          paint();
         }
+        // Focus stays in the input while the arrows move, so the input names the selected row for a screen reader.
         function paint() {
+          if (!filtered.length) return;
           Array.prototype.forEach.call(list.children, function (li, i) {
             li.className = i === sel ? 'sel' : '';
+            li.setAttribute('aria-selected', String(i === sel));
           });
+          input.setAttribute('aria-activedescendant', 'cmdk-option-' + sel);
         }
         function filter() {
           var q = input.value.trim().toLowerCase();

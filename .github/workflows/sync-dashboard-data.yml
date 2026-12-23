@@ -45,8 +45,20 @@ jobs:
             echo "live endpoint returned $code; leaving dashboard/data/usage.json untouched"
             exit 0
           fi
-          python3 -c "import json; json.load(open('/tmp/usage.json'))"
-          cp /tmp/usage.json dashboard/data/usage.json
+          # Parsed and written out indented, whatever spacing the live copy carries, so the
+          # committed file keeps line-by-line diffs. Letters outside ASCII stay as they are:
+          # check-status-json.ps1 looks for garbled ones by their raw bytes.
+          python3 - <<'PY'
+          import json, os
+
+          payload = json.load(open("/tmp/usage.json", encoding="utf-8"))
+          out = "dashboard/data/usage.json"
+          with open(out + ".tmp", "w", encoding="utf-8", newline="\n") as f:
+              json.dump(payload, f, indent=2, ensure_ascii=False)
+              f.write("\n")
+          json.load(open(out + ".tmp", encoding="utf-8"))
+          os.replace(out + ".tmp", out)
+          PY
 
       # The status page prints tokens today on each card from dashboard/data/usage-today.json,
       # a one-day summary. The collector wrote it beside usage.json, but its four-hourly run
@@ -90,7 +102,12 @@ jobs:
       # chart grew a two-month hole (filled on 2026-12-10 by scripts/health-trend.py
       # --backfill). The row is written here instead, from the same public status cards the
       # collector read, and the file is rewritten only when a number moved.
+      #
+      # The script stops on a damaged health-trend.json and leaves it alone. The usage files
+      # still go out below, and the last step turns the run red so the stop is seen.
       - name: Write today's health trend row from the public status cards
+        id: health
+        continue-on-error: true
         run: python3 scripts/health-trend.py
 
       - name: Commit and push only if the payload actually moved
@@ -120,3 +137,9 @@ jobs:
           if [ "$(git log -1 --pretty=%s)" = "dashboard data sync: pick up the live KV payload" ]; then
             gh workflow run deploy-pages.yml --ref main
           fi
+
+      - name: Fail the run when the health trend row was not written
+        if: always() && steps.health.outcome == 'failure'
+        run: |
+          echo "::error::scripts/health-trend.py stopped; its message is in the health trend step above"
+          exit 1

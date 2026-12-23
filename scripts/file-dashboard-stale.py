@@ -4,11 +4,12 @@
 Called by check-dashboard-live.ps1 when the usage feed or the weekly rollup is older than
 its limit. The row goes in through X:\\PortfolioOps\\queue\\queue_write.py (the only queue
 writer that takes the shared lock). When a row with finding_id dashboard-stale-01 is
-already open (pending or blocked), nothing is written, so repeated runs never stack rows.
+already open, nothing is written, so repeated runs never stack rows. Open means any status
+but completed or dropped: a row in progress or deferred still stands for the same fault.
 
     python scripts/file-dashboard-stale.py --evidence "usage.json is 120.0h old (limit 5.5h)"
 
-Prints "filed <id>", "updated <id>" or "exists <id>" and exits 0; exits 1 on a write failure.
+Prints "filed <id>" or "exists <id>" and exits 0; exits 1 on a write failure.
 """
 import argparse
 import datetime
@@ -17,21 +18,26 @@ import sys
 sys.path.insert(0, r"X:\PortfolioOps\queue")
 
 FINDING = "dashboard-stale-01"
-OPEN = ("pending", "blocked", "blocked-on-user")
+CLOSED = frozenset(("completed", "dropped"))
 
 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--evidence", required=True)
     args = ap.parse_args()
-    from queue_write import edit
+    from queue_write import VALID_STATUS, edit
+
+    # The queue writer owns the status names. If it renames a closed one, say so here: a closed
+    # row would otherwise read as open and no new row would ever be filed.
+    if not CLOSED <= VALID_STATUS:
+        raise ValueError("queue_write.VALID_STATUS no longer holds " + ", ".join(sorted(CLOSED - VALID_STATUS)))
 
     today = datetime.date.today().isoformat()
     result = {}
 
     def mutate(q):
         for it in q["items"]:
-            if it.get("project") == "everything" and it.get("finding_id") == FINDING and it.get("status") in OPEN:
+            if it.get("project") == "everything" and it.get("finding_id") == FINDING and it.get("status") not in CLOSED:
                 result["msg"] = "exists " + it["id"]
                 return q
         row = {

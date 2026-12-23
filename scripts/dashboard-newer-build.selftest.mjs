@@ -124,7 +124,7 @@ const OLD = pageOf(), NEW = pageOf({ script: "var a = 2;" }), NEWER = pageOf({ s
   check(page.w.intervals.length === 1 && page.w.intervals[0].ms === 10 * MIN, "one timer, every ten minutes");
   await tick(page, OLD);
   await tick(page, OLD);
-  check(page.w.asked.length === 3 && page.w.asked[1].mode === "no-store" && page.w.asked[2].mode === "no-store", "each check reads the live copy, past every cache");
+  check(page.w.asked.length === 3 && page.w.asked[1].mode === "no-cache" && page.w.asked[2].mode === "no-cache", "each check asks the server, which answers with no body while its copy is the one kept");
   check(page.w.reloads === 0 && page.w.store.size === 0, "the same build never reloads the page");
 }
 

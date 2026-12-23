@@ -92,6 +92,14 @@ jobs:
         # Fails on any tracked top-level entry that is on neither list in the
         # script, and on a script file inside a public folder.
         run: node scripts/stage-site.mjs _site
+      - name: Drop whole-line comments from the two large pages
+        # The one place a served page differs from the committed one. A page that fails any
+        # of the script's own checks is served as committed.
+        run: node scripts/strip-page-comments.mjs _site
+      - name: Name the commit this artifact was built from
+        # scripts/check-live-build.mjs reads it after a release: Pages keeps serving the
+        # previous site when a deploy fails, so a 200 alone proves nothing.
+        run: printf '{"commit":"%s"}\n' "$GITHUB_SHA" > _site/build.json
       - uses: actions/configure-pages@v5
       - name: Upload the staged site as the Pages artifact
         uses: actions/upload-pages-artifact@v3

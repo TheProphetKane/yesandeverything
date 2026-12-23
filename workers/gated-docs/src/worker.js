@@ -55,6 +55,22 @@ const docFor = (path) =>
 const html = (body, status = 200, headers = {}) =>
   new Response(body, { status, headers });
 
+// A plain http address sends whatever is typed in the clear, so nothing is answered there. A read
+// goes to the same address on https, and anything else is refused outright, so a phrase sent in
+// the clear is never compared. A test server on this machine's own address is let through; one that
+// carries the site's name (wrangler dev with these routes) needs --upstream-protocol https.
+const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
+function plainHttp(request, url) {
+  if (url.protocol !== "http:" || LOCAL_HOSTS.has(url.hostname)) return null;
+  if (request.method !== "GET" && request.method !== "HEAD") {
+    return html("This address only answers over https.", 403, loginHeaders({ "content-type": "text/plain; charset=utf-8" }));
+  }
+  const to = new URL(url);
+  to.protocol = "https:";
+  to.port = "";
+  return html("", 301, loginHeaders({ location: to.href }));
+}
+
 /**
  * Stamp the access mode into the document before it is served.
  *
@@ -81,6 +97,8 @@ function withAccessMode(body, doc, role) {
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
+    const plain = plainHttp(request, url);
+    if (plain) return plain;
     const path = url.pathname.replace(/\/+$/, "") || "/";
     const doc = docFor(path);
 

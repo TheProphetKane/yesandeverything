@@ -62,6 +62,16 @@ foreach ($doc in @(
     Check "$($doc.name): not cacheable" ($r.Headers['cache-control'] -match 'no-store') "cache-control = $($r.Headers['cache-control'])"
     Check "$($doc.name): cannot be framed" ($r.Headers['x-frame-options'] -eq 'DENY') "x-frame-options = $($r.Headers['x-frame-options'])"
 
+    # The plain http address sends a phrase in the clear, so it answers with the way to https and
+    # nothing else. At zero redirects the redirect comes back as a non-terminating error, so the
+    # response is read from the variable and a missing one fails.
+    $plainUrl = $url -replace '^https:', 'http:'
+    $plain = $null
+    $plain = Invoke-WebRequest -Uri $plainUrl -UseBasicParsing -MaximumRedirection 0 -ErrorAction SilentlyContinue
+    $plainCode = if ($plain) { [int]$plain.StatusCode } else { 0 }
+    $plainTo = if ($plain) { [string]$plain.Headers['Location'] } else { '' }
+    Check "$($doc.name): the plain http address answers a redirect to https" ($plainCode -eq 301 -and $plainTo -eq $url) "got $plainCode to '$plainTo'"
+
     # A wrong password must not open it, and must not leak the real one by timing out early.
     $wrong = $null
     try {

@@ -1,7 +1,7 @@
 // Build the Pages artifact from an allowlist instead of uploading the repository root.
 //
 //   node scripts/stage-site.mjs _site     copy every published file into _site
-//   node scripts/stage-site.mjs --check   exit 1 if a tracked entry is unclassified
+//   node scripts/stage-site.mjs --check   exit 1 if an entry, tracked or about to be, is unclassified
 //
 // The deploy used to upload path '.', so every tracked file was a URL whether anyone
 // meant it to be one: scripts/check-status-json.ps1, the Worker sources, this
@@ -58,7 +58,10 @@ if (!check && !out) {
   process.exit(2);
 }
 
-const tracked = execFileSync("git", ["ls-files", "-z"], { cwd: ROOT, encoding: "utf8" })
+// The release checks before the push script runs git add -A, so the check also reads the files
+// that command would add. The copy publishes tracked files only.
+const listing = check ? ["ls-files", "-z", "--cached", "--others", "--exclude-standard"] : ["ls-files", "-z"];
+const tracked = execFileSync("git", listing, { cwd: ROOT, encoding: "utf8" })
   .split("\0")
   .filter(Boolean);
 
@@ -81,7 +84,7 @@ for (const f of tracked) {
 }
 
 if (problems.length) {
-  console.error("STAGE FAIL: the published set is not decided for every tracked entry.");
+  console.error("STAGE FAIL: the published set is not decided for every entry.");
   for (const p of problems) console.error("  " + p);
   process.exit(1);
 }

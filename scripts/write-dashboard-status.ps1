@@ -9,7 +9,7 @@
 #
 # Read-modify-write: the audit + barRaise blocks are owned by the review
 # skills and are preserved verbatim; this script only refreshes the
-# release-owned fields.
+# release-owned fields. A file that exists and cannot be read stops the write.
 
 $ErrorActionPreference = "Stop"
 $RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
@@ -66,7 +66,13 @@ if (-not $head -or -not $head[0]) { throw "no hub hand commit found in $RepoRoot
 
 $existing = $null
 if (Test-Path $JsonPath) {
+  # Only an absent file starts a fresh card. A damaged one used to read as no card at all, so
+  # this write replaced it with one whose audit and barRaise blocks were gone. The parser's own
+  # message quotes the file, which is private, so it is left out of the error.
   try { $existing = Get-Content -Raw -Encoding utf8 $JsonPath | ConvertFrom-Json } catch { $existing = $null }
+  if (-not ($existing -is [System.Management.Automation.PSCustomObject])) {
+    throw "$JsonPath exists and does not parse as a JSON object; left as it was. Restore it from git before the next status write"
+  }
 }
 
 $msg = $head[2]

@@ -1,7 +1,7 @@
 # Does the right phrase actually open the document, and does the editor phrase give the editor?
 #
 # Reads the phrases out of the secrets file and never prints them. A gate that refuses everyone
-# passes every test in verify-gate.ps1, so this is the other half of the proof.
+# passes every test in verify.ps1, so this is the other half of the proof.
 $ErrorActionPreference = "Continue"
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 

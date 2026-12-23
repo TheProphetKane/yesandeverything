@@ -4,7 +4,9 @@
 # deployed by a hand-typed wrangler line with the token set by hand, and the fix in dd235f13
 # (wrong guesses counted per connection) sat undeployed for that reason.
 #
-# Order: the attempt counter's self-test, the deploy, then verify.ps1 against the live site.
+# Order: the attempt counter's self-test and the gate's own, the deploy, then verify.ps1 against
+# the live site, which proves strangers are kept out, and verify-login.ps1, which proves the right
+# phrases still open both documents. The second is skipped on a machine with no phrases file.
 # A failed self-test deploys nothing. A failed live check exits 1 with the gate shipped, so
 # read its FAIL lines at once.
 $ErrorActionPreference = "Stop"
@@ -21,6 +23,8 @@ if (-not $env:CLOUDFLARE_API_TOKEN) {
 Write-Host "==== self-test ====" -ForegroundColor Magenta
 & node src/attempts.selftest.mjs
 if ($LASTEXITCODE -ne 0) { Write-Host "self-test failed; nothing deployed." -ForegroundColor Red; exit 1 }
+& node src/worker.selftest.mjs
+if ($LASTEXITCODE -ne 0) { Write-Host "gate self-test failed; nothing deployed." -ForegroundColor Red; exit 1 }
 
 Write-Host "==== deploy ====" -ForegroundColor Magenta
 $ErrorActionPreference = "Continue"
@@ -33,5 +37,14 @@ Start-Sleep -Seconds 5
 if ($LASTEXITCODE -ne 0) {
     Write-Host "the live check failed after deploy: the gate is shipped and wrong. Fix it now." -ForegroundColor Red
     exit 1
+}
+if (Test-Path "X:\.secrets\YesAndEverything\gated-docs-access.txt") {
+    & (Join-Path $PSScriptRoot "verify-login.ps1")
+    if ($LASTEXITCODE -ne 0) {
+        Write-Host "the live sign-in check failed after deploy: the gate is shipped and refuses its own phrases. Fix it now." -ForegroundColor Red
+        exit 1
+    }
+} else {
+    Write-Host "no phrases file on this machine; the live sign-in check was skipped." -ForegroundColor Yellow
 }
 Write-Host "gate deployed and proved." -ForegroundColor Green

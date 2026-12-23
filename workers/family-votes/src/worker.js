@@ -97,6 +97,11 @@ export const PLAN_MARKS = new Set(["need", "want"]);
 export const PLAN_MAX_JOBS = 300;
 // Writes one address may make per hour.
 export const PLAN_WRITES = 300;
+// Jobs one address may add to the store in a day. The plan holds 43, so a family ticking every
+// one of them for the first time in one evening still fits, and one address can no longer fill
+// the store and shut out the jobs nobody has touched yet.
+export const PLAN_NEW_JOBS = 60;
+export const PLAN_NEW_JOBS_MS = 24 * 60 * 60 * 1000;
 export const PLAN_LOG_KEEP = 1000;
 export const PLAN_LOG_SEND = 60;
 
@@ -140,6 +145,26 @@ export function summary(votes) {
     else if (all.includes("no")) marks[slug] = "no";
   }
   return marks;
+}
+
+// Who a change is counted against. A short address is one connection. A long one is eight groups:
+// the first four name the connection and its owner picks the rest freely, so only those four
+// count. A short address written in the long form counts as the short one, and a request with no
+// address stays empty, which the counts below skip. The same rule as callerOf in both gates'
+// attempts.mjs; this Worker ships as one file, so it keeps its own copy.
+export function callerOf(ip) {
+  const s = String(ip || "").trim().toLowerCase();
+  if (!s.includes(":")) return s;
+  const short = s.match(/^::ffff:(\d+\.\d+\.\d+\.\d+)$/);
+  if (short) return short[1];
+  const [head, tail] = s.split("::");
+  const groups = head ? head.split(":") : [];
+  if (tail !== undefined) {
+    const rest = tail ? tail.split(":") : [];
+    while (groups.length + rest.length < 8) groups.push("0");
+    groups.push(...rest);
+  }
+  return groups.slice(0, 4).map(g => g.replace(/^0+(?=.)/, "")).join(":") + "::/64";
 }
 
 const HEADERS = {
@@ -425,6 +450,17 @@ export class PlanState {
     if (!stored) {
       const { count } = await this.view();
       if (count >= PLAN_MAX_JOBS) return json({ error: "The plan is full." }, 429);
+      if (ip) {
+        const step = rateStep(await this.storage.get("new:" + ip), now, PLAN_NEW_JOBS, PLAN_NEW_JOBS_MS);
+        if (!step.allowed) {
+          return new Response(JSON.stringify({ error: "Too many new jobs from this address. Try again tomorrow." }), {
+            status: 429, headers: { ...HEADERS, "retry-after": String(step.retryAfter) },
+          });
+        }
+        await this.storage.put("new:" + ip, step.rec);
+        const old = await this.storage.list({ prefix: "new:" });
+        for (const [k, rec] of old) if (now - rec.start >= PLAN_NEW_JOBS_MS) await this.storage.delete(k);
+      }
     }
     const from = rec[field] === undefined ? null : rec[field];
     rec[field] = value;
@@ -490,7 +526,7 @@ async function houseRoute(request, env) {
     method: "POST",
     headers: {
       "content-type": "application/json",
-      "x-client-ip": request.headers.get("cf-connecting-ip") || "",
+      "x-client-ip": callerOf(request.headers.get("cf-connecting-ip")),
     },
     body: JSON.stringify({ slug, mark, name: cleanName(body.name), set }),
   }));
@@ -528,7 +564,7 @@ async function planRoute(request, env) {
     method: "POST",
     headers: {
       "content-type": "application/json",
-      "x-client-ip": request.headers.get("cf-connecting-ip") || "",
+      "x-client-ip": callerOf(request.headers.get("cf-connecting-ip")),
     },
     body: JSON.stringify({ job, field: body.field, value, name: cleanName(body.name), set }),
   }));
@@ -561,6 +597,11 @@ export const BEER_LIVE_MAX = 300;
 export const BEER_LOG_KEEP = 20000;
 // A copy of every year goes to the second store this long after a change, and once a day.
 export const BEER_SNAPSHOT_MS = 5 * 60 * 1000;
+// Writes one board may make to the key-value store in a day: two for each copy, one for each photo.
+// The free plan stops at 1,000 a day for the whole account, so both boards at this limit still fit.
+// A six-hour night of steady changes is about 150. Past it the scheduled copy waits for the next
+// day; the board and its photos stay stored in the object either way.
+export const BEER_COPY_WRITES = 400;
 export const BEER_REMOVED_STASH_KEEP = 200;
 // A photo of the can, shrunk on the phone before it is sent: one per pour, replaced when sent again.
 export const BEER_PHOTO_MAX = 400 * 1024;
@@ -585,18 +626,21 @@ const BEER_SNAP_ID = /^\d{13}[a-z0-9]{4}$/;
 const BEER_LABEL_ASK = "This photo shows a beer can or bottle. Under printed, copy what its label prints: the beer's name, the brewery that made it, and its style, such as Hazy IPA, Pilsner, Oatmeal Stout or Gose, leaving out the alcohol content and the size. Under known, give the name, brewery and style of this exact beer if you recognize it from its can or bottle, including anything the label leaves out. Use an empty string for anything you are not sure of, and never make up a beer.";
 const BEER_POUR_ID = /^[a-z0-9]{4,24}$/;
 const BEER_OP_ID = /^[A-Za-z0-9_-]{8,40}$/;
-// Deleting, banning a beer, and starting a new year are for the admin alone. The Worker never
+// Deleting, banning a beer, starting a new year and a copy on demand are for the admin alone. The Worker never
 // holds the admin password: the BEER_ADMIN_HASH secret is pbkdf2-sha256$<rounds>$<salt hex>$<hash hex>,
 // and a right password earns a signed key that the admin's phone keeps for a year.
-export const BEER_ADMIN_OPS = new Set(["remove", "stash-remove", "clear", "newyear", "ban", "final"]);
+export const BEER_ADMIN_OPS = new Set(["remove", "stash-remove", "clear", "newyear", "ban", "final", "snapshot"]);
 // The deletes among them, which take the word DELETE as well.
 export const BEER_DELETE_OPS = new Set(["remove", "stash-remove", "clear"]);
 // A night called final (Kane, 2026-11-26) takes no new pours, votes, guesses or reveals until the
 // admin reopens it. A fix from the admin's own device and the table's surprise pick still land.
 export const BEER_FINAL_LOCKED = new Set(["pour", "unpour", "vote", "guess", "reveal", "puller", "remove", "clear"]);
 export const BEER_ADMIN_DAYS = 365;
-// Wrong passwords allowed before admin sign-in pauses, and how long it pauses.
+// Wrong passwords one address may send before its admin sign-in pauses, how many the whole board
+// takes before everyone's pauses, and how long a pause lasts. The first number keeps a stranger's
+// guesses from locking the admin out on another address; the second bounds guessing in total.
 export const BEER_ADMIN_FAILS = 8;
+export const BEER_ADMIN_FAILS_ALL = 40;
 export const BEER_ADMIN_LOCK_MS = 15 * 60 * 1000;
 
 const beerEnc = new TextEncoder();
@@ -958,13 +1002,27 @@ export class BeerBoard {
   }
 
   async alarm() {
-    await this.writeSnapshot();
+    // A copy that ran into the day's limit goes out just after the next day starts.
+    if ((await this.writeSnapshot()) === false) await this.storage.setAlarm(Math.floor(Date.now() / 86400000 + 1) * 86400000 + BEER_SNAPSHOT_MS);
+  }
+
+  // Count writes to the key-value store against the day's limit. False when they do not fit; the
+  // admin's own copies always go out, and are counted too.
+  async spendCopies(n, always) {
+    const day = new Date().toISOString().slice(0, 10);
+    const rec = await this.storage.get("copies");
+    const used = rec && rec.day === day ? rec.n : 0;
+    if (!always && used + n > BEER_COPY_WRITES) return false;
+    await this.storage.put("copies", { day, n: used + n });
+    return true;
   }
 
   // A full copy of every year and both lists, kept in the key-value store, outside this object's
-  // own storage: one copy always current, and one kept for each day there was a change.
-  async writeSnapshot() {
+  // own storage: one copy always current, and one kept for each day there was a change. Answers
+  // false when the day's writes are spent.
+  async writeSnapshot(always = false) {
     if (!this.env || !this.env.VOTES) return null;
+    if (!(await this.spendCopies(2, always))) return false;
     const m = await this.meta();
     const which = (await this.storage.get("which")) || "live";
     const boards = {};
@@ -1129,7 +1187,7 @@ export class BeerBoard {
       await this.storage.put("board:" + m.year, out.board);
       const where = request.headers.get("x-beer-board") === "test" ? "test" : "live";
       try {
-        if (this.env && this.env.VOTES) await this.env.VOTES.put("goldens-guzzlers:" + where + ":photo:" + pid, bytes, { metadata: { type, at: now } });
+        if (this.env && this.env.VOTES && (await this.spendCopies(1))) await this.env.VOTES.put("goldens-guzzlers:" + where + ":photo:" + pid, bytes, { metadata: { type, at: now } });
       } catch (e) { /* the copy is a spare; the photo itself is stored above */ }
       const by = beerWho(url.searchParams.get("by"));
       await this.after(by ? { op: "photo", pid, by } : { op: "photo", pid }, now, m, out.board);
@@ -1160,15 +1218,20 @@ export class BeerBoard {
     // The admin signs in with the password and gets back a key; the password itself is never stored.
     if (op.op === "admin-login") {
       if (!this.env || !this.env.BEER_ADMIN_HASH) return json({ error: "The admin password is not set up yet." }, 503);
-      const lock = (await this.storage.get("adminFails")) || { n: 0, start: now };
-      if (now - lock.start > BEER_ADMIN_LOCK_MS) { lock.n = 0; lock.start = now; }
-      if (lock.n >= BEER_ADMIN_FAILS) return json({ error: "Too many wrong passwords. Try again in fifteen minutes." }, 429);
-      if (!(await beerAdminPassword(this.env, op.password))) {
-        lock.n++;
-        await this.storage.put("adminFails", lock);
-        return json({ error: "That is not the admin password." }, 403);
-      }
-      await this.storage.delete("adminFails");
+      // The try is counted before the password is checked, so guesses sent together cannot all read
+      // the count from before any of them. A right password gives its own try back.
+      const mineKey = "fail:" + (ip || "unknown");
+      const mine = rateStep(await this.storage.get(mineKey), now, BEER_ADMIN_FAILS, BEER_ADMIN_LOCK_MS);
+      const all = rateStep(await this.storage.get("adminFails"), now, BEER_ADMIN_FAILS_ALL, BEER_ADMIN_LOCK_MS);
+      if (!mine.allowed || !all.allowed) return json({ error: "Too many wrong passwords. Try again in fifteen minutes." }, 429);
+      await this.storage.put(mineKey, mine.rec);
+      await this.storage.put("adminFails", all.rec);
+      const old = await this.storage.list({ prefix: "fail:" });
+      for (const [k, rec] of old) if (now - rec.start >= BEER_ADMIN_LOCK_MS) await this.storage.delete(k);
+      if (!(await beerAdminPassword(this.env, op.password))) return json({ error: "That is not the admin password." }, 403);
+      await this.storage.delete(mineKey);
+      const after = await this.storage.get("adminFails");
+      if (after && after.start === all.rec.start) await this.storage.put("adminFails", { ...after, n: Math.max(0, after.n - 1) });
       return json({ ok: true, admin: await beerAdminKey(this.env, now) });
     }
     delete op.password;
@@ -1185,7 +1248,7 @@ export class BeerBoard {
     delete op.keeper;
     if ((op.op === "vote" || op.op === "guess") && op.by && op.name !== op.by && (await beerIsAdmin(this.env, op.admin, now))) op.keeper = true;
 
-    // A delete, a ban or a new year needs the admin's key, and a delete needs the word DELETE as well.
+    // A delete, a ban, a new year or a copy on demand needs the admin's key, and a delete needs the word DELETE as well.
     if (BEER_ADMIN_OPS.has(op.op)) {
       if (!(await beerIsAdmin(this.env, op.admin, now))) return json({ error: "Only the admin can do that.", ...(await this.state(m)) }, 403);
       if (BEER_DELETE_OPS.has(op.op) && op.confirm !== "DELETE") return json({ error: "A delete takes the word DELETE.", ...(await this.state(m)) }, 400);
@@ -1204,7 +1267,12 @@ export class BeerBoard {
       if (request.headers.get("x-beer-board") !== "test" || op.confirm !== "wipe the test board") {
         return json({ error: "Only the test board can be wiped.", ...(await this.state(m)) }, 400);
       }
+      // Anyone may wipe the test board, so the counts that hold a stranger back outlast the wipe:
+      // wrong passwords, changes, photos and label reads by address, and the day's reads and copies.
+      const counts = [];
+      for (const prefix of ["adminFails", "fail:", "r:", "a:", "p:", "reads:", "copies"]) counts.push(...(await this.storage.list({ prefix })));
       await this.storage.deleteAll();
+      for (const [k, rec] of counts) await this.storage.put(k, rec);
       const fresh = await this.meta();
       await this.storage.put("which", "test");
       await this.broadcast(fresh);
@@ -1213,7 +1281,7 @@ export class BeerBoard {
 
     // A snapshot on demand, to make sure the copy outside this object is current.
     if (op.op === "snapshot") {
-      const at = await this.writeSnapshot();
+      const at = await this.writeSnapshot(true);
       await remember();
       return json({ ...(await this.state(m)), changed: false, snapshotAt: at });
     }
@@ -1302,7 +1370,7 @@ export class BeerBoard {
       }
       await this.after(op, now, m, out.board);
       // A night called final is copied out at once, not on the next scheduled snapshot.
-      if (op.op === "final" && op.on) await this.writeSnapshot();
+      if (op.op === "final" && op.on) await this.writeSnapshot(true);
     }
     await remember();
     return json({ ...(await this.state(m, out.board)), changed: out.changed });
@@ -1344,7 +1412,7 @@ async function beerRoute(request, env) {
     if (bytes.byteLength > BEER_PHOTO_MAX) return json({ error: "That photo is too large." }, 413);
     return beer(env, which).fetch(new Request(inner + "?read=label", {
       method: "PUT",
-      headers: { "content-type": type, "x-client-ip": request.headers.get("cf-connecting-ip") || "", "x-beer-board": which },
+      headers: { "content-type": type, "x-client-ip": callerOf(request.headers.get("cf-connecting-ip")), "x-beer-board": which },
       body: bytes,
     }));
   }
@@ -1363,7 +1431,7 @@ async function beerRoute(request, env) {
     if (by) q.set("by", by);
     return beer(env, which).fetch(new Request(inner + "?" + q, {
       method: "PUT",
-      headers: { "content-type": type, "x-client-ip": request.headers.get("cf-connecting-ip") || "", "x-beer-board": which },
+      headers: { "content-type": type, "x-client-ip": callerOf(request.headers.get("cf-connecting-ip")), "x-beer-board": which },
       body: bytes,
     }));
   }
@@ -1386,7 +1454,7 @@ async function beerRoute(request, env) {
     method: "POST",
     headers: {
       "content-type": "application/json",
-      "x-client-ip": request.headers.get("cf-connecting-ip") || "",
+      "x-client-ip": callerOf(request.headers.get("cf-connecting-ip")),
       "x-beer-board": which,
     },
     body: JSON.stringify(body),
@@ -1430,7 +1498,7 @@ export default {
       method: "POST",
       headers: {
         "content-type": "application/json",
-        "x-client-ip": request.headers.get("cf-connecting-ip") || "",
+        "x-client-ip": callerOf(request.headers.get("cf-connecting-ip")),
       },
       body: JSON.stringify({ device, option: body.option, value: body.value }),
     }));

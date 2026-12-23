@@ -32,6 +32,9 @@
 #
 #   6. the repository holds no unmerged index entry, unfinished merge or rebase, or
 #      conflict marker in dashboard/data or status/data (check-index-state.py)
+#   7. each deployed Worker matches its source, and the data Worker sends both feeds
+#      with an entity tag and answers 304 to it, so an open tab downloads a feed again
+#      only when it changed
 #
 # Exit 0 clean, exit 1 listing what failed. Called by the routine watchdog and
 # runnable standalone any time the page looks wrong.
@@ -247,6 +250,52 @@ try {
     $fail += "Coiled Guardian Worker is not yet stamped (the version route answered $code): the live Worker predates the build stamp; the fix is a deploy, run workers\coiled-guardian\deploy.ps1"
   } else {
     $fail += "Coiled Guardian version route unreachable: $($_.Exception.Message)"
+  }
+}
+
+# ----- data Worker build stamp and entity tags -----------------------------------
+# The entity tag added on 2026-09-22 was found still undeployed on 2026-12-23: every open tab had
+# been downloading both feeds in full each minute with nothing saying so. These failures stay out of
+# $staleFeed: the feeds are fresh, the fix is a deploy, and that list files a queue row.
+$dataFix = "the fix is a deploy, run dashboard-api\deploy.ps1"
+$dataBase = "https://usage.yesandeverything.com"
+try {
+  $want = ((& node (Join-Path $PSScriptRoot "..\dashboard-api\build-hash.mjs")) | Out-String).Trim()
+  if (-not $want) {
+    $fail += "could not compute the data Worker source hash (node build-hash.mjs printed nothing)"
+  } else {
+    $resp = Invoke-WebRequest -Uri "$dataBase/version" -UseBasicParsing -TimeoutSec 20
+    $live = $null
+    try { $live = ($resp.Content | ConvertFrom-Json).build } catch { }
+    if ($live -eq $want) { $note += "data Worker build $live matches the source" }
+    else { $fail += "data Worker is behind the source (live '$live', source $want); $dataFix" }
+  }
+} catch {
+  $code = $null
+  try { $code = [int]$_.Exception.Response.StatusCode } catch { }
+  if ($code -eq 404) { $fail += "data Worker has no version route, so it predates the build stamp; $dataFix" }
+  else { $fail += "data Worker version route unreachable: $($_.Exception.Message)" }
+}
+foreach ($feed in @("usage.json", "statuses.json")) {
+  try {
+    # A publish between the two reads changes the tag, so a second answer in full gets one more try.
+    $code = 0
+    foreach ($try in 1..2) {
+      $resp = Invoke-WebRequest -Uri "$dataBase/$feed" -Headers @{ Origin = "https://yesandeverything.com" } -UseBasicParsing -TimeoutSec 45
+      $tag = [string]$resp.Headers["ETag"]
+      $exposed = [string]$resp.Headers["Access-Control-Expose-Headers"]
+      if (-not $tag -or $exposed -notmatch "ETag") { break }
+      # Windows PowerShell raises an error on a 304, so the answer is read off the exception.
+      try { $code = [int](Invoke-WebRequest -Uri "$dataBase/$feed" -Headers @{ "If-None-Match" = $tag } -UseBasicParsing -TimeoutSec 45).StatusCode }
+      catch { if ($_.Exception.Response) { $code = [int]$_.Exception.Response.StatusCode } else { throw } }
+      if ($code -eq 304) { break }
+    }
+    if (-not $tag) { $fail += "$feed is served with no entity tag, so every open tab downloads it in full each minute; $dataFix" }
+    elseif ($exposed -notmatch "ETag") { $fail += "$feed does not expose its entity tag to the dashboard page; $dataFix" }
+    elseif ($code -ne 304) { $fail += "$feed answered $code to its own entity tag, not 304; $dataFix" }
+    else { $note += "$feed answers 304 to its own entity tag" }
+  } catch {
+    $fail += "$feed entity tag check got no answer: $($_.Exception.Message)"
   }
 }
 

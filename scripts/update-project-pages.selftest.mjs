@@ -4,7 +4,7 @@
 //
 // The updater rewrites the homepage cards and every project page on each Pages deploy and
 // had no test of its own. This builds a two-project fixture site in a temp directory (a
-// copy of the three scripts it needs, a two-entry registry, status files, a homepage and
+// copy of the scripts it needs, a two-entry registry, status files, a homepage and
 // two project pages), runs the copied updater there, and asserts the version and the
 // milestone land in the cards and the pages, a second run changes nothing, and the real
 // site files are never touched.
@@ -27,7 +27,7 @@ const w = (rel, text) => { const p = join(tmp, rel); mkdirSync(dirname(p), { rec
 const r = (rel) => readFileSync(join(tmp, rel), "utf8");
 
 try {
-  for (const f of ["update-project-pages.mjs", "registry.mjs", "atomic-write.mjs"]) {
+  for (const f of ["update-project-pages.mjs", "registry.mjs", "atomic-write.mjs", "check-page-prose-staleness.mjs"]) {
     mkdirSync(join(tmp, "scripts"), { recursive: true });
     copyFileSync(join(REAL, "scripts", f), join(tmp, "scripts", f));
   }
@@ -63,7 +63,7 @@ try {
   w("apothecary/index.html", "<!doctype html><html><head></head><body></body></html>\n");
 
   const realBefore = readFileSync(join(REAL, "index.html"), "utf8");
-  const run = () => spawnSync(process.execPath, [join(tmp, "scripts", "update-project-pages.mjs")], { encoding: "utf8" });
+  const run = (...args) => spawnSync(process.execPath, [join(tmp, "scripts", "update-project-pages.mjs"), ...args], { encoding: "utf8" });
   const first = run();
   ok(first.status === 0, "the updater exits 0 on the fixture", first.stderr);
 
@@ -101,6 +101,38 @@ try {
   w("status/data/Beta.json", JSON.stringify({ version: "v0.9.0", milestone: "v1.0 - first cut. Nothing after it" }));
   run();
   ok(r("index.html").includes("<!--live:milestone:Beta-->v1.0 - first cut<!--/live-->"), "a full stop inside a version does not end the label");
+
+  // A "what's new" heading is a hand-written promise about the section below it. The stamper
+  // once put the new version into it before the prose guard read the page, so old prose passed.
+  const plainAlpha = r("projects/alpha/index.html");
+  w("projects/alpha/index.html", plainAlpha
+    .replace("<html>", '<html><head><meta name="description" content="Alpha at v1.0.0."></head>')
+    .replace("</body>", "<h2>v1.0.0 - what's new</h2><p>old story</p></body>"));
+  const headed = run();
+  const kept = r("projects/alpha/index.html");
+  ok(headed.status === 0 && kept.includes("<h2>v1.0.0 - what's new</h2>"), "an older release heading is left as written", kept);
+  ok(kept.includes('content="Alpha at v1.2.3."'), "the version in a description tag is still stamped", kept);
+  const guard = spawnSync(process.execPath, [join(tmp, "scripts", "check-page-prose-staleness.mjs")], { encoding: "utf8" });
+  ok(guard.status === 1 && /STALE alpha\/index\.html/.test(guard.stdout), "the prose guard fails on that heading after the stamper ran", guard.stdout + guard.stderr);
+  w("projects/alpha/index.html", plainAlpha);
+
+  // A status file whose milestone was cleared cannot blank the page, so the run names the pages
+  // that still print the old one: a warning by default, a failure under --strict-milestones.
+  const clearStrict = run("--strict-milestones");
+  ok(clearStrict.status === 0 && clearStrict.stderr === "", "the strict switch passes when every project has a milestone", clearStrict.stderr);
+  w("projects/alpha/index.html", plainAlpha.replace("</body>", "<i><!--live:milestone-status:Alpha-->in progress<!--/live--></i></body>"));
+  const alphaStatus = r("status/data/Alpha.json");
+  const named = (x) => /Alpha: the status file has no milestone and index\.html still prints "Fixture lock"/.test(x.stderr)
+    && /projects\/alpha\/index\.html still prints "M4, Fixture lock", "in progress"/.test(x.stderr) && !/Beta/.test(x.stderr);
+  w("status/data/Alpha.json", JSON.stringify({ version: "1.2.4", milestone: null }));
+  const lax = run();
+  ok(lax.status === 0 && named(lax) && /WARN/.test(lax.stderr), "a cleared milestone is a warning by default", `exit ${lax.status}: ${lax.stderr}`);
+  ok(r("index.html").includes("<!--live:version:Alpha-->v1.2.4<!--/live-->"), "the version is still stamped beside a cleared milestone");
+  const strict = run("--strict-milestones");
+  ok(strict.status === 1 && named(strict) && /FAIL/.test(strict.stderr), "a cleared milestone fails under the strict switch", `exit ${strict.status}: ${strict.stderr}`);
+  w("status/data/Alpha.json", alphaStatus);
+  w("projects/alpha/index.html", plainAlpha);
+  run();
 
   // A copy that lacks a static page (the status publisher once stamped one with no budget/
   // folder and its commit put /budget/ back) stops the run and leaves the sitemap alone.
@@ -179,7 +211,8 @@ try {
 // counts. Each case runs on a scratch repo holding copies of both sides and the list, with the
 // status folder pointed at scratch, so nothing real is written.
 {
-  const writerCase = (name, skipText, build, check) => {
+  // seed: the text of Everything.json before the writer runs; left out, there is no file.
+  const writerCase = (name, skipText, build, check, seed) => {
     const repo = mkdtempSync(join(tmpdir(), "yae-version-writer-"));
     try {
       const git = (...a) => spawnSync("git", ["-C", repo, "-c", "user.name=t", "-c", "user.email=t@example.invalid", ...a], { encoding: "utf8" });
@@ -196,11 +229,14 @@ try {
       };
       const made = build(commit, git);
       const out = join(repo, "out");
+      if (seed !== undefined) { mkdirSync(out); writeFileSync(join(out, "Everything.json"), seed); }
       const run = spawnSync("powershell", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", join(repo, "scripts", "write-dashboard-status.ps1")],
         { encoding: "utf8", env: { ...process.env, EVERYTHING_STATUS_DIR: out } });
-      const doc = existsSync(join(out, "Everything.json")) ? JSON.parse(readFileSync(join(out, "Everything.json"), "utf8")) : null;
+      const text = existsSync(join(out, "Everything.json")) ? readFileSync(join(out, "Everything.json"), "utf8") : null;
+      // A case that seeds a damaged card reads the text; any other unreadable card is a fault.
+      const doc = text !== null && (seed === undefined || run.status === 0) ? JSON.parse(text) : null;
       const hub = (...a) => spawnSync("python", ["-I", join(repo, "scripts", "hub_version.py"), repo, ...a], { encoding: "utf8" });
-      check({ made, run, doc, hub, git, why: `exit ${run.status}, ${(run.stdout + run.stderr).trim().split(/\r?\n/).slice(-2).join(" / ")}` });
+      check({ made, run, doc, text, hub, git, why: `exit ${run.status}, ${(run.stdout + run.stderr).trim().split(/\r?\n/).slice(-2).join(" / ")}` });
     } catch (e) {
       ok(false, name, String(e && e.stack || e));
     } finally {
@@ -241,6 +277,20 @@ try {
     const audit = hub();
     ok(audit.status === 0 && audit.stdout.trim() === `${hand} hand`, "the audit's rule names hand commit B under 61 status publishes", `exit ${audit.status}, ${(audit.stdout + audit.stderr).trim()}`);
   });
+
+  // The review and audit blocks live only in the file being rewritten. A damaged file once read
+  // as no file, and the write that followed dropped both.
+  const card = JSON.stringify({ project: "Everything", audit: { lastRunAt: "2026-12-01T00:00:00Z" }, barRaise: { health: 80 } }, null, 2) + "\n";
+  writerCase("a readable card", stockList, handThenBots, ({ made: hand, run, doc, why }) => {
+    ok(run.status === 0 && doc && doc.version === hand && doc.audit.lastRunAt === "2026-12-01T00:00:00Z" && doc.barRaise.health === 80,
+      "the writer keeps the review and audit blocks of a readable card", why);
+  }, card);
+  for (const [label, seed] of [["cut off", card.slice(0, 90)], ["empty", ""], ["an empty list", "[]\n"], ["a list of cards", `[${card}]`]]) {
+    writerCase(`a card that is ${label}`, stockList, handThenBots, ({ run, text, why }) => {
+      ok(run.status !== 0 && text === seed && /Everything\.json/.test((run.stdout + run.stderr).replace(/\s+/g, "")),
+        `the writer stops on a card that is ${label} and leaves it as it was`, why);
+    }, seed);
+  }
 
   // A history with no hand commit at all: the writer stops the release rather than write an
   // empty version over Everything's status, and the audit's rule exits 1.

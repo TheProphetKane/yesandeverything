@@ -9,6 +9,7 @@
 //   a cookie signed for one role does not validate as another, so a reviewer cannot
 //     promote itself to the author by editing the role in its own cookie
 //   a cookie signed for another book's key does not validate here
+//   a cookie stops working when its link is dropped or its reader is taken out of the secret
 
 import { roleFor, reviewerOf, reviewerThrough, issueCookie, sessionRole,
          shareLink, matchesShare, LINK_SLUG, isLinkSlug, newLinkRole } from "./auth.js";
@@ -121,6 +122,21 @@ is(await roleFor("reserved-slug-phrase", BOOK, env), null,
    "the link slug is reserved, so a named invitation cannot take it");
 const asLink = (await issueCookie(BOOK, "r:" + LINK_SLUG, env)).split(";")[0];
 is(await sessionRole(reqWith(asLink), BOOK, env), "r:link", "a link cookie round-trips");
+
+console.log("a session ends with the invitation behind it");
+const noShare = { ...env, SHARE: undefined };
+const ownLink = (await issueCookie(BOOK, "r:link-abcdefghij", env)).split(";")[0];
+is(await sessionRole(reqWith(ownLink), BOOK, env), "r:link-abcdefghij", "a browser's own link cookie works while the link stands");
+is(await sessionRole(reqWith(ownLink), BOOK, noShare), null, "and ends when the link is dropped");
+is(await sessionRole(reqWith(asLink), BOOK, noShare), null, "the older shared link cookie ends with it");
+is(await sessionRole(reqWith(asReviewer), BOOK, noShare), "r:nell", "a named reader is untouched by the link");
+const noNell = { ...env, REVIEWERS: JSON.stringify({ "ari-b": "ari-reader-phrase" }) };
+is(await sessionRole(reqWith(asReviewer), BOOK, noNell), null, "a reader taken out of the secret is signed out");
+is(await sessionRole(reqWith(ownLink), BOOK, noNell), "r:link-abcdefghij", "which leaves the link's readers alone");
+is(await sessionRole(reqWith(asAuthor), BOOK, { ...noShare, REVIEWERS: undefined }), "reader",
+   "the author's session outlives every invitation");
+is(await sessionRole(reqWith(asAuthor), BOOK, { ...env, SESSION_SECRET: "rotated" }), null,
+   "and ends when the session secret is rotated");
 
 console.log("every link browser has a slug of its own");
 const r1 = newLinkRole(), r2 = newLinkRole();

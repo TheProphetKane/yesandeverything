@@ -55,41 +55,11 @@ try {
         $global:LASTEXITCODE = 0
         & (Join-Path $here "write-dashboard-status.ps1")
     } catch {
-        # A console-only warning is a record that exists until the window closes, and this
-        # step runs unattended constantly, so nobody is reading that window (bar-raise
-        # yae-status-write-failure-silent). The card then sits at whatever it last said,
-        # which looks exactly like a project that has not changed.
-        #
-        # Two durable records instead. `stale` on the canonical status file is the field the
-        # dashboard already understands, so the failure shows up where someone is looking
-        # rather than where they are not. Still non-fatal: a stale card must not unship a
-        # release that is otherwise fine.
-        $msg = "$_"
-        Write-Host "WARN: YaE status write failed ($msg). Dashboard card may be stale." -ForegroundColor Yellow
-        try {
-            $canon = "X:\PortfolioOps\status\data\Everything.json"
-            if (Test-Path $canon) {
-                $j = Get-Content -Encoding utf8 -Raw $canon | ConvertFrom-Json
-                $stamp = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
-                # data-integrity-03: this used to write the sentence into `stale`
-                # itself. The dashboard counts a stale project with a strict
-                # `stale === true`, so a card recorded stale with its reason did
-                # not register as stale at all and the counter read zero. The flag
-                # is a boolean and the sentence has its own field.
-                $note = "the status write failed at $stamp, so this card is stale: $msg"
-                if ($j.PSObject.Properties["stale"]) { $j.stale = $true }
-                else { $j | Add-Member -NotePropertyName stale -NotePropertyValue $true }
-                if ($j.PSObject.Properties["staleReason"]) { $j.staleReason = $note }
-                else { $j | Add-Member -NotePropertyName staleReason -NotePropertyValue $note }
-                $out = ($j | ConvertTo-Json -Depth 30) -replace "`r`n", "`n"
-                [System.IO.File]::WriteAllText($canon, $out, [System.Text.UTF8Encoding]::new($false))
-                Write-Host "Recorded the failure on the canonical status file so the card says so." -ForegroundColor Yellow
-            }
-        } catch {
-            # The durable record is itself best effort. If even this cannot be written the
-            # console line is all there is, which is where this started.
-            Write-Host "WARN: could not record the status-write failure durably either ($_)." -ForegroundColor Yellow
-        }
+        # Marks the card stale on both copies of the status file, so the failure shows where
+        # someone is looking and Step 4 still finds the two copies equal. Exit 1 only when
+        # they could not be brought together, which Step 4 would refuse anyway.
+        & (Join-Path $here "record-status-write-failure.ps1") -Message "$_"
+        if ($LASTEXITCODE -ne 0) { exit 1 }
     }
 
     # Step 2 is itself a writer, so re-run the guard over its output. Checking
@@ -117,7 +87,7 @@ try {
     # committed pills sat at v0.71.0 and v0.3.635 from 2026-09-23 until 2026-11-26. Stamp here, so the
     # commit carries current pills, then fail on any pill that still differs from the canonical status file.
     Write-Host "==== Step 2.2/6: public version pills ====" -ForegroundColor Magenta
-    & node (Join-Path $here "update-project-pages.mjs")
+    & node (Join-Path $here "update-project-pages.mjs") --strict-milestones
     if ($LASTEXITCODE -ne 0) { Write-Host "Aborting release: the page stamper failed." -ForegroundColor Red; exit 1 }
     & python (Join-Path $here "check-public-pills.py")
     if ($LASTEXITCODE -ne 0) { Write-Host "Aborting release: a public version pill differs from its status file." -ForegroundColor Red; exit 1 }
@@ -136,7 +106,7 @@ try {
         exit 1
     }
 
-    Write-Host "==== Step 2.5/6: Worker self-tests ====" -ForegroundColor Magenta
+    Write-Host "==== Step 2.5/6: self-tests ====" -ForegroundColor Magenta
     foreach ($t in @(
         "dashboard-api\worker.selftest.mjs",
         "workers\gated-docs\src\attempts.selftest.mjs",
@@ -148,7 +118,19 @@ try {
         "scripts\update-project-pages.selftest.mjs",
         "scripts\page-basics.selftest.mjs",
         "scripts\dashboard-idle.selftest.mjs",
-        "scripts\dashboard-newer-build.selftest.mjs"
+        "scripts\dashboard-newer-build.selftest.mjs",
+        "scripts\dashboard-client.selftest.mjs",
+        "scripts\dashboard-probe-age.selftest.mjs",
+        "scripts\stage-site.selftest.mjs",
+        "scripts\push-to-github.selftest.mjs",
+        "scripts\check-secret-exposure.selftest.mjs",
+        "scripts\status-write-failure.selftest.mjs",
+        "scripts\check-live-build.selftest.mjs",
+        "scripts\strip-page-comments.selftest.mjs",
+        "scripts\check-status-json.selftest.mjs",
+        "scripts\health-trend.selftest.mjs",
+        "scripts\file-dashboard-stale.selftest.py",
+        "workers\gated-docs\src\worker.selftest.mjs"
     )) {
         $full = Join-Path (Split-Path $here -Parent) $t
         # A missing file is a fault, not a skip. Two of these paths shipped with a
@@ -159,7 +141,8 @@ try {
             Write-Host "Aborting release: self-test not found at $t" -ForegroundColor Red
             exit 1
         }
-        & node $full | Out-Null
+        $runner = $(if ($t -like "*.py") { "python" } else { "node" })
+        & $runner $full | Out-Null
         if ($LASTEXITCODE -ne 0) {
             Write-Host "Aborting release: $t failed. Re-run it to see which check." -ForegroundColor Red
             exit 1
@@ -226,6 +209,10 @@ try {
         Write-Host "push-to-github.ps1 exited $LASTEXITCODE." -ForegroundColor Red
         exit $LASTEXITCODE
     }
+    # The commit the live check at the end looks for. Read from the tracking branch the push just
+    # moved, not HEAD, which another session can move to a commit that was never pushed.
+    $pushedCommit = "$(& git -C (Split-Path $here -Parent) rev-parse refs/remotes/origin/main)".Trim()
+    if ($LASTEXITCODE -ne 0) { Write-Host "The push landed, but git could not name the commit it pushed." -ForegroundColor Red; exit 1 }
 
     # Step 2 runs before this release's own commit exists, so the status it writes names the
     # hand commit before this one. Until 2026-12-20 the card then sat one release behind until
@@ -282,27 +269,15 @@ try {
 # "Release complete" and a broken page was exactly the window nobody watched. Learned
 # on Gnosis 2026-07-28: a broken deploy must NEVER report success.
 #
-# Polls rather than sleeping once. A fixed wait either fails a healthy deploy or wastes
-# the time on a fast one. Throws at the end rather than warning, because not checking
+# Reads the commit the deploy wrote into build.json, not the homepage's status: Pages keeps
+# serving the previous site when a deploy fails, and that site answers 200 (2026-12-23).
+# Polls for up to five minutes. Throws at the end rather than warning, because not checking
 # at all is what a warning would amount to here.
-$liveUrl = "https://yesandeverything.com/"
-$deadline = (Get-Date).AddSeconds(90)
-$liveOk = $false
-$lastErr = "never attempted"
-Write-Host "Live check: the hub homepage at $liveUrl" -ForegroundColor Cyan
-while (-not $liveOk -and (Get-Date) -lt $deadline) {
-    try {
-        $resp = Invoke-WebRequest -Uri $liveUrl -UseBasicParsing -TimeoutSec 15 -ErrorAction Stop
-        if ([int]$resp.StatusCode -eq 200) { $liveOk = $true; break }
-        $lastErr = "status $([int]$resp.StatusCode)"
-    } catch { $lastErr = $_.Exception.Message }
-    Start-Sleep -Seconds 6
+Write-Host "Live check: waiting for the deploy of $pushedCommit" -ForegroundColor Cyan
+& node (Join-Path $here "check-live-build.mjs") --commit $pushedCommit
+if ($LASTEXITCODE -ne 0) {
+    throw "Live check failed for https://yesandeverything.com/. The push landed; the site does not serve it. Do not treat this release as shipped."
 }
-if (-not $liveOk) {
-    Write-Host "LIVE CHECK FAILED: $liveUrl did not return 200 within 90s. Last: $lastErr" -ForegroundColor Red
-    throw "Live check failed for $liveUrl. The push landed; the site did not come back healthy. Do not treat this release as shipped."
-}
-Write-Host "Live check OK: $liveUrl returned 200." -ForegroundColor Green
 
 # ---- the gated design documents are still gated ----
 #

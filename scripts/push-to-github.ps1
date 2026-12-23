@@ -39,10 +39,10 @@ function Assert-GitOk($step) {
 #    most visible artifact; a truncated index.html is silent breakage.
 # 2. CNAME must contain exactly "yesandeverything.com". A blank or
 #    altered CNAME breaks the custom domain on next Pages deploy.
-# 3. hordes/index.html must still have the var ENCODED line (HBH GDD
-#    mirror's password-gate payload). HBH's publish-gdd.ps1 injects
-#    into this line every publish; if the line shape changed, that
-#    pipeline breaks silently next time it fires.
+# 3. hordes/index.html and brackish-rising/index.html must not exist. The
+#    gated-docs Worker serves both design documents, and this repository is
+#    public, so a page back at either path puts the document in public
+#    history. The deploy workflow holds the same rule, but only after the push.
 $indexPath = Join-Path $repoRoot "index.html"
 if (Test-Path $indexPath) {
     $indexTail = ((Get-Content $indexPath -Tail 3) -join "`n").TrimEnd()
@@ -62,31 +62,20 @@ if (Test-Path $cnamePath) {
     }
 }
 
-$hordesPath = Join-Path $repoRoot "hordes\index.html"
-if (Test-Path $hordesPath) {
-    $hordesContent = Get-Content -Encoding utf8 $hordesPath -Raw
-    if ($hordesContent -notmatch '(?:var|let|const)\s+ENCODED\s*=') {
-        Write-Host "INTEGRITY FAIL: hordes/index.html no longer has the var ENCODED line." -ForegroundColor Red
-        Write-Host "HBH's publish-gdd.ps1 needs this line to inject the GDD payload." -ForegroundColor Yellow
+foreach ($stale in @("hordes/index.html", "brackish-rising/index.html")) {
+    if (Test-Path (Join-Path $repoRoot $stale)) {
+        Write-Host "INTEGRITY FAIL: $stale exists again. The design documents are served" -ForegroundColor Red
+        Write-Host "by the gated-docs Worker and must not be committed to this public repo." -ForegroundColor Red
         exit 1
     }
 }
 
-# Conflict marker scan across HTML/MD/JSON files at the repo root.
-# Wrap in try/catch because git can emit LF/CRLF warnings to stderr that
-# PowerShell's $ErrorActionPreference = "Stop" treats as fatal. Filter
-# stderr-warnings out and trust $LASTEXITCODE for actual git failures.
-$conflicted = $null
-try {
-    $diffOutput = & git diff --name-only --diff-filter=U 2>&1
-    $conflicted = $diffOutput | Where-Object {
-        $_ -is [string] -and $_ -notmatch '^warning:' -and $_ -notmatch 'will be replaced by'
-    }
-} catch {
-    # Treat unexpected error as "no conflicts found" rather than aborting.
-    $conflicted = $null
-}
-if ($conflicted) {
+# Unmerged files. No redirect of git's error stream: under "Stop" one line-ending
+# warning there became a terminating error, and the catch that used to sit here read
+# it as "no conflicts", so a scoped push shipped the markers (2026-12-23).
+$conflicted = @(Invoke-Git diff --name-only --diff-filter=U | Where-Object { $_ })
+Assert-GitOk "diff"
+if ($conflicted.Count -gt 0) {
     Write-Host "INTEGRITY FAIL: unresolved merge conflicts in:" -ForegroundColor Red
     $conflicted | ForEach-Object { Write-Host "  $_" -ForegroundColor Yellow }
     exit 1
@@ -183,6 +172,7 @@ $secretContentPatterns = @(
     'sk_live_[A-Za-z0-9]', 'whsec_[A-Za-z0-9]', 'rk_live_[A-Za-z0-9]',
     're_[A-Za-z0-9]{20}', 'ghp_[A-Za-z0-9]{20}',
     'github_pat_[A-Za-z0-9_]{20}', 'discord\.com/api/webhooks/\d',
+    '\bsk-ant-[A-Za-z0-9_\-]{20}', '\bsk-proj-[A-Za-z0-9_\-]{20}',
     'sbp_[a-f0-9]{40}', 'eyJ[A-Za-z0-9_\-]{20,}\.[A-Za-z0-9_\-]{10,}',
     '-----BEGIN [A-Z ]*PRIVATE KEY-----'
 )
@@ -211,6 +201,7 @@ if ([string]::IsNullOrWhiteSpace($staged)) {
     Write-Host "Nothing to commit." -ForegroundColor Yellow
     # Still push in case local commits are ahead of origin.
     Invoke-Git push origin main
+    Assert-GitOk "push"
     exit 0
 }
 

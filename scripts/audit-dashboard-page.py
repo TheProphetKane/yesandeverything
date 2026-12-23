@@ -322,7 +322,7 @@ shown_delta = re.sub(r"[^\d-]", "", cell[2])
 row("dashboard", "vs yesterday (percent)", shown_delta, delta.lstrip("-"), shown_delta == delta.lstrip("-"), "sign carried by the arrow")
 row("dashboard", "all-time tokens", cell[3], fmt_tok(a_tok + (bf.get("estTokens") or 0)) + "tok est")
 row("dashboard", "all-time cost", cell[4], fmt_usd(a_cost + (bf.get("estCostUSD") or 0)) + "est")
-row("dashboard", "burn rate today", cell[5], "$%s/1k" % to_fixed((t_cost / (t_tok / 1000)) if t_tok else 0, 3))
+row("dashboard", "burn rate today", cell[5], "$%s/1M" % to_fixed((t_cost / (t_tok / 1000000)) if t_tok else 0, 2))
 open_sum = sum((s.get("barRaise") or {}).get("actionsOpen") or 0 for s in statuses.values())
 row("dashboard", "review actions open", cell[6], "%dopen" % open_sum)
 # The page floors the age into one unit, as fmtAgo in dashboard/index.html does: seconds,
@@ -348,18 +348,25 @@ if ma:
 row("dashboard", "last collected", cell[7], ago_text(age_at_capture_s), ok_age, "age at capture time, within three minutes of the unit shown")
 row("dashboard", "band health", D["band"]["health"].replace("\n", ""), "%s/100" % constellation.get("portfolioHealth"))
 row("dashboard", "band verdict", D["band"]["verdict"].lower(), constellation.get("portfolioVerdict"))
-since = constellation["generatedAt"]
-since_day = since[:10]
+# As liveRollupCounts in dashboard/index.html counts: a row with a date alone against the
+# rollup's Central day, a row with a time against the moment, and "closed" as a fourth key.
+def utc_moment(s):
+    t = datetime.fromisoformat(re.sub(r"\.\d+", "", s).replace("Z", "+00:00"))
+    return t if t.tzinfo else t.replace(tzinfo=timezone.utc)
+
+
+since = utc_moment(constellation["generatedAt"])
+since_day = central(since).strftime("%Y-%m-%d")
 closed_since = 0
 for name in constellation.get("projects") or []:
     s = statuses.get(name)
     if not s or not s.get("barRaise"):
         continue
     for r in (s["barRaise"].get("closedLog") or []):
-        when = str(r.get("date") or r.get("at") or r.get("closedAt") or "")
-        if not when:
+        when = str(r.get("date") or r.get("at") or r.get("closedAt") or r.get("closed") or "")
+        if not re.match(r"\d{4}-\d\d-\d\d", when):
             continue
-        after = when > since if len(when) > 10 else when > since_day
+        after = utc_moment(when) > since if len(when) > 10 else when > since_day
         if after:
             closed_since += len(r["ids"]) if isinstance(r.get("ids"), list) else 1
 row("dashboard", "band open / closed", D["band"]["sub"], "%d open / %d closed" % (open_sum, closed_since))

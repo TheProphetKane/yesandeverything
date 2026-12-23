@@ -1,7 +1,7 @@
 // Offline self-test for the family vote Worker and its VoteBox, against stand-in stores.
 //     node workers/family-votes/src/worker.selftest.mjs
 import { pbkdf2Sync } from "node:crypto";
-import worker, { VoteBox, HouseMarks, PlanState, PLAN_ROUTE, PLAN_WRITES, PLAN_MAX_JOBS, cleanDevice, cleanName, rateStep, ROUTE, KV_PREFIX, IP_NEW_DEVICES, IP_WINDOW_MS, HOUSE_ROUTE, HOUSE_WRITES, HOUSE_MAX_SLUGS, BeerBoard, BEER_ROUTE, BEER_LIVE_ROUTE, BEER_WRITES, BEER_MAX_POURS, BEER_ADMIN_FAILS, BEER_PHOTO_MAX, beerText, beerKey, beerAdminKey, beerIsAdmin, beerAdminPassword } from "./worker.js";
+import worker, { VoteBox, HouseMarks, PlanState, PLAN_ROUTE, PLAN_WRITES, PLAN_MAX_JOBS, PLAN_NEW_JOBS, callerOf, cleanDevice, cleanName, rateStep, ROUTE, KV_PREFIX, IP_NEW_DEVICES, IP_WINDOW_MS, HOUSE_ROUTE, HOUSE_WRITES, HOUSE_MAX_SLUGS, BeerBoard, BEER_ROUTE, BEER_LIVE_ROUTE, BEER_WRITES, BEER_MAX_POURS, BEER_ADMIN_FAILS, BEER_ADMIN_FAILS_ALL, BEER_LABEL_READS, BEER_COPY_WRITES, BEER_PHOTO_MAX, beerText, beerKey, beerAdminKey, beerIsAdmin, beerAdminPassword } from "./worker.js";
 
 // A stand-in admin password, hashed the way the real secret is, with fewer rounds to keep the test quick.
 const TEST_ADMIN_PASSWORD = "selftest admin password";
@@ -10,7 +10,8 @@ const TEST_ADMIN_HASH = "pbkdf2-sha256$2000$" + TEST_ADMIN_SALT.toString("hex") 
 
 class FakeKV {
   constructor() { this.m = new Map(); }
-  async put(k, v) { this.m.set(k, { value: v }); }
+  writes = 0;
+  async put(k, v) { this.writes++; this.m.set(k, { value: v }); }
   async get(k) { const e = this.m.get(k); return e && e.value !== undefined ? e.value : null; }
   async list({ prefix = "" } = {}) {
     const keys = [...this.m.entries()].filter(([k]) => k.startsWith(prefix)).map(([name, e]) => ({ name, metadata: e.metadata }));
@@ -140,6 +141,12 @@ const postFrom = (ip, body) => worker.fetch(new Request(base, { method: "POST", 
 let codes = [];
 for (let i = 0; i < IP_NEW_DEVICES + 3; i++) codes.push((await postFrom("203.0.113.9", { device: "flood" + String(i).padStart(12, "0"), option: "triplex", value: 1 })).status);
 check("one address is cut off after the cap", codes.slice(0, IP_NEW_DEVICES).every(c => c === 200) && codes.slice(IP_NEW_DEVICES).every(c => c === 429));
+// One connection on the longer kind of address owns a block of them, so the block is one caller.
+const blockCodes = [];
+for (let i = 1; i <= IP_NEW_DEVICES + 1; i++) blockCodes.push((await postFrom("2001:db8:1:2::" + i.toString(16), { device: "block" + String(i).padStart(12, "0"), option: "triplex", value: 1 })).status);
+check("thirteen new devices from thirteen addresses in one block meet the cap at the thirteenth", blockCodes.slice(0, IP_NEW_DEVICES).every(c => c === 200) && blockCodes[IP_NEW_DEVICES] === 429);
+check("a neighbouring block is another caller", (await postFrom("2001:db8:1:3::1", { device: "neighbour0000001", option: "triplex", value: 1 })).status === 200);
+check("a short address counts as itself, in either form, and a missing one stays empty", callerOf("203.0.113.9") === "203.0.113.9" && callerOf("::ffff:203.0.113.9") === "203.0.113.9" && callerOf(null) === "" && callerOf("") === "");
 r = await postFrom("203.0.113.9", { device: "flood" + "0".padStart(12, "0"), option: "flamingo", value: 1 });
 check("a known device from a limited address still votes", r.status === 200);
 r = await postFrom("198.51.100.4", { device: "other" + "0".padStart(12, "0"), option: "triplex", value: 1 });
@@ -308,6 +315,16 @@ check("the house marks never reach the Thanksgiving vote", !("17-savoy-dr" in j.
   check("a new job past the cap is refused", x.status === 429);
   x = await ppost({ job: "job-office", field: "done", value: false, set: Date.now() + 1000 });
   check("a job already in the plan still changes past the cap", x.status === 200 && x.j.jobs["job-office"].done === false);
+  {
+    // One address adds only so many new jobs in a day, and another address is not held by its count.
+    const planEnv = makeEnv(new FakeKV());
+    const add = (job, ip) => worker.fetch(new Request(pbase, { method: "POST", headers: { "content-type": "application/json", "cf-connecting-ip": ip }, body: JSON.stringify({ job, field: "done", value: true }) }), planEnv).then(r => r.status);
+    const added = [];
+    for (let i = 0; i < PLAN_NEW_JOBS + 2; i++) added.push(await add("job-junk-" + i, "198.51.100.20"));
+    check("one address is refused a new job past its daily count", PLAN_NEW_JOBS < PLAN_MAX_JOBS && added.slice(0, PLAN_NEW_JOBS).every(c => c === 200) && added.slice(PLAN_NEW_JOBS).every(c => c === 429));
+    check("a second address still adds a job", (await add("job-real-one", "198.51.100.21")) === 200);
+    check("and the first still changes a job already stored", (await add("job-real-one", "198.51.100.20")) === 200);
+  }
   check("the plan log carries no address", !JSON.stringify(await pget()).includes("198.51.100"));
   const h = await worker.fetch(new Request("https://yesandeverything.com" + HOUSE_ROUTE), env3).then(r => r.json());
   check("the plan state never reaches the house marks", !JSON.stringify(h).includes("job-"));
@@ -459,6 +476,27 @@ check("the house marks never reach the Thanksgiving vote", !("17-savoy-dr" in j.
   x = await bpost({ op: "admin-login", password: TEST_ADMIN_PASSWORD });
   check("the pause on one board leaves the other board's sign-in working", x.status === 200 && !!x.j.admin);
 
+  // Wrong passwords count by address, with a larger count for the whole board above it.
+  {
+    const lockEnv = makeEnv(new FakeKV());
+    const login = (password, ip) => worker.fetch(new Request(bbase, { method: "POST", headers: { "content-type": "application/json", "cf-connecting-ip": ip }, body: JSON.stringify({ op: "admin-login", password }) }), lockEnv).then(r => r.status);
+    for (let i = 0; i < BEER_ADMIN_FAILS; i++) await login("guess " + i, "203.0.113.70");
+    check("eight wrong passwords pause the address that sent them", (await login(TEST_ADMIN_PASSWORD, "203.0.113.70")) === 429);
+    check("and leave a second address able to sign in", (await login(TEST_ADMIN_PASSWORD, "198.51.100.70")) === 200);
+    const store = lockEnv._beer.get("goldens-guzzlers").storage;
+    check("a right password gives its own try back and clears nobody else's", (await store.get("adminFails")).n === BEER_ADMIN_FAILS && !(await store.get("fail:198.51.100.70")));
+    for (let i = BEER_ADMIN_FAILS; i < BEER_ADMIN_FAILS_ALL; i++) await login("guess " + i, "192.0.2." + i);
+    check("the board's own count still pauses everyone", (await login(TEST_ADMIN_PASSWORD, "198.51.100.71")) === 429);
+    await store.put("adminFails", { start: Date.now() - 16 * 60 * 1000, n: BEER_ADMIN_FAILS_ALL });
+    check("and lets go after fifteen minutes", (await login(TEST_ADMIN_PASSWORD, "198.51.100.71")) === 200);
+    // Guesses sent together, to an object that takes the next request while the password is checked.
+    const burst = new BeerBoard({ storage: new FakeStorage(), getWebSockets: () => [] }, lockEnv);
+    const guess = i => burst.fetch(new Request("https://beerboard" + BEER_ROUTE, { method: "POST", headers: { "content-type": "application/json", "x-client-ip": "203.0.113.71" }, body: JSON.stringify({ op: "admin-login", password: "burst " + i }) })).then(r => r.status);
+    const first = [];
+    for (let i = 0; i < 20; i++) { first.push(guess(i)); await new Promise(r => setTimeout(r, 0)); }
+    check("guesses sent together are each counted before the password is checked", (await Promise.all(first)).filter(c => c === 403).length <= BEER_ADMIN_FAILS);
+  }
+
   check("beerText keeps one space at a time and drops control characters", beerText("  Two\u0000  Spires\n Brewing ", 80) === "Two Spires Brewing");
   const h = await worker.fetch(new Request("https://yesandeverything.com" + HOUSE_ROUTE), env4).then(r => r.json());
   const pl = await worker.fetch(new Request("https://yesandeverything.com" + PLAN_ROUTE), env4).then(r => r.json());
@@ -576,6 +614,26 @@ check("the house marks never reach the Thanksgiving vote", !("17-savoy-dr" in j.
   x = await ypost({ op: "wipe", opId: id(), confirm: "wipe the test board" }, true);
   g = await yget("?board=test");
   check("the test board wipes clean", x.status === 200 && g.board.pours.length === 0 && JSON.stringify(g.years) === "[2026]");
+
+  // Anyone may wipe the test board, so a wipe must not hand a stranger a fresh set of tries.
+  const wipe = () => ypost({ op: "wipe", opId: id(), confirm: "wipe the test board" }, true);
+  for (let i = 0; i < BEER_ADMIN_FAILS; i++) await ypost({ op: "admin-login", password: "guess " + i }, true);
+  await wipe();
+  x = await ypost({ op: "admin-login", password: TEST_ADMIN_PASSWORD }, true);
+  check("a wipe does not reset the pause after eight wrong passwords", x.status === 429 && !x.j.admin);
+  const can = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2, 0xff, 0xd9]);
+  const readTest = () => worker.fetch(new Request(ybase + "?board=test&read=label", { method: "POST", headers: { "content-type": "image/jpeg", "cf-connecting-ip": "203.0.113.80" }, body: can }), env5).then(r => r.status);
+  const wiped = env5._beer.get("goldens-guzzlers-test").storage;
+  const today5 = new Date().toISOString().slice(0, 10);
+  const reads = [await readTest()];
+  await wipe();
+  check("a label read counted before a wipe is still counted after it", (await wiped.get("reads:" + today5)) === 1 && (await wiped.get("a:203.0.113.80")).n === 1);
+  for (let i = 1; i < BEER_LABEL_READS; i++) reads.push(await readTest());
+  const heldKeys = ["r:203.0.113.81", "p:203.0.113.81", "copies"];
+  for (const k of heldKeys) await wiped.put(k, { start: Date.now(), n: 7 });
+  await wipe();
+  check("a wipe keeps the counts of changes, photos and the day's copies too", (await Promise.all(heldKeys.map(k => wiped.get(k)))).every(rec => rec && rec.n === 7));
+  check("the sixty-first read from one address in the hour is refused after a wipe", reads.every(c => c === 200) && (await readTest()) === 429);
 }
 
 // Live connections, the journal, and the snapshots kept outside the board's own storage.
@@ -625,8 +683,24 @@ check("the house marks never reach the Thanksgiving vote", !("17-savoy-dr" in j.
   check("and a copy is kept for the day", !!(await kv6.get("goldens-guzzlers:live:day:" + today)));
   const bk = await get6("?view=backups");
   check("the backups view lists the snapshots and counts the journal", bk.keys.includes("latest") && bk.keys.includes("day:" + today) && bk.snapshotAt > 0 && bk.journal === 6);
-  const sn = await post6({ op: "snapshot", opId: id() }, true);
+  const puts = () => kv6.writes;
+  const beforeSn = puts();
+  const snNo = await post6({ op: "snapshot", opId: id() }, true);
+  check("a snapshot without the admin's key is refused and writes nothing", snNo.status === 403 && puts() === beforeSn);
+  const sn = await post6({ op: "snapshot", opId: id(), admin: k6 }, true);
   check("a snapshot can be taken on demand, and the test board's goes under its own name", sn.status === 200 && sn.j.snapshotAt > 0 && !!(await kv6.get("goldens-guzzlers:test:latest")));
+  // The day's writes to the key-value store stop at a limit, and the copy goes out the next day.
+  await slot.storage.put("copies", { day: today, n: BEER_COPY_WRITES - 1 });
+  await slot.storage.setAlarm(null);
+  const atLimit = puts();
+  await slot.obj.alarm();
+  const nextCopy = await slot.storage.getAlarm();
+  check("a scheduled copy past the day's limit writes nothing and waits for the next day", puts() === atLimit && nextCopy > Date.now() && new Date(nextCopy).toISOString().slice(0, 10) > today);
+  await post6({ op: "snapshot", opId: id(), admin: k6 });
+  check("the admin's own copy still goes out", puts() === atLimit + 2);
+  await slot.storage.put("copies", { day: "2026-01-01", n: BEER_COPY_WRITES });
+  await slot.obj.alarm();
+  check("and a new day starts a new count", puts() === atLimit + 4 && (await slot.storage.get("copies")).n === 2);
   check("the journal and the snapshots carry no address", !JSON.stringify(jr).includes("203.0.113") && !(await kv6.get("goldens-guzzlers:live:latest")).includes("cf-connecting-ip"));
 }
 
@@ -656,6 +730,11 @@ check("the house marks never reach the Thanksgiving vote", !("17-savoy-dr" in j.
   const got = new Uint8Array(await img.arrayBuffer());
   check("the photo reads back as the same image", img.status === 200 && img.headers.get("content-type") === "image/jpeg" && got.length === jpeg.length && got.every((b, i) => b === jpeg[i]));
   check("a spare copy of the photo goes to the key-value store", !!kv7.m.get("goldens-guzzlers:live:photo:secret01"));
+  const slot7 = env7._beer.get("goldens-guzzlers").storage;
+  const spare = kv7.writes;
+  await slot7.put("copies", { day: new Date().toISOString().slice(0, 10), n: BEER_COPY_WRITES });
+  x = await up("secret01", jpeg, "image/jpeg", "&by=Bill");
+  check("past the day's limit a photo still lands on its pour, without the spare copy", x.status === 200 && x.j.board.pours[0].photo > 0 && kv7.writes === spare);
   x = await up("secret01", new Uint8Array(BEER_PHOTO_MAX + 1));
   check("a photo past the size cap is refused", x.status === 413);
   x = await up("secret01", jpeg, "text/plain");

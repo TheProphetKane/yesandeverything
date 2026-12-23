@@ -10,6 +10,8 @@
 //
 // The store is a stand-in and no network call leaves this file.
 
+import { execFileSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import worker from "./worker.js";
 
 let failures = 0;
@@ -69,6 +71,18 @@ ok("and the tag is exposed to a cross-origin reader",
 {
   const r = await worker.fetch(get({ "if-none-match": tag }), env({}));
   ok("a missing key still answers 404, never 304", r.status === 404);
+}
+
+// --- the build stamp --------------------------------------------------------------
+{
+  const version = () => new Request("https://usage.invalid/version");
+  const r = await worker.fetch(version(), { ...env({}), BUILD_HASH: "abc123" });
+  ok("the version route answers the build it was deployed with", r.status === 200 && (await r.json()).build === "abc123");
+  ok("and is never cached", r.headers.get("cache-control") === "no-store");
+  const bare = await worker.fetch(version(), env({}));
+  ok("a Worker deployed without a stamp says so", (await bare.json()).build === "unstamped");
+  const hash = () => execFileSync(process.execPath, [fileURLToPath(new URL("./build-hash.mjs", import.meta.url))], { encoding: "utf8" }).trim();
+  ok("the source hash is sixteen characters and repeats", /^[0-9a-f]{16}$/.test(hash()) && hash() === hash());
 }
 
 console.log(failures === 0 ? "\nselftest passed" : `\nselftest FAILED (${failures})`);

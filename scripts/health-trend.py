@@ -19,6 +19,9 @@ adds days that are missing, so a rerun changes nothing once the series is whole.
 
 The file holds a rolling 90 days: the dashboard charts 30 and the tail is there for
 week-over-week maths.
+
+An absent file starts a fresh series. A file that is there and cannot be read stops the run and
+is left as it was: writing over it would drop every earlier day, which only git history holds.
 """
 import argparse
 import json
@@ -90,10 +93,16 @@ def load():
         return []
     try:
         with open(OUT, encoding="utf-8") as f:
-            return list(json.load(f).get("rows") or [])
+            doc = json.load(f)
     except (OSError, ValueError):
-        print("health-trend.json unreadable, starting a fresh ledger.")
-        return []
+        doc = None
+    rows = doc.get("rows") if isinstance(doc, dict) else None
+    if not isinstance(rows, list):
+        path = "dashboard/data/health-trend.json"
+        sys.exit("%s is there but holds no readable list of rows; left as it was.\n"
+                 "Find the last good copy:  git log --oneline -- %s\n"
+                 "Put it back:              git restore --source=<commit> -- %s" % (path, path, path))
+    return rows
 
 
 def save(rows, old_rows):

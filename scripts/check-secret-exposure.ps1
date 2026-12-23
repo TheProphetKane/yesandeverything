@@ -7,10 +7,11 @@
 # publisher's own gate cannot reach across repositories, so this is the backstop
 # on the receiving side (D62, 2026-09-02, queue row yae-receiving-side-secret-scan).
 #
-# Reuses the pattern list from X:\BrackishRising\scripts\check_secret_exposure.py
-# rather than inventing a second list to drift out of sync with it: a Discord
+# The pattern list came from X:\BrackishRising\scripts\check_secret_exposure.py and has
+# differed from it since 2026-12-23: this copy also holds the two current provider key
+# shapes, whose second hyphen ended the older pattern's match. It looks for a Discord
 # webhook URL, a PEM private key, a GitHub personal access token (classic or
-# fine-grained), an OpenAI/Anthropic-shaped API key, or a secret-named key
+# fine-grained), an OpenAI or Anthropic API key, or a secret-named key
 # assigned a high-entropy hex value. The hex branch is anchored to a secret-shaped
 # key for the same reason the source does: a bare 40-hex run is indistinguishable
 # from a git commit SHA, which appears throughout this repo's own prose.
@@ -22,6 +23,10 @@
 # push-to-github.ps1 (local pre-push path), and from the Actions deploy workflow
 # (receiving side for a push that bypassed the local script entirely).
 #
+# Every text file is read whole, whatever its size. The files left unread are the binary
+# types .gitattributes names, *.example templates, and any file that cannot be opened,
+# and each one is printed. Pinned by scripts/check-secret-exposure.selftest.mjs.
+#
 # Exit 0 = clean. Exit 2 = a likely secret is tracked.
 
 $ErrorActionPreference = "Stop"
@@ -32,28 +37,33 @@ $ContentPatterns = @(
     '-----BEGIN [A-Z ]*PRIVATE KEY-----',                     # PEM private key
     '\bghp_[A-Za-z0-9]{36,}\b',                                # GitHub PAT (classic)
     '\bgithub_pat_[A-Za-z0-9_]{22,}\b',                        # GitHub PAT (fine-grained)
-    '\bsk-[A-Za-z0-9]{20,}\b',                                 # OpenAI / Anthropic-style API key
+    '\bsk-[A-Za-z0-9]{20,}\b',                                 # older provider key, no second hyphen
+    '\bsk-ant-[A-Za-z0-9_\-]{20}',                             # Anthropic API key
+    '\bsk-proj-[A-Za-z0-9_\-]{20}',                            # OpenAI project key
     '(?i:secret|token|api[_-]?key|access[_-]?key|password|passwd)["''\s]*[:=]["''\s]*[0-9a-fA-F]{32,}'
 )
 
+$binary = @()
+if (Test-Path -LiteralPath ".gitattributes") {
+    # Through .NET for the same reason as the scan below: this is a dotfile.
+    $binary = @([System.IO.File]::ReadAllLines((Join-Path (Get-Location) ".gitattributes")) |
+        ForEach-Object { if ($_ -match '^\*(\.[A-Za-z0-9]+)\s+binary\s*$') { $Matches[1] } })
+}
+
 $files = @(git ls-files | Where-Object { $_ })
 $hits = @()
+$skipped = @()
 
 foreach ($rel in $files) {
-    if ($rel -match '\.example$') { continue }
+    if ($rel -match '\.example$') { $skipped += "$rel (example template)"; continue }
+    if ($binary -contains [System.IO.Path]::GetExtension($rel)) { $skipped += "$rel (binary)"; continue }
     $full = Join-Path (Get-Location) $rel
-    if (-not (Test-Path -LiteralPath $full -PathType Leaf)) { continue }
-    # -Force: PowerShell 7.6 on the Ubuntu Actions runner stopped resolving a hidden
-    # dotfile (a regular file whose name starts with ".") through Get-Item without it,
-    # even though Test-Path -LiteralPath on the same path answers true and the file is
-    # plainly on disk. Without -Force this threw on the very first dotfile scanned
-    # (.gitattributes) and crashed the whole guard, which failed every deploy from
-    # 2026-09-10 on and is why the published site fell behind its own git history.
-    # Directories were unaffected; only regular hidden files hit this.
-    $len = (Get-Item -LiteralPath $full -Force).Length
-    if ($len -gt 512kb) { continue }
+    if (-not (Test-Path -LiteralPath $full -PathType Leaf)) { $skipped += "$rel (not on disk)"; continue }
+    # Read through .NET, not Get-Item or Get-Content: PowerShell 7.6 on the Ubuntu
+    # Actions runner stopped resolving a hidden dotfile through Get-Item without -Force,
+    # which crashed this guard and failed every deploy from 2026-09-10 on.
     $text = $null
-    try { $text = Get-Content -LiteralPath $full -Raw -Encoding utf8 -ErrorAction Stop } catch { continue }
+    try { $text = [System.IO.File]::ReadAllText($full) } catch { $skipped += "$rel (could not be read)"; continue }
     if (-not $text) { continue }
     foreach ($pat in $ContentPatterns) {
         if ($text -match $pat) {
@@ -63,6 +73,8 @@ foreach ($rel in $files) {
     }
 }
 
+foreach ($s in $skipped) { Write-Host "  not read: $s" -ForegroundColor DarkGray }
+
 if ($hits.Count -gt 0) {
     Write-Host "check-secret-exposure: FAIL - $($hits.Count) possible secret(s) tracked:" -ForegroundColor Red
     $hits | ForEach-Object { Write-Host "  $_" -ForegroundColor Yellow }
@@ -70,5 +82,5 @@ if ($hits.Count -gt 0) {
     exit 2
 }
 
-Write-Host "check-secret-exposure: OK ($($files.Count) tracked files, none secret-shaped)." -ForegroundColor Green
+Write-Host "check-secret-exposure: OK ($($files.Count) tracked files, $($files.Count - $skipped.Count) read, none secret-shaped)." -ForegroundColor Green
 exit 0

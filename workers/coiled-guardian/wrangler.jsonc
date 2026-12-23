@@ -28,7 +28,10 @@
   //                     /coiledguardian/r/<token> signs a reader in with no phrase at all, as
   //                     r:link, bounded the same way and writing to cg:review:link. It is at
   //                     least 24 characters and a shorter one is refused rather than served.
-  //                     Deleting this secret drops the link and puts the site back to phrases.
+  //                     Deleting this secret drops the link, ends every session it gave out and
+  //                     puts the site back to phrases. Taking a reader out of REVIEWERS ends
+  //                     that reader's sessions the same way. The author's own sessions end only
+  //                     when SESSION_SECRET is rotated, which ends everybody else's too.
   "name": "coiled-guardian-yesandeverything",
   "main": "src/worker.js",
   "compatibility_date": "2026-08-25",

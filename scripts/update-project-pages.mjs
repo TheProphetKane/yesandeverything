@@ -13,6 +13,11 @@
 // release (which pushes its status JSON to this repo) redeploys the site with
 // fresh numbers. Also runnable locally: node scripts/update-project-pages.mjs
 // Idempotent; skips cleanly when a marker or JSON is absent.
+//
+// A status file with no milestone cannot blank the page, so the old milestone stays printed.
+// Each such page is named in a warning. With --strict-milestones the run exits 1 on one, after
+// the other pages are stamped; the Pages deploy and the status publisher run without it, so a
+// cleared milestone never blocks them.
 
 import { readFileSync, existsSync, readdirSync } from "node:fs";
 import { writeFileAtomic } from "./atomic-write.mjs";
@@ -73,6 +78,18 @@ for (const id of new Set(Object.values(SLUGS))) {
 
 let changed = 0, stamped = 0;
 
+const STRICT_MILESTONES = process.argv.includes("--strict-milestones");
+let leftover = 0;
+// Name a page that still prints a milestone, or its status, for a project whose status file has none.
+function checkCleared(text, id, d, page) {
+  if (mfmt(d.milestone)) return;
+  const spans = text.matchAll(new RegExp(`<!--live:milestone(?:-status)?:${id}-->([\\s\\S]*?)<!--/live-->`, "g"));
+  const printed = [...spans].map((m) => m[1].trim()).filter(Boolean);
+  if (!printed.length) return;
+  leftover++;
+  console.error(`${STRICT_MILESTONES ? "FAIL" : "WARN"} ${id}: the status file has no milestone and ${page} still prints "${printed.join('", "')}"`);
+}
+
 // 1. homepage cards
 {
   const p = join(ROOT, "index.html");
@@ -81,6 +98,7 @@ let changed = 0, stamped = 0;
   for (const [id, d] of Object.entries(data)) {
     let r = stamp(t, `version:${id}`, vfmt(d.version)); t = r.text; if (r.hit) stamped++;
     r = stamp(t, `milestone:${id}`, mfmt(d.milestone)); t = r.text; if (r.hit) stamped++;
+    checkCleared(t, id, d, "index.html");
   }
   if (t !== before) {
     if (!t.trimEnd().endsWith("</html>")) throw new Error("index.html lost its tail; refusing to write");
@@ -117,20 +135,22 @@ for (const [slug, id] of Object.entries(SLUGS)) {
     ]) {
       const r = stamp(t, key, value); t = r.text; if (r.hit) stamped++;
     }
-    // Meta/social description tags and any "what's new" heading hand-embed
-    // the version as plain text ("... at v0.7.1.") rather than a <!--live-->
-    // marker, because HTML comments can't sit inside an attribute value. A
-    // version bump then stamps the pill but leaves these frozen (Scheduler
-    // carried v0.7.1 in three meta tags and a heading while its own pill read
-    // v0.7.3). Rewrite any bare vX.Y.Z run inside the description/og/twitter
-    // content attributes and any <h2> heading so a release can't freeze them
-    // again; skip entirely if the version string isn't already present so an
-    // unrelated number elsewhere in the page is never touched.
+    checkCleared(t, id, d, `projects/${slug}/${page}`);
+    // Meta/social description tags hand-embed the version as plain text
+    // ("... at v0.7.1.") rather than a <!--live--> marker, because HTML
+    // comments can't sit inside an attribute value. A version bump then stamps
+    // the pill but leaves these frozen (Scheduler carried v0.7.1 in three meta
+    // tags while its own pill read v0.7.3). Rewrite any bare vX.Y.Z run inside
+    // the description/og/twitter content attributes so a release can't freeze
+    // them again; skip entirely if the version string isn't already present so
+    // an unrelated number elsewhere in the page is never touched.
+    // A "vX.Y.Z - what's new" heading is left alone on purpose: it promises that
+    // the hand-written section below describes that version, and
+    // check-page-prose-staleness.mjs fails a release on an old one. Rewriting it
+    // here put the new number over the old text before that check read the page.
     if (page === "index.html" && vfmt(d.version)) {
       const metaRe = /(<meta (?:name="(?:description|twitter:description)"|property="og:description") content="[^"]*?)v\d+(?:\.\d+){1,3}(?:\.x)?([^"]*")/g;
       t = t.replace(metaRe, (_, a, b) => { stamped++; return a + vfmt(d.version) + b; });
-      const h2Re = /(<h2>)v\d+(?:\.\d+){1,3}(?:\.x)?( - what's new<\/h2>)/;
-      t = t.replace(h2Re, (_, a, b) => { stamped++; return a + vfmt(d.version) + b; });
     }
     // A roadmap <li> carries its state in a class attribute, which no HTML
     // comment can sit inside, so the same freeze that hit the meta tags hits it.
@@ -252,3 +272,4 @@ for (const [slug, id] of Object.entries(SLUGS)) {
 }
 
 console.log(`update-project-pages: ${stamped} span(s) current across ${Object.keys(data).length} project(s); ${changed} file(s) rewritten.`);
+if (STRICT_MILESTONES && leftover) process.exit(1);
