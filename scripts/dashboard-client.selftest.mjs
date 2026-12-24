@@ -6,6 +6,9 @@
 // wrongly: a refused refresh drew zeros, a week was seven rows instead of seven days, a day key
 // repeated after a clock change. Each check below names the fault it holds shut.
 //
+// The groups from 11 on hold the keyboard and the screen reader: what takes focus and keeps it
+// through a rebuild, what is said aloud, and which text clears the contrast minimum.
+//
 // Every block is cut out of the page between its two markers and run here against a fake page, so
 // the test reads the code that ships. The layout checks read the page's stylesheet the same way.
 
@@ -30,20 +33,46 @@ const cut = (name) => {
   if (!(start > 0 && end > start)) throw new Error("the block's two markers are not in " + FILE);
   return html.slice(html.lastIndexOf("/*", start), html.lastIndexOf("/*", end));
 };
+// One named function, from its first line to its closing brace.
+const fnText = (name) => {
+  const at = html.indexOf("function " + name + "(");
+  if (at < 0) throw new Error("the function " + name + " is not in " + FILE);
+  let depth = 0, i = html.indexOf("{", at);
+  do { if (html[i] === "{") depth++; else if (html[i] === "}") depth--; i++; } while (depth);
+  return html.slice(at, i);
+};
 const settle = async () => { for (let i = 0; i < 8; i++) await new Promise((r) => setImmediate(r)); };
 
 // ---------- a fake page ----------
 class Node {
   constructor(tag, text) { this.tag = tag; this.own = text || ""; this.kids = []; this.attrs = {}; this.style = {}; this.dataset = {}; this.on = {}; this.hidden = false; this.disabled = false; this.className = ""; this.parentNode = null;
-    this.classList = { add: (c) => { this.className += " " + c; }, remove: () => {} }; }
-  appendChild(n) { if (n.parentNode) n.parentNode.kids.splice(n.parentNode.kids.indexOf(n), 1); this.kids.push(n); n.parentNode = this; return n; }
+    const names = () => this.className.split(" ").filter(Boolean);
+    this.classList = { add: (...c) => { this.className = [...new Set([...names(), ...c])].join(" "); }, remove: (...c) => { this.className = names().filter((x) => !c.includes(x)).join(" "); },
+      contains: (c) => names().includes(c), toggle: (c, on) => { if (on) this.classList.add(c); else this.classList.remove(c); } }; }
+  // as in a browser, a node that is moved or taken out of the page loses focus
+  drop(n) { if (Node.focused && n.contains(Node.focused)) Node.focused = null; n.parentNode = null; }
+  appendChild(n) { if (n.parentNode) { const from = n.parentNode; from.kids.splice(from.kids.indexOf(n), 1); from.drop(n); } this.kids.push(n); n.parentNode = this; return n; }
+  removeChild(n) { this.kids.splice(this.kids.indexOf(n), 1); this.drop(n); return n; }
   get firstChild() { return this.kids[0] || null; }
+  get children() { return this.kids.filter((k) => k.tag !== "#text"); }
+  contains(n) { for (; n; n = n.parentNode) if (n === this) return true; return false; }
+  get isConnected() { let n = this; while (n.parentNode) n = n.parentNode; return !!n.root; }
+  focus() { for (let n = this; n; n = n.parentNode) if (n.inert) return; if (this.isConnected) Node.focused = this; }
+  all() { return this.kids.flatMap((k) => [k, ...k.all()]); }
+  querySelectorAll(q) {
+    const one = (n, part) => (part.startsWith("[") ? part.slice(1, -1) in n.attrs : part.startsWith(".") ? n.classList.contains(part.slice(1)) : n.tag === part.replace(/\[.*/, ""));
+    return this.all().filter((n) => q.split(",").some((part) => one(n, part.trim())));
+  }
+  querySelector(q) { return this.querySelectorAll(q)[0] || null; }
+  get innerHTML() { return this.own + this.kids.map((k) => "<" + k.tag + " " + k.className + JSON.stringify([k.attrs, k.style]) + ">" + k.innerHTML).join(""); }
   get textContent() { return this.own + this.kids.map((k) => k.textContent).join(""); }
-  set textContent(v) { this.kids = []; this.own = String(v); }
-  set innerHTML(v) { this.kids = []; this.own = ""; }
+  set textContent(v) { this.kids.splice(0).forEach((k) => this.drop(k)); this.own = String(v); }
+  set innerHTML(v) { this.textContent = ""; }
   get title() { return this.attrs.title || ""; }
   set title(v) { this.attrs.title = v; }
   setAttribute(k, v) { this.attrs[k] = String(v); }
+  removeAttribute(k) { delete this.attrs[k]; }
+  press(key) { const e = { key, preventDefault() {}, stopPropagation() { this.stopped = true; } }; (this.on[key ? "keydown" : "click"] || []).forEach((fn) => fn(e)); return e; }
   getAttribute(k) { return k in this.attrs ? this.attrs[k] : null; }
   addEventListener(ev, fn) { (this.on[ev] ||= []).push(fn); }
 }
@@ -55,7 +84,7 @@ const makeWorld = (iso, extra = {}) => {
   }
   const world = {
     Date: FakeDate, Intl, console: { info() {} },
-    $: (id) => (w.nodes[id] ||= new Node("div")),
+    $: (id) => (w.nodes[id] ||= Object.assign(new Node("div"), { root: true })),
     txt: (s) => new Node("#text", s),
     el: (tag, props, kids) => {
       const n = new Node(tag);
@@ -68,7 +97,9 @@ const makeWorld = (iso, extra = {}) => {
     ...extra,
   };
   world.window ||= {};
-  world.document = { hidden: false, addEventListener: (ev, fn) => { (w.onDocument[ev] ||= []).push(fn); }, querySelector: () => null, querySelectorAll: () => [], ...(extra.document || {}) };
+  Node.focused = null;
+  world.document = { hidden: false, get activeElement() { return Node.focused || "body"; }, addEventListener: (ev, fn) => { (w.onDocument[ev] ||= []).push(fn); }, querySelector: () => null, querySelectorAll: () => [] };
+  Object.assign(world.document, extra.document || {});
   vm.createContext(world);
   return { w, world, run: (code) => vm.runInContext(code, world) };
 };
@@ -96,7 +127,7 @@ const refreshWorld = (answers) => {
   p.world.fetchConstellation = () => Promise.resolve(answers.constellation);
   p.world.renderAll = () => { p.world.renders++; };
   p.world.window.dispatchEvent = () => { p.world.published = p.world.renders; };
-  p.run(cut("refresh"));
+  p.run(cut("focus-keep")); p.run(cut("refresh"));
   return p;
 };
 await group("refresh", async () => {
@@ -119,7 +150,7 @@ await group("refresh", async () => {
   check(banner.style.display === "flex" && /usage and statuses did not arrive/.test(banner.textContent), "the banner names what did not arrive (" + banner.textContent + ")");
   check(banner.kids.some((n) => n.tag === "button" && n.on.click), "the banner has its retry button");
   check(p.w.nodes["last-refreshed"].textContent === "earlier", "a refused refresh leaves the refreshed time alone");
-  check(p.w.nodes["refresh-btn"].disabled === false, "the refresh button comes back");
+  check(p.w.nodes["refresh-btn"].getAttribute("aria-disabled") === "false", "the refresh button comes back");
   Object.assign(answers, good, { backfill: null });
   await p.run("refresh()"); await settle();
   check(banner.style.display === "none" && /^refreshed /.test(p.w.nodes["last-refreshed"].textContent), "the next good refresh clears the banner, with a minor feed missing");
@@ -337,5 +368,253 @@ await group("narrow layouts", () => {
   }
 });
 
+// 11. Every control answers the keyboard.
+const boardWorld = (extra) => {
+  const p = makeWorld("2026-12-23T18:00:00Z", extra);
+  p.run(fnText("activatable")); p.run(cut("focus-keep"));
+  return p;
+};
+await group("keyboard controls", () => {
+  for (const [site, what] of [["activatable(t, d.go || openStats)", "the totals tiles"], ["activatable(n, go)", "the band numbers"], ["activatable(c, function (e) { e.stopPropagation(); openLists(tab, scopeId); })", "the list chips"], ['activatable($("ticker"), openReleases)', "the release ticker"]])
+    check(html.includes(site), what + " take the keyboard");
+  const opened = [];
+  const p = boardWorld({ openLists: (tab, scope) => opened.push(tab + " " + scope), openStats: () => opened.push("stats") });
+  p.world.chips = p.world.$("chips");
+  p.run(cut("bucket-chip") + "; bucketChip(chips, 'found', null, '3 open', 'findings', 'found', 'Gnosis')");
+  const chip = p.world.chips.kids[0];
+  check(chip.getAttribute("tabindex") === "0" && chip.getAttribute("role") === "button", "a list chip is a tab stop with a button role");
+  const e = chip.press("Enter");
+  check(opened.join() === "found Gnosis" && e.stopped, "Enter on a chip opens its list and goes no further (" + opened.join() + ")");
+  // the tile's own line, run on a tile
+  p.world.t = new Node("div"); p.world.d = {};
+  p.run("activatable(t, d.go || openStats)");
+  p.world.t.press("Enter"); p.world.t.press(" "); p.world.t.press("a");
+  check(opened.join() === "found Gnosis,stats,stats", "Enter and the space bar on a tile open the stats, and no other key does (" + opened.join() + ")");
+});
+
+// 12. The band keeps its nodes, and focus, while its words stay the same.
+await group("focus in the band", () => {
+  const constellation = { portfolioHealth: 90, portfolioVerdict: "healthy", summary: "words", topActions: [{ project: "Gnosis", severity: "HIGH", label: "first" }, { project: "Rising", severity: "MED", label: "second" }] };
+  let closed = 5;
+  const p = boardWorld({
+    LAST: { constellation, statuses: null }, FILTER: "ALL", CYCLE: ["ALL", "Gnosis", "Rising"], TIPS: {}, metaFor: (id) => ({ tag: id }), projByLoose: (id) => ({ id, tag: id }),
+    closedFor: () => closed, oldestOpenFor: () => 9, auditFor: () => null, staleFor: () => 0, verdictColor: () => "#fff", liveRollupCounts: () => null, fmtAgo: () => "1h ago",
+    jumpTo() {}, openLists() {}, openStats() {}, openSummary() {},
+  });
+  p.run(cut("band")); p.run(cut("band-rows"));
+  p.run("renderBand()");
+  const acts = p.w.nodes["band-actions"], nums = p.w.nodes["band-nums"], risk = p.w.nodes["band-risk"];
+  const rows = [...acts.kids], numbers = [...nums.kids], more = risk.kids[0];
+  check(rows.length === 2 && numbers.length === 2 && more, "the band draws its rows, its numbers, and its rollup link (" + rows.length + ", " + numbers.length + ")");
+  check(numbers[0].getAttribute("tabindex") === "0", "a band number is a tab stop");
+  rows[1].focus();
+  p.run("renderBand()");
+  check(acts.kids.every((n, i) => n === rows[i]) && nums.kids.every((n, i) => n === numbers[i]) && risk.kids[0] === more, "the same answer keeps the same nodes");
+  check(Node.focused === rows[1], "and leaves focus on its row");
+  constellation.topActions[0].label = "changed";
+  p.run("renderBand()");
+  check(acts.kids[0] !== rows[0] && /changed/.test(acts.textContent), "a changed action draws the rows again");
+  check(Node.focused === acts.kids[1] && acts.kids[1] !== rows[1], "and focus goes to the row at the same place");
+  constellation.topActions.pop();
+  p.run("renderBand()");
+  check(Node.focused === acts.kids[0], "a row that is gone hands focus to the last one left");
+  numbers[0].focus(); closed = 6;
+  p.run("renderBand()");
+  check(Node.focused === nums.kids[0] && nums.kids[0] !== numbers[0], "a changed number keeps focus too");
+});
+
+// 13. The refresh button is busy and never disabled, and only a press is answered aloud.
+await group("a pressed refresh", async () => {
+  check(!/\.disabled\s*=/.test(cut("refresh")), "a refresh never sets disabled, which drops focus");
+  const answers = { usage: { projects: {} }, statuses: { Gnosis: {} }, constellation: {}, backfill: {}, queue: {}, "health-trend": {} };
+  const p = refreshWorld(answers), said = () => p.world.$("said").textContent, btn = p.world.$("refresh-btn"), banner = p.world.$("error-banner");
+  btn.focus();
+  const first = p.run("refresh()");
+  check(btn.getAttribute("aria-disabled") === "true" && btn.textContent === "syncing...", "the button says it is busy");
+  check(Node.focused === btn, "and keeps focus");
+  await first; await settle();
+  check(said() === "" && p.world.renders === 1, "a timer refresh says nothing (" + said() + ")");
+  p.run("refresh({ type: 'click' })"); p.run("refresh({ type: 'click' })");
+  await settle();
+  check(p.world.renders === 2, "a second press while one runs starts no other (" + p.world.renders + ")");
+  check(/^refreshed /.test(said()), "a press says when it is done (" + said() + ")");
+  // a timer refresh that is running does not hold the next one back, so a request that hangs cannot stop the board
+  p.world.$("said").textContent = "";
+  p.run("refresh()"); p.run("refresh()"); await settle();
+  check(p.world.renders === 4 && said() === "", "the timer always starts its own (" + p.world.renders + ")");
+  p.run("refresh()"); p.run("refresh({ type: 'click' })"); await settle();
+  check(p.world.renders === 5 && /^refreshed /.test(said()), "a press during a timer refresh is answered by it");
+  const kept = answers.usage; answers.usage = null;
+  await p.run("refresh()"); await settle();
+  const alert = banner.kids[0], retry = banner.kids[1];
+  await p.run("refresh()"); await settle();
+  check(alert && banner.kids[0] === alert, "an outage that goes on writes the banner once");
+  retry.focus(); retry.press(); await settle();
+  check(Node.focused === retry && said() === "refresh failed again", "a retry that fails keeps its focus and says so (" + said() + ")");
+  const files = answers.statuses; answers.statuses = null;
+  retry.press(); await settle();
+  check(banner.kids[1] !== retry && Node.focused === banner.kids[1], "a retry that fails another way draws the banner again and keeps focus on its button");
+  answers.usage = kept; answers.statuses = files;
+  banner.kids[1].press(); await settle();
+  check(banner.style.display === "none" && Node.focused === btn, "a retry that works hands focus to the refresh button");
+});
+
+// 14. What a screen reader is told.
+await group("spoken state", () => {
+  for (const id of ["gate-err", "error-banner"]) check(new RegExp('<div[^>]*id="' + id + '"[^>]*role="alert"').test(html), id + " is an alert");
+  check((html.match(/role="status"/g) || []).length === 1, "the page has one status line");
+  for (const id of ["filters", "wheel-dots"]) check(new RegExp('id="' + id + '" role="group" aria-label=').test(html), id + " is a named group");
+  const p = boardWorld({ VIEW: "cost", FPILLS: { flow: new Node("button"), cost: new Node("button") }, DOTS: [new Node("button"), new Node("button")], SEL: 1, CYCLE: ["ALL", "Gnosis"], metaFor: (id) => ({ hue: "#fff", displayName: id }), localStorage: { setItem() {} } });
+  p.run(fnText("updateFilterPills") + "; updateFilterPills()");
+  check(p.world.FPILLS.cost.getAttribute("aria-pressed") === "true" && p.world.FPILLS.flow.getAttribute("aria-pressed") === "false", "the chosen wave is pressed and the others are not");
+  p.run(cut("dots") + "; updateDots()");
+  check(p.world.DOTS[1].getAttribute("aria-current") === "true" && p.world.DOTS[0].getAttribute("aria-current") === null, "the dot of the card on show is current");
+  p.run("SEL = 0; updateDots()");
+  check(p.world.DOTS[0].getAttribute("aria-current") === "true" && p.world.DOTS[1].getAttribute("aria-current") === null, "and it moves with the wheel");
+  const tabs = ["radar", "lens"].map((v) => { const n = new Node("button"); n.setAttribute("data-v", v); return n; });
+  p.world.document.querySelectorAll = () => tabs;
+  p.run("var SIDE2;" + cut("side2") + "; setSide2('lens')");
+  check(tabs.map((n) => n.getAttribute("aria-pressed")).join() === "false,true", "the radar and lenses buttons say which is on");
+  Object.assign(p.world, { LAST: { statuses: {} }, FILTER: "ALL", PROJECTS: [], renderQueueTab() {}, buildListRow() {}, openOverlay: (t, node) => { p.world.shown = node; } });
+  p.run(fnText("openLists") + "; openLists('found')");
+  const lists = p.world.shown.querySelectorAll(".list-tab");
+  check(lists.map((n) => n.getAttribute("aria-pressed")).join() === "false,true,false", "the list tabs say which is on");
+  lists[2].press();
+  check(lists.map((n) => n.getAttribute("aria-pressed")).join() === "false,false,true", "and follow a press");
+});
+
+// 15. A wheel move keeps focus, and says where it landed when the user made it.
+await group("wheel moves", async () => {
+  const later = [];
+  const p = boardWorld({ LAST: {}, SEL: 0, DIR: 1, FILTER: "ALL", CYCLE: ["ALL", "Agents", "Gnosis"], REDUCED: false, spinning: false, metaFor: (id) => ({ displayName: id }),
+    setHash() {}, resetAuto() {}, updateSelectionChrome() {}, renderSpotlight() {}, setTimeout: (fn) => later.push(fn) });
+  p.world.buildInner = () => { const card = new Node("div"); card.className = "spot-inner"; const name = new Node("h2"); name.className = "name"; card.appendChild(name); card.appendChild(new Node("button")); return card; };
+  p.run(cut("wheel-move"));
+  const stage = p.world.$("spot-stage"), dot = p.world.$("dot"), said = () => p.world.$("said").textContent;
+  stage.querySelector = (q) => (/leaving/.test(q) ? stage.kids.find((k) => !k.classList.contains("leaving")) : null) || null;
+  const settled = () => { later.splice(0).forEach((fn) => fn()); };
+  stage.appendChild(p.world.buildInner());
+  stage.kids[0].kids[1].focus();
+  p.run("turn(1)");
+  check(Node.focused === stage.kids[1].kids[0], "focus in the outgoing card goes to the new card's name");
+  check(said() === "Agents, 2 of 3", "a move by hand says where it landed (" + said() + ")");
+  settled();
+  dot.focus(); p.run("jumpTo(2)"); settled();
+  check(Node.focused === dot && said() === "Gnosis, 3 of 3", "focus outside the card stays where it is (" + said() + ")");
+  p.run("advance(1)"); settled();
+  check(p.world.SEL === 0 && said() === "Gnosis, 3 of 3", "the auto wheel says nothing");
+  p.world.REDUCED = true;
+  stage.kids[0].kids[1].focus(); p.run("turn(1)");
+  check(Node.focused === stage.kids[0].kids[0], "the same holds with reduced motion");
+  check(/setInterval\(function \(\) \{ if \(!hoverHold && !spinning\) advance\(1\); \}/.test(html), "the auto wheel calls advance alone");
+  check(/el\("h2", \{ className: "name", tabindex: "-1" \}\)/.test(html), "the card's name can take focus and is no tab stop");
+});
+
+// 16. Tab stays in an open dialog.
+await group("the dialog", () => {
+  const p = boardWorld({ hoverHold: false });
+  p.world.document.body = { style: {} };
+  p.run(cut("overlay"));
+  const app = p.world.$("app"), overlay = p.world.$("overlay"), opener = new Node("button");
+  app.appendChild(opener); overlay.hidden = true; opener.focus();
+  p.world.node = () => new Node("div");
+  p.run("openOverlay('one', node())");
+  check(app.inert === true && Node.focused === p.w.nodes["glass-close"], "an open dialog holds the board inert and takes focus");
+  p.run("openOverlay('two', node())");
+  p.run("closeOverlay()");
+  check(app.inert === false && Node.focused === opener, "closing a dialog opened from a dialog goes back to the first opener");
+  opener.focus(); p.run("openOverlay('three', node())"); app.removeChild(opener); p.run("closeOverlay()");
+  check(Node.focused === p.w.nodes.main, "an opener that is gone hands focus to the main part");
+  check(/id="glass-close"[^>]*aria-label="close"/.test(html), "the close button is named");
+});
+
+// 17. The strip never scrolls, and its two cut-off cards are no tab stops.
+await group("strip stops", () => {
+  const CYCLE = ["ALL", "Agents", "Budget", "Gnosis", "Rising"];
+  const p = boardWorld({ CYCLE, SEL: 2, FILTER: "Budget", STRIP: {}, REDUCED: true, LAST: {}, setMiniCenter() {}, layout: "flex" });
+  p.world.getComputedStyle = () => ({ display: p.world.layout });
+  p.run(fnText("stripOrderIds")); p.run(cut("strip-order")); p.run(cut("strip-move"));
+  const box = p.world.$("strip");
+  box.getBoundingClientRect = () => ({ left: 0, width: 0 });
+  CYCLE.forEach((id) => { const n = new Node("div", id); n.getBoundingClientRect = () => ({ left: 0, width: 0 }); n.setAttribute("tabindex", "0"); p.world.STRIP[id] = { node: n }; box.appendChild(n); });
+  const stops = () => box.kids.map((n) => n.getAttribute("tabindex")).join();
+  p.world.STRIP.Gnosis.node.focus();
+  p.run("SEL = 3; FILTER = 'Gnosis'; updateStrip()");
+  check(stops() === "-1,0,0,0,-1", "in the row the two end cards leave the tab order (" + stops() + ")");
+  check(Node.focused === p.world.STRIP.Gnosis.node, "a move gives focus back to the card that had it");
+  p.run("SEL = 0; FILTER = 'ALL'; updateStrip()");
+  p.world.STRIP.Budget.node.focus(); p.run("SEL = 4; FILTER = 'Rising'; updateStrip()");
+  check(p.world.STRIP.Budget.node.getAttribute("tabindex") === "-1" && Node.focused === p.world.STRIP.Rising.node, "a card moved out of sight hands focus to the chosen one");
+  p.world.layout = "grid"; p.run("updateStrip()");
+  check(stops() === "0,0,0,0,0", "in the grid every card is a stop (" + stops() + ")");
+  check(winner([".strip"], "overflow", 1001) === "clip", "the row clips, so focus cannot scroll it");
+});
+
+// 18. Charts say their figures.
+await group("charts in words", () => {
+  const p = boardWorld({ VIEW: "flow", metaFor: (id) => ({ displayName: id }), fmtTok: (n) => n + "t", fmtUSD: (n) => "$" + n, openOverlay: (t, node) => { p.world.shown = node; } });
+  p.run(cut("chart-words"));
+  check(p.run("flowLabel('Gnosis', 7, 30, { v: 9, d: '2026-12-01' })") === "30 day flow for Gnosis: 7 days 7t tokens, 30 days 30t tokens, busiest day 2026-12-01 at 9t tokens", "the chart's label holds its two sums and its busiest day");
+  check(/no use recorded$/.test(p.run("flowLabel('Gnosis', 0, 0, { v: 0, d: null })")), "a chart of nothing says so");
+  p.world.VIEW = "cost";
+  check(/at \$9$/.test(p.run("flowLabel('Gnosis', 7, 30, { v: 9, d: '2026-12-01' })")), "the cost chart's busiest day is in dollars");
+  check(p.run("stripLabel({ displayName: 'Gnosis' }, false, 5, 55)") === "Gnosis, today 5t tokens, 55% complete", "a strip card says its figure and its progress");
+  const held = p.run("stripLabel({ displayName: 'Coiled Guardian' }, true, 0, null)");
+  check(held === "Coiled Guardian, today private", "a withheld project says private and never 0 (" + held + ")");
+  p.run("tableButton('Gnosis', ['day', 'in'], function () { return [['2026-12-02', '4'], ['2026-12-01', '3']]; }, '')").press();
+  check(p.world.shown.querySelectorAll("tr").length === 3 && p.world.shown.querySelectorAll("th").filter((n) => n.getAttribute("scope") === "col").length === 2, "the button opens the days as a table with its heads");
+  const card = fnText("buildInner");
+  check(/if \(heldHere\) \{(?:(?!buildFlow)[\s\S])*\} else \{\s*inner\.appendChild\(buildFlow\(/.test(card), "a withheld project has no chart, so it has no table");
+  check(/"aria-hidden": "true"/.test(fnText("arcGauge")), "the gauge drawings are hidden, their value being printed beside them");
+});
+
+// 19. The page has its parts.
+await group("page parts", () => {
+  check((html.match(/<main\b/g) || []).length === 1 && (html.match(/<\/main>/g) || []).length === 1, "the page has one main part");
+  const target = /class="skip-link" id="skip-link" href="#([\w-]+)"/.exec(html);
+  check(target && new RegExp("<main id=\"" + target[1] + "\" tabindex=\"-1\">").test(html), "the skip link names it");
+  // the address after the # holds the project and the wave, so following the link would reset both
+  check(/\$\("skip-link"\)\.addEventListener\("click", function \(e\) \{ e\.preventDefault\(\); \$\("main"\)\.focus\(\)/.test(html), "and moves focus without touching the address");
+  for (const id of ["core-title", "side2-title"]) check(html.includes('<h2 id="' + id + '">'), id + " is a heading");
+  check(!/activatable\(\$\("panel-core"\)/.test(html) && html.includes('activatable($("core-body"), openCoreBig)'), "the core opens from a wrapper");
+  for (const id of ["core-body", "side2-body"]) {
+    const at = html.indexOf('<div id="' + id + '"'), rest = html.slice(at);
+    let depth = 0, end = 0;
+    for (const m of rest.matchAll(/<(\/?)div\b/g)) { depth += m[1] ? -1 : 1; if (!depth) { end = m.index; break; } }
+    check(at > 0 && end > 0 && !/<h[1-6]\b/.test(rest.slice(0, end)), id + " is a button with no heading in it");
+  }
+});
+
+// 20. Phone widths: the message has its own line, and no chip is cut.
+await group("phone rows", () => {
+  for (const px of [640, 320]) {
+    check(winner([".rel-row"], "flex-wrap", px) === "wrap" && winner([".rel-row .rmsg"], "flex", px) === "1 0 100%" && winner([".rel-row .rmsg"], "order", px) === "1", "a release's message has a line of its own at " + px + " pixels");
+  }
+  check(winner([".rel-row"], "flex-wrap", 641) === null, "the row stays one line above 640 pixels");
+  check(winner([".chips"], "max-height", 900) === "none" && winner([".chips"], "max-height", 901) === "52px", "the chips are capped only where the board is one screen");
+});
+
+// 21. Text clears 4.5 to 1 on its panel, and no project colour is a text colour.
+await group("contrast", () => {
+  const root = Object.fromEntries([...css.matchAll(/--([\w-]+):\s*(#[0-9a-f]{6})/gi)].reverse().map((m) => [m[1], m[2]]));
+  const colour = (v) => { const m = /^var\(--([\w-]+)\)$/.exec(v || ""); return m ? root[m[1]] : v; };
+  const light = (hex) => { const [r, g, b] = [1, 3, 5].map((i) => { const v = parseInt(hex.slice(i, i + 2), 16) / 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+  const ratio = (a, b) => { const [hi, lo] = [light(colour(a)), light(colour(b))].sort((x, y) => y - x); return (hi + 0.05) / (lo + 0.05); };
+  check(Math.abs(ratio("#ffffff", "#000000") - 21) < 1e-9, "the ratio of white on black is 21");
+  for (const [sel, panel] of [[".lensdomain .ld-pj", "var(--ink-2)"], [".flow .side-label.loss", "var(--ink-1)"], [".ghost .gname", "var(--ink-1)"], [".ghost .gtok", "var(--ink-1)"], [".core-legend", "var(--ink-1)"], [".daytable th", "var(--ink-2)"]]) {
+    const ink = winner([sel], "color", 1920);
+    check(ink && ratio(ink, panel) >= 4.5, sel + " clears 4.5 (" + (ink && ratio(ink, panel).toFixed(2)) + ")");
+  }
+  check(ratio("#a4aeba", "var(--ink-2)") >= 4.5 && root["fg-1"] === "#a4aeba", "the names drawn in the radar and the core clear 4.5");
+  for (const sel of [".core-legend > span.dim", ".ghost", ".ghost:hover", ".flow .side-label.loss", ".lensgrid.dimrow .lg-lab.off"]) check(winner([sel], "opacity", 1920) === null, sel + " fades no text");
+  check(winner([".core-legend > span.dim .sw"], "opacity", 1920) === "0.34" && winner([".ghost .gdot"], "opacity", 1920) === "0.32", "the fade sits on the drawing");
+  check(winner([".ghost:focus-visible .gdot"], "opacity", 1920) === "1", "and lifts when the card has focus");
+  check(!/style\.color = (?:p|r|m|meta)\.hue/.test(html), "no project colour is set as a text colour");
+  const svgText = [...html.matchAll(/svgEl\("text", \{[\s\S]*?\}\)/g)].map((m) => m[0]);
+  check(svgText.length > 5 && !svgText.some((t) => /\.hue/.test(t)), "nor drawn as text in a chart");
+  check(!/style\.color = lensColor/.test(html) && !/it\.style\.opacity/.test(html), "a score's colour is on its border, and a parked row is not faded");
+  check(winner([".gate input"], "outline", 1920) === null, "the gate field keeps its focus ring");
+});
+
 if (failed) { console.log(failed + " failed"); process.exit(1); }
-console.log("  ok    the dashboard's figures, titles, timers, and narrow layouts hold");
+console.log("  ok    the dashboard's figures, titles, timers, narrow layouts, keyboard, and spoken words hold");

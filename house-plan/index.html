@@ -397,7 +397,12 @@ tr.close-detail[hidden] { display: none !important; }
   document.querySelectorAll('tr[data-group]').forEach(r => { groups[r.dataset.group] = r; });
   const byId = {}, base = {};
   cards.forEach(c => { byId[c.dataset.job] = c; base[c.dataset.job] = c.dataset.mark; });
-  let state = {}, log = [], name = '', queue = Promise.resolve();
+  // saved is the last copy the Worker sent, waiting holds the changes it has not answered yet, and
+  // state is what the page draws: the first with the second on top.
+  let saved = {}, waiting = [], state = {}, log = [], name = '', queue = Promise.resolve();
+  // Reads and taps take numbers in order, so an answer older than the newest one is dropped.
+  let turns = 0, newest = 0;
+  const notes = new Map();
   try { name = localStorage.getItem(NAME) || ''; } catch (err) { /* asked on the first change */ }
   const pair = s => (s ? s.split(',').map(Number) : null);
   const money = v => '$' + v.toLocaleString('en-US');
@@ -409,10 +414,15 @@ tr.close-detail[hidden] { display: none !important; }
     try { return n.length <= 40 && new RegExp("^\\p{L}[\\p{L} '.-]*$", 'u').test(n) ? n : ''; }
     catch (err) { return n.length <= 40 && /^[A-Za-z][A-Za-z '.-]*$/.test(n) ? n : ''; }
   }
-  function warn(msg) {
+  // Each message has an owner, so one job's save cannot clear another's failure. The newest one
+  // shows, and the failed read shows only when nothing else is standing.
+  function warn(owner, msg) {
+    notes.delete(owner);
+    if (msg) notes.set(owner, msg);
     if (!note) return;
-    note.textContent = msg;
-    note.hidden = !msg;
+    const text = [...notes].filter(([k]) => k !== 'load').map(([, m]) => m).pop() || notes.get('load') || '';
+    if (note.textContent !== text) note.textContent = text;
+    note.hidden = !text;
   }
   function render() {
     const zero = () => ({ need: [0, 0, 0, 0], want: [0, 0, 0, 0] });
@@ -499,40 +509,75 @@ tr.close-detail[hidden] { display: none !important; }
     whoBar.appendChild(b);
   }
   function askName(force) {
+    warn('name', '');
     if (name && !force) return name;
     const n = window.prompt('Your first name, so everyone can see who changed what. Type the same name on every phone or laptop you use.', name || '');
     if (n === null) return '';
     const clean = cleanName(n);
-    if (!clean) { warn('A name is letters and spaces, up to 40 characters. Nothing was saved.'); return ''; }
+    if (!clean) { warn('name', 'A name is letters and spaces, up to 40 characters. Nothing was saved.'); return ''; }
     name = clean;
     try { localStorage.setItem(NAME, clean); } catch (err) { /* asked again next load */ }
     showWho();
     return clean;
   }
-  function take(j) {
-    if (j && j.jobs && typeof j.jobs === 'object') state = j.jobs;
-    if (j && Array.isArray(j.log)) log = j.log;
+  function draw() {
+    state = Object.assign({}, saved);
+    waiting.forEach(w => { state[w.id] = Object.assign({}, state[w.id], { [w.field]: w.value }); });
     render();
+  }
+  function take(j) {
+    if (!j || !j.jobs || typeof j.jobs !== 'object') throw new Error('The answer was not the saved plan.');
+    saved = j.jobs;
+    if (Array.isArray(j.log)) log = j.log;
     showLog();
+    warn('load', '');
   }
   function change(id, field, value) {
     const who = askName(false);
     if (!who) { render(); return; }
-    const before = state[id] ? Object.assign({}, state[id]) : null;
-    state[id] = Object.assign({}, state[id] || {}, { [field]: value });
-    render();
+    const mine = { id, field, value }, owner = id + ' ' + field;
+    const settle = () => { waiting = waiting.filter(w => w !== mine); draw(); };
+    newest = ++turns;
+    // No message names its job, so one left from an earlier tap would read as being about this one.
+    if (!waiting.length) [...notes.keys()].filter(k => k !== 'load').forEach(k => warn(k, ''));
+    waiting.push(mine);
+    draw();
     const body = JSON.stringify({ job: id, field, value, name: who, set: Date.now() });
     queue = queue.then(() => fetch(API, { method: 'POST', headers: { 'content-type': 'application/json' }, body })
       .then(r => r.json().catch(() => ({})).then(j => {
         if (!r.ok) throw new Error(j.error || 'The save was refused.');
         take(j);
-        warn('');
+        settle();
+        // A stale answer means the Worker kept a change stamped later than this one.
+        const kept = saved[id] || {};
+        const now = field === 'done' ? !!kept.done : kept.mark || base[id];
+        warn(owner, j.stale && now !== value ? 'Somebody changed that job more recently. Check it and tap again.' : '');
       }))
       .catch(err => {
-        if (before) state[id] = before; else delete state[id];
-        render();
-        warn('Not saved: ' + err.message + ' Try it again.');
+        settle();
+        warn(owner, 'Not saved: ' + err.message + ' Try it again.');
       }));
+  }
+  function load() {
+    if (waiting.length) return;
+    const turn = ++turns;
+    // The Worker names who made each change only to a reader whose own name is already in the log.
+    fetch(API, { cache: 'no-store', headers: name ? { 'x-viewer-name': encodeURIComponent(name) } : {} })
+      .then(r => (r.ok ? r.json() : Promise.reject(new Error('the saved changes did not load.'))))
+      .then(j => {
+        if (turn < newest) return;
+        take(j);
+        newest = turn;
+        draw();
+        document.querySelectorAll('.controls, .list-done, #who-bar, #plan-progress, details.changes')
+          .forEach(el => { el.hidden = false; });
+      })
+      .catch(() => {
+        // With no shared state yet the page stays the plan as written, with no controls.
+        if (turn < newest) return;
+        newest = turn;
+        warn('load', 'The saved changes did not load, so finished jobs may show as open.');
+      });
   }
   cards.forEach(c => {
     const id = c.dataset.job;
@@ -548,15 +593,9 @@ tr.close-detail[hidden] { display: none !important; }
   showWho();
   render();
   if (typeof fetch === 'function') {
-    // The Worker names who made each change only to a reader whose own name is already in the log.
-    fetch(API, { cache: 'no-store', headers: name ? { 'x-viewer-name': encodeURIComponent(name) } : {} })
-      .then(r => (r.ok ? r.json() : Promise.reject(new Error('the saved changes did not load.'))))
-      .then(j => {
-        take(j);
-        document.querySelectorAll('.controls, .list-done, #who-bar, #plan-progress, details.changes')
-          .forEach(el => { el.hidden = false; });
-      })
-      .catch(() => { /* no shared state: the page stays the plan as written, with no controls */ });
+    load();
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') load(); });
+    window.addEventListener('online', () => load());
   }
 })();
 </script>

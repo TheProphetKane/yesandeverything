@@ -91,7 +91,7 @@
   .constellation.at-risk { border-left-color: var(--warn); }
   .constellation.stalled { border-left-color: var(--bad); }
   .constellation.stale { border-color: var(--warn); border-left-color: var(--warn); }
-  .constellation .label { font-size: 10px; color: var(--fg-2); text-transform: uppercase; letter-spacing: 1px; }
+  .constellation .label { margin: 0; font-weight: 400; font-size: 10px; color: var(--fg-2); text-transform: uppercase; letter-spacing: 1px; }
   .constellation .asof { font-size: 10px; color: var(--fg-2); margin: 2px 0 0; }
   .constellation .asof.is-stale {
     display: inline-block;
@@ -116,7 +116,7 @@
     gap: 16px;
   }
   @media (max-width: 720px) {
-    .grid { grid-template-columns: 1fr; }
+    .grid { grid-template-columns: minmax(0, 1fr); }
   }
 
   /* ----- Project card ----- */
@@ -136,7 +136,7 @@
   .card .head {
     display: flex; align-items: baseline; justify-content: space-between; gap: 12px;
   }
-  .card .name { font-size: 15px; font-weight: 600; color: var(--fg-0); }
+  .card .name { margin: 0; font-size: 15px; font-weight: 600; color: var(--fg-0); }
   .card .name .short { color: var(--fg-2); font-weight: 400; font-size: 12px; margin-left: 6px; }
   .card .version-pill {
     background: var(--ink-2);
@@ -175,6 +175,7 @@
   }
   .card .meta-row .k { color: var(--fg-3); margin-right: 4px; }
   .card .meta-row .v { color: var(--fg-1); }
+  .card .meta-row .why { overflow-wrap: anywhere; }
   .card .meta-row .v.bad { color: var(--bad); }
   .card .meta-row .v.ok { color: var(--accent); }
   .card .meta-row .v.warn { color: var(--warn); }
@@ -195,7 +196,7 @@
     padding: 8px 10px;
     font-size: 12px;
   }
-  .card .panel .heading { font-size: 10px; text-transform: uppercase; letter-spacing: 1px; color: var(--fg-3); margin-bottom: 4px; }
+  .card .panel .heading { margin: 0 0 4px; font-weight: 400; font-size: 10px; text-transform: uppercase; letter-spacing: 1px; color: var(--fg-3); }
   .card .panel .body { color: var(--fg-1); }
   .card .panel.findings .counts {
     display: flex; gap: 14px; font-size: 12px;
@@ -227,13 +228,17 @@
     height: 26px; margin-top: 6px;
   }
   .card .panel.bar-raise .lens-bars .bar {
-    width: 9px; min-height: 2px;
+    flex: 0 1 9px; min-width: 0; min-height: 2px;
     border-radius: 1px 1px 0 0;
     background: var(--ink-4);
   }
   .card .panel.bar-raise .lens-bars .bar.top { background: var(--accent); }
   .card .panel.bar-raise .lens-bars .bar.mid { background: var(--amber); }
   .card .panel.bar-raise .lens-bars .bar.low { background: var(--bad); }
+
+  .card .panel.bar-raise .lens-scores { margin-top: 6px; font-size: 11px; color: var(--fg-2); }
+  .card .panel.bar-raise .lens-scores summary { cursor: pointer; }
+  .card .panel.bar-raise .lens-scores ul { margin: 4px 0 0; padding-left: 18px; overflow-wrap: anywhere; }
 
   .card .tags {
     display: flex; flex-wrap: wrap; gap: 4px;
@@ -320,7 +325,7 @@
   <div id="error-banner" class="error-banner" role="status" aria-live="polite" style="display:none"></div>
 
   <section class="constellation" id="constellation">
-    <div class="label">portfolio verdict</div>
+    <h2 class="label">portfolio verdict</h2>
     <div class="verdict" id="cn-verdict">loading...</div>
     <div class="asof" id="cn-asof"></div>
     <div class="summary" id="cn-summary"></div>
@@ -358,6 +363,9 @@
   var STALE_DAYS_ACTIVE = 14;
   var STALE_DAYS_PARKED = 60;
   var USAGE = null;  // dashboard/data/usage.json, refreshed by the usage collector
+  var FAILED = { failed: true };  // a file that did not arrive, as against null for one that does not exist
+  var LAST = [];  // the last good answer per file, in the order refresh() asks for them
+  var OPEN_SCORES = {};  // project id to whether its lens score list is open
 
   function $(id) { return document.getElementById(id); }
   function el(tag, props, kids) {
@@ -405,15 +413,15 @@
   }
 
   function renderCard(proj, data) {
-    if (!data) {
-      // Placeholder card for projects without a status JSON yet.
+    if (!data || data === FAILED) {
+      // Placeholder card for projects without a status JSON yet, or whose first read failed.
       return el("div", { className: "card missing" }, [
         el("div", { className: "head" }, [
-          el("div", { className: "name", text: proj.displayName }, [
+          el("h2", { className: "name", text: proj.displayName }, [
             el("span", { className: "short", text: " (" + proj.short + ")" })
           ])
         ]),
-        el("div", { className: "release-line", text: "No status JSON yet. Pending Phase 1 wiring." }),
+        el("div", { className: "release-line", text: data ? "Status did not load." : "No status JSON yet. Pending Phase 1 wiring." }),
         el("div", { className: "links" }, [
           txt("expected at "),
           el("code", { text: "status/data/" + proj.id + ".json" })
@@ -435,9 +443,9 @@
 
     // Head: name + version pill (or stale pill)
     var head = el("div", { className: "head" });
-    var nameDiv = el("div", { className: "name", text: data.displayName || proj.displayName });
-    if (proj.short) nameDiv.appendChild(el("span", { className: "short", text: " (" + proj.short + ")" }));
-    head.appendChild(nameDiv);
+    var nameHead = el("h2", { className: "name", text: data.displayName || proj.displayName });
+    if (proj.short) nameHead.appendChild(el("span", { className: "short", text: " (" + proj.short + ")" }));
+    head.appendChild(nameHead);
     var pillBox = el("div");
     if (retired) {
       var rp = el("span", { className: "retired-pill", text: "retired " + data.retired.on });
@@ -473,11 +481,12 @@
     }
     if (data.auth && data.auth.ok === false) {
       // Headless-auth self-check (Agents): a failed credential means every run
-      // fails. Loudest chip on the card; reason in the hover title.
+      // fails. Loudest chip on the card, with the reason printed beside it.
       var au = el("div");
-      au.setAttribute("title", (data.auth.reason || "") + (data.auth.checkedAt ? " (checked " + fmtAgo(data.auth.checkedAt) + ")" : ""));
       au.appendChild(el("span", { className: "k", text: "auth" }));
       au.appendChild(el("span", { className: "v bad", text: "DOWN" }));
+      var why = (data.auth.reason || "") + (data.auth.checkedAt ? " (checked " + fmtAgo(data.auth.checkedAt) + ")" : "");
+      if (why) au.appendChild(el("span", { className: "why", text: " " + why.trim() }));
       metaRow.appendChild(au);
     }
     if (data.workQueueDepth !== undefined && data.workQueueDepth !== null) {
@@ -527,7 +536,7 @@
 
     // Audit panel
     var auditPanel = el("div", { className: "panel findings" });
-    auditPanel.appendChild(el("div", { className: "heading", text: "latest audit" }));
+    auditPanel.appendChild(el("h3", { className: "heading", text: "latest audit" }));
     if (data.audit && (data.audit.findings || data.audit.latestReportAt)) {
       var counts = el("div", { className: "counts" });
       var f = data.audit.findings || {};
@@ -548,7 +557,7 @@
 
     // Bar-raise panel
     var brPanel = el("div", { className: "panel bar-raise" });
-    brPanel.appendChild(el("div", { className: "heading", text: "bar-raise" }));
+    brPanel.appendChild(el("h3", { className: "heading", text: "bar-raise" }));
     if (data.barRaise && data.barRaise.verdict) {
       var body = el("div", { className: "body" });
       body.appendChild(el("span", { className: "verdict " + data.barRaise.verdict, text: data.barRaise.verdict }));
@@ -565,21 +574,33 @@
         brPanel.appendChild(el("div", { className: "body", text: actionLine }));
       }
       // Per-lens dimension scores from the latest run (barRaise.lensScores).
-      // One bar per lens, height by score; hover for lens id + value.
+      // One bar per lens, height by score. The bars carry every score in their label, and
+      // the list under them carries the same scores as text.
       var scores = data.barRaise.lensScores;
       if (scores && typeof scores === "object") {
-        var lensIds = Object.keys(scores);
-        if (lensIds.length) {
-          var bars = el("div", { className: "lens-bars" });
-          lensIds.forEach(function (k) {
-            var s = Number(scores[k]);
-            if (!isFinite(s)) return;
-            var cls = s >= 80 ? "top" : (s >= 65 ? "mid" : "low");
-            var bar = el("div", { className: "bar " + cls, title: k + ": " + s });
-            bar.style.height = Math.max(2, Math.round(s * 0.26)) + "px";
-            bars.appendChild(bar);
-          });
+        var bars = el("div", { className: "lens-bars", role: "img" });
+        var list = el("ul");
+        var said = [];
+        Object.keys(scores).forEach(function (k) {
+          var s = Number(scores[k]);
+          if (!isFinite(s)) return;
+          var cls = s >= 80 ? "top" : (s >= 65 ? "mid" : "low");
+          var bar = el("div", { className: "bar " + cls, title: k + ": " + s });
+          bar.style.height = Math.max(2, Math.round(s * 0.26)) + "px";
+          bars.appendChild(bar);
+          list.appendChild(el("li", { text: k + ": " + s }));
+          said.push(k + " " + s);
+        });
+        if (said.length) {
+          bars.setAttribute("aria-label", "Lens scores: " + said.join(", "));
           brPanel.appendChild(bars);
+          // A refresh redraws every card, so an opened list is opened again.
+          var more = el("details", { className: "lens-scores" }, [
+            el("summary", { id: "lens-scores-" + proj.id, text: "lens scores" }), list
+          ]);
+          more.open = !!OPEN_SCORES[proj.id];
+          more.addEventListener("toggle", function () { OPEN_SCORES[proj.id] = more.open; });
+          brPanel.appendChild(more);
         }
       }
     } else {
@@ -623,6 +644,12 @@
     var actions = $("cn-top-actions");
     var asof = $("cn-asof");
     var banner = $("constellation");
+    if (data === FAILED) {
+      banner.className = "constellation";
+      verdict.textContent = "verdict did not load";
+      verdict.style.color = "var(--fg-2)";
+      return;
+    }
     banner.className = "constellation" + (data && data.portfolioVerdict ? " " + data.portfolioVerdict : "");
 
     if (!data) {
@@ -667,17 +694,16 @@
     }
   }
 
+  // null means the file does not exist. Every other failure, a body that does not parse
+  // included, is FAILED, so a dropped network never reads as an empty portfolio.
   function fetchJson(path) {
     return fetch(path, { cache: "no-store" }).then(function (r) {
-      if (!r.ok) {
-        if (r.status === 404) return null;
-        throw new Error(r.status + " " + r.statusText + " on " + path);
-      }
-      return r.json();
+      if (r.status === 404) return null;
+      if (!r.ok) throw new Error(r.status + " " + r.statusText);
+      return r.json().then(function (d) { return d == null ? FAILED : d; });
     }).catch(function (e) {
-      if (e && /404/.test(e.message)) return null;
       console.warn("fetch failed for " + path + ":", e);
-      return null;
+      return FAILED;
     });
   }
 
@@ -703,16 +729,25 @@
       PROJECTS.map(function (p) { return fetchJson("data/" + p.id + ".json"); })
     );
 
-    return Promise.all(jobs).then(function (results) {
+    return Promise.all(jobs).then(function (answers) {
+      var names = ["constellation.json", "usage.json"].concat(PROJECTS.map(function (p) { return p.id + ".json"; }));
+      var missed = names.filter(function (n, i) { return answers[i] === FAILED; });
+      var results = answers.map(function (a, i) {
+        if (a !== FAILED) LAST[i] = a;
+        return i in LAST ? LAST[i] : FAILED;
+      });
       var cn = results[0];
-      USAGE = results[1];
+      USAGE = results[1] === FAILED ? null : results[1];
+      // A kept one-day copy stops standing in for today once the Central day turns.
+      if (USAGE && USAGE.day && USAGE.day !== leanToday) USAGE = null;
       // The registry names the project Scheduler and the usage feed keys it Scheduler. A
       // shim here used to move that key to the old YaS id, which no card asks for, so
       // the Scheduler card lost its tokens-today line (2026-09-23 dashboard audit).
       var projData = results.slice(2);
       var byId = {};
-      PROJECTS.forEach(function (p, i) { if (projData[i]) byId[p.id] = projData[i]; });
+      PROJECTS.forEach(function (p, i) { if (projData[i] && projData[i] !== FAILED) byId[p.id] = projData[i]; });
       renderConstellation(cn, byId);
+      var heldFocus = document.activeElement && document.activeElement.id;
       grid.innerHTML = "";
       var anyData = false;
       projData.forEach(function (data, i) {
@@ -727,7 +762,13 @@
         grid.innerHTML = "";
         grid.appendChild(empty);
       }
-      $("last-refreshed").textContent = "refreshed " + new Date().toLocaleTimeString();
+      if (heldFocus && $(heldFocus) && document.activeElement !== $(heldFocus)) $(heldFocus).focus({ preventScroll: true });
+      if (missed.length) {
+        $("error-banner").textContent = "Refresh failed: " + missed.join(", ") + " did not arrive. The last good answer stays up where there is one.";
+        $("error-banner").style.display = "block";
+      } else {
+        $("last-refreshed").textContent = "refreshed " + new Date().toLocaleTimeString();
+      }
     }).catch(function (e) {
       var banner = $("error-banner");
       banner.textContent = "Refresh failed: " + e.message;

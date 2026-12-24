@@ -197,6 +197,36 @@ for (const p of PAGES) {
   }
 }
 
+// 7. Reduced motion stills every endless animation the dashboard's stylesheet starts, and the
+//    ticker rests for the keyboard as it does for the pointer.
+{
+  page = "dashboard/index.html";
+  const html = readFileSync(join(root, page), "utf8");
+  const css = html.slice(html.indexOf("<style>") + 7, html.indexOf("</style>")).replace(/\/\*[\s\S]*?\*\//g, "");
+  const endless = [], stilled = new Set();
+  const read = (text, reduced) => {
+    for (let i = 0; i < text.length;) {
+      const open = text.indexOf("{", i);
+      if (open < 0) return;
+      let depth = 1, j = open + 1;
+      for (; depth && j < text.length; j++) { if (text[j] === "{") depth++; else if (text[j] === "}") depth--; }
+      const head = text.slice(i, open).trim(), body = text.slice(open + 1, j - 1);
+      i = j;
+      if (head.startsWith("@media")) { read(body, reduced || /prefers-reduced-motion: reduce/.test(head)); continue; }
+      if (head.startsWith("@")) continue;
+      const names = head.split(",").map((x) => x.trim());
+      if (reduced && /animation:\s*none|display:\s*none/.test(body)) names.forEach((n) => stilled.add(n));
+      else if (/animation:[^;]*\binfinite\b/.test(body)) endless.push(...names);
+    }
+  };
+  read(css, false);
+  check(endless.length >= 7, "the stylesheet's endless animations are found (" + endless.length + ")");
+  const loose = endless.filter((n) => !stilled.has(n));
+  check(loose.length === 0, "reduced motion stills every one of them (" + loose.join(", ") + ")");
+  const rests = (css.match(/([^{}]*)\{\s*animation-play-state:\s*paused;?\s*\}/) || ["", ""])[1];
+  check(rests.includes(".ticker:hover .tk") && rests.includes(".ticker:focus-visible .tk"), "the ticker rests on focus as well as under the pointer");
+}
+
 page = "both pages";
 check(copies.length === PAGES.length && copies.every((c) => c === copies[0]), "the copies of the clock read the same, line for line");
 

@@ -1,6 +1,9 @@
 // Golden's Guzzlers, the app shell. The board always comes from the network. This worker only lets
 // the page open when the connection is slow or gone, and lets a phone keep the page as an app.
-const SHELL = 'goldens-guzzlers-shell-v2';
+const SHELL = 'goldens-guzzlers-shell-v3';
+// How long the network has to answer before the kept page opens instead.
+const SLOW_MS = 4000;
+const PAGE = /^\/goldens-guzzlers\/(index\.html)?$/;
 const FILES = ['./', 'manifest.json', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'apple-touch-icon.png'];
 
 self.addEventListener('install', event => {
@@ -20,16 +23,27 @@ self.addEventListener('fetch', event => {
   // The board, its live connection, and anything from another site go straight to the network.
   if (url.origin !== self.location.origin || url.pathname.includes('/api/')) return;
   if (req.mode === 'navigate') {
-    // The newest page when the network answers, the last one kept when it does not. A fresh address
-    // skips the browser's own copy, which can be ten minutes old.
+    // The newest page when the network answers, the last one kept when it is slow, gone, or answers
+    // with a server error. A page that is not there is let through. A fresh address skips the
+    // browser's own copy, which can be ten minutes old.
     const fresh = req.url + (req.url.includes('?') ? '&' : '?') + 'sw=' + Date.now();
-    event.respondWith(fetch(fresh, { cache: 'no-store' }).then(res => (res.redirected || !res.ok ? fetch(req) : res)).then(res => {
-      if (res.ok) {
+    const kept = () => caches.match('./');
+    let saving = null;
+    const net = fetch(fresh, { cache: 'no-store' }).then(res => (res.redirected || !res.ok ? fetch(req) : res)).then(res => {
+      // Only the page itself is kept, never an icon opened by its address.
+      if (res.ok && PAGE.test(url.pathname)) {
         const copy = res.clone();
-        caches.open(SHELL).then(cache => cache.put('./', copy));
+        saving = caches.open(SHELL).then(cache => cache.put('./', copy));
       }
       return res;
-    }).catch(() => caches.match('./')));
+    });
+    const answer = net.then(
+      res => (res.status >= 500 ? kept().then(hit => hit || res) : res),
+      err => kept().then(hit => { if (hit) return hit; throw err; }));
+    const slow = new Promise(done => setTimeout(done, SLOW_MS)).then(kept).then(hit => hit || answer);
+    event.respondWith(Promise.race([answer, slow]));
+    // A slow answer still finishes and is kept for the next opening.
+    event.waitUntil(net.then(() => saving).catch(() => { /* the kept page stands */ }));
     return;
   }
   event.respondWith(caches.match(req).then(hit => hit || fetch(req)));

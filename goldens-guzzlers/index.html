@@ -6,7 +6,7 @@
 <meta name="robots" content="noindex, nofollow">
 <meta name="color-scheme" content="dark">
 <meta name="theme-color" content="#070b17">
-<meta name="gg-build" content="2026-12-16-1623">
+<meta name="gg-build" content="2026-12-23-1712">
 <meta name="description" content="Golden&rsquo;s Guzzlers, the family's annual blind beer tasting: thumbs votes, reveals, standings and awards.">
 <title>Golden&rsquo;s Guzzlers · Beer Tasting Night</title>
 <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
@@ -1135,7 +1135,7 @@ Not quite beer|Hard Kombucha|kombucha
   });
   const STYLE_BY_KEY = new Map(STYLES.map(s => [s.k, s]));
 
-  const UI = { mode: 'vote', open: null, editing: null, draft: null, guessOpen: false, justRevealed: null, flash: null };
+  const UI = { mode: 'vote', open: null, editing: null, draft: null, opened: null, guessOpen: false, justRevealed: null, flash: null };
   let S = readJSON(CACHE_KEY, null);
   if (!S || !Array.isArray(S.pours)) S = fresh(FIRST_YEAR);
   if (!S.year) S.year = FIRST_YEAR;
@@ -1155,6 +1155,10 @@ Not quite beer|Hard Kombucha|kombucha
   const KEEP = new Set(Array.isArray(FOLD.keep) ? FOLD.keep : []);
   const SHORT_LIST = 10;
   let serverBoard = null, seenRev = -1, libStale = false;
+  // Pours started here that the board folded into another phone's pour, and those it could not place.
+  const MOVED = new Map(), LOST = new Set();
+  // A vote or a guess older than this is checked against the board before it is sent.
+  const LATE_MS = 5000;
   let flushing = false, retryTimer = 0, backoff = 2000;
   // Who is holding this phone: asked each time the page opens, and kept until it closes.
   let WHO = readWho(sessionStorage, WHO_KEY);
@@ -1171,7 +1175,7 @@ Not quite beer|Hard Kombucha|kombucha
   function randomId(len, chars) { const a = new Uint8Array(len); crypto.getRandomValues(a); return Array.from(a, x => chars[x % chars.length]).join(''); }
   const newPourId = () => randomId(12, 'abcdefghijklmnopqrstuvwxyz0123456789');
   const newOpId = () => randomId(16, 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789');
-  function resetUI() { Object.assign(UI, { mode: 'vote', open: null, editing: null, draft: null, guessOpen: false, justRevealed: null, flash: null }); }
+  function resetUI() { Object.assign(UI, { mode: 'vote', open: null, editing: null, draft: null, opened: null, guessOpen: false, justRevealed: null, flash: null }); }
   function readWho(store, key) { try { const n = store.getItem(key); return ROSTER.includes(n) ? n : ''; } catch (e) { return ''; } }
   function readAdmin() {
     try {
@@ -1235,33 +1239,108 @@ Not quite beer|Hard Kombucha|kombucha
       offline: 'Not connected. Changes stay on this phone until it reconnects.'
     }[state];
   }
-  function send(op) {
+  // Two copies of the page can be open on one phone, the browser tab and the installed app, and they
+  // share the stored outbox. So a write merges into what is stored, and an answer takes out only its
+  // own change.
+  function storedOutbox() { const a = readJSON(OUTBOX_KEY, []); return Array.isArray(a) ? a : []; }
+  function keepOutbox() {
+    const mine = new Map(outbox.map(o => [o.opId, o]));
+    const kept = storedOutbox().map(o => mine.get(o.opId) || o);
+    const ids = new Set(kept.map(o => o.opId));
+    writeJSON(OUTBOX_KEY, kept.concat(outbox.filter(o => !ids.has(o.opId))));
+  }
+  function dropFromOutbox(opId) {
+    outbox = outbox.filter(o => o.opId !== opId);
+    writeJSON(OUTBOX_KEY, storedOutbox().filter(o => o.opId !== opId));
+  }
+  // held stays on this phone and is never posted: the number of a pour started here, and the value a
+  // vote or a guess replaced with the time of the tap.
+  function send(op, held) {
     op.opId = newOpId();
+    if (op.pid && MOVED.has(op.pid)) op.pid = MOVED.get(op.pid);
+    if (held) op.held = held;
     if (WHO) op.by = WHO;
     if (ADMIN && (ADMIN_OPS.has(op.op) || op.op === 'vote' || op.op === 'guess' || op.op === 'edit')) op.admin = ADMIN;
     // A change to the night carries its year, so it can never land on another year's board.
     if (!LIB_OPS.has(op.op) && op.op !== 'newyear') op.y = S.year;
     outbox.push(op);
-    writeJSON(OUTBOX_KEY, outbox);
+    keepOutbox();
     writeJSON(CACHE_KEY, S);
     setSync('saving');
     flush();
   }
+  // A vote or a guess that waited may have been corrected on another phone since. It is late when the
+  // board holds neither the value it replaced nor the one it sets.
+  function waited(op) {
+    if ((op.op !== 'vote' && op.op !== 'guess') || !op.held) return false;
+    const age = Date.now() - op.held.at;
+    return !(age >= 0 && age < LATE_MS);
+  }
+  function overtaken(op, board) {
+    const p = (board.year || FIRST_YEAR) === op.y && board.pours.find(x => x.id === op.pid);
+    if (!p) return '';
+    const has = ((op.op === 'vote' ? p.votes : p.guesses) || {})[op.name] || '';
+    return has !== op.held.was && has !== (op.op === 'vote' ? op.v : op.who) ? `${op.name} on pour ${p.n}` : '';
+  }
+  // The board makes one pour of two pulls, so a pour started here can come back without a place on it.
+  // The same number means the same beer, and what is waiting moves to the pour the board kept.
+  function placePour(sent, board) {
+    if (!board || board.pours.some(p => p.id === sent.pid)) return;
+    const last = board.pours[board.pours.length - 1];
+    if (!last || last.revealed) return;
+    const rest = outbox.filter(o => o.pid === sent.pid);
+    const n = sent.held && sent.held.n;
+    // A pour put back or deleted here has nothing to move.
+    const undone = rest.some(o => o.op === 'unpour' || o.op === 'remove');
+    if (!undone && n === last.n) {
+      MOVED.set(sent.pid, last.id);
+      rest.forEach(o => { o.pid = last.id; });
+      keepOutbox();
+      return;
+    }
+    LOST.add(sent.pid);
+    if (!undone && rest.length) toast(`Another phone had already pulled a different beer, so the entries for ${n ? 'pour ' + n : 'the pour started here'} were not saved.`);
+  }
   async function flush() {
     if (flushing) return;
     flushing = true;
+    // The board as of the last answer in this run, and the late changes left out of it.
+    let latest = null;
+    const late = new Set();
     try {
       while (outbox.length) {
         let res, body = null;
+        const sent = outbox[0];
+        if (waited(sent)) {
+          if (!latest) {
+            try {
+              res = await fetch(api(), { cache: 'no-store' });
+              body = await res.json().catch(() => null);
+            } catch (e) { retry(); return; }
+            if (!res.ok || !body || !body.board) { retry(res.status === 429 ? 30000 : 0); return; }
+            noteState(body);
+            latest = body.board;
+          }
+          const row = overtaken(sent, latest);
+          if (row) {
+            dropFromOutbox(sent.opId);
+            late.add(row);
+            toast(`Changed on another phone since, so the older entry here was not saved: ${joinNames([...late])}.`);
+            continue;
+          }
+        }
+        const { held, ...post } = sent;
         try {
-          res = await fetch(api(), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(outbox[0]), cache: 'no-store' });
+          res = await fetch(api(), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(post), cache: 'no-store' });
           body = await res.json().catch(() => null);
         } catch (e) { retry(); return; }
         if (res.status === 429 || res.status >= 500) { retry(res.status === 429 ? 30000 : 0); return; }
-        const sent = outbox.shift();
-        writeJSON(OUTBOX_KEY, outbox);
+        dropFromOutbox(sent.opId);
+        latest = (body && body.board) || null;
+        if (res.ok && sent.op === 'pour' && body && body.changed === false && !body.repeat) placePour(sent, latest);
         if (!res.ok) {
-          toast((body && body.error) || 'That change was not saved.');
+          // The changes to a pour the board never made were named in one message already.
+          if (!LOST.has(sent.pid)) toast((body && body.error) || 'That change was not saved.');
           // A list change the board turned away comes back from the board's own copy.
           if (LIB_OPS.has(sent.op)) libStale = true;
           // A key the board no longer takes is dropped, and the delete buttons go with it.
@@ -1310,6 +1389,8 @@ Not quite beer|Hard Kombucha|kombucha
   function adopt(board) {
     if (outbox.length || !board || !Array.isArray(board.pours)) return;
     if (!board.year) board.year = FIRST_YEAR;
+    // A slow read from before the new year started. The test board can be wiped back to an earlier year.
+    if (!TEST && board.year < S.year) return;
     const moved = board.year !== S.year;
     // A slow read that left before the last change landed must not draw the older board.
     if (!moved && typeof board.rev === 'number' && board.rev < seenRev) return;
@@ -1347,7 +1428,7 @@ Not quite beer|Hard Kombucha|kombucha
     const form = $('#now .reveal-form');
     if (UI.mode === 'reveal' && (!cur || !form || form.dataset.pid !== cur.id)) UI.mode = 'vote';
     if (UI.mode !== 'reveal' && !busyIn('#now')) renderNow();
-    if (!busyIn('#log-body')) renderLog();
+    if (!logBusy()) renderLog();
     renderProfiles();
     renderTV();
   }
@@ -1355,6 +1436,10 @@ Not quite beer|Hard Kombucha|kombucha
     const a = document.activeElement;
     return !!(a && a.closest && a.closest(sel) && /^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName));
   }
+
+  // An open form in the beer log is kept even when no field has the focus, as after the keyboard closes.
+  // It looks for the form itself: LOG.editing can stay set after a tab change with no form showing.
+  const logBusy = () => busyIn('#log-body') || !!$('#log-body .log-edit, #log-body .stash-form');
 
   /* ---------- style search ---------- */
   function osa(a, b) {
@@ -2169,7 +2254,7 @@ Not quite beer|Hard Kombucha|kombucha
     // Secret ballots: this phone votes only for whoever is holding it.
     if (SECRET_BALLOTS && !inEditor && name !== WHO && !isAdmin()) return;
     const wasOpen = ballotsOpen(p);
-    const next = p.votes[name] === v ? '' : v;
+    const was = p.votes[name] || '', next = was === v ? '' : v;
     if (next) p.votes[name] = next; else delete p.votes[name];
     const row = btn.closest('.voter');
     row.querySelectorAll('.t').forEach(b => { const on = next === b.dataset.v; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); });
@@ -2179,7 +2264,7 @@ Not quite beer|Hard Kombucha|kombucha
     const count = btn.closest('.votes').querySelector('.count');
     if (count) count.innerHTML = `<b>${tally(p).cast}</b> of 6 in`;
     if (inEditor) return;
-    send({ op: 'vote', pid: p.id, name, v: next });
+    send({ op: 'vote', pid: p.id, name, v: next }, { was, at: Date.now() });
     if (!p.revealed) {
       // The sixth thumb turns every row over at once, and taking one back hides them again.
       if (ballotsOpen(p) !== wasOpen) { renderNow(); renderStats(); renderAwards(ranked()); renderTV(); return; }
@@ -2208,7 +2293,7 @@ Not quite beer|Hard Kombucha|kombucha
     // The same person pulls every beer, so the puller stays put.
     UI.mode = 'vote'; UI.justRevealed = null; UI.guessOpen = false;
     renderAll();
-    send({ op: 'pour', pid: p.id });
+    send({ op: 'pour', pid: p.id }, { n });
     setFocus(true);
   }
   // The pour view: the Now pouring card covers the page while a beer is poured, voted and revealed,
@@ -2267,7 +2352,7 @@ Not quite beer|Hard Kombucha|kombucha
   function startEdit(pid) {
     const p = byId(pid);
     if (!p) return;
-    UI.editing = pid; UI.open = pid; UI.draft = JSON.parse(JSON.stringify(p));
+    UI.editing = pid; UI.open = pid; UI.draft = JSON.parse(JSON.stringify(p)); UI.opened = JSON.parse(JSON.stringify(p));
     renderBoard(ranked());
   }
   function saveEdit(form) {
@@ -2275,15 +2360,23 @@ Not quite beer|Hard Kombucha|kombucha
     if (!d || d.id !== form.dataset.pid) return;
     const f = readFields(form);
     if (!f.name) return;
-    Object.assign(d, f);
-    d.revealed = true;
     const i = S.pours.findIndex(p => p.id === d.id);
-    UI.editing = null; UI.draft = null;
+    const was = UI.opened;
+    UI.editing = null; UI.draft = null; UI.opened = null;
     if (i < 0) { toast('That pour is no longer on the board.'); renderAll(); return; }
-    S.pours[i] = d;
+    // Only the rows changed here move. A vote or guess that landed while the editor was open stays.
+    const now = S.pours[i], maps = {};
+    ['votes', 'guesses'].forEach(k => {
+      const from = was[k] || {}, to = d[k] || {};
+      const rows = ROSTER.filter(n => (from[n] || '') !== (to[n] || ''));
+      if (!rows.length) return;
+      maps[k] = { ...now[k] };
+      rows.forEach(n => { if (to[n]) maps[k][n] = to[n]; else delete maps[k][n]; });
+    });
+    S.pours[i] = { ...now, ...f, revealed: true, ...maps };
     UI.flash = d.id;
     renderAll();
-    send({ op: 'edit', pid: d.id, ...f, votes: d.votes, guesses: d.guesses });
+    send({ op: 'edit', pid: d.id, ...f, ...maps });
     toast(`Pour ${d.n} fixed.`);
     setTimeout(() => { UI.flash = null; }, 1800);
   }
@@ -2365,7 +2458,8 @@ Not quite beer|Hard Kombucha|kombucha
       if (typeof body.libRev === 'number') META.libRev = body.libRev;
       writeJSON(LIB_KEY, LIB);
       renderYears();
-      if (!busyIn('#log-body')) renderLog();
+      if (!logBusy()) renderLog();
+      renderProfiles();
       if (!UI.editing) renderBoard(ranked());
     } catch (e) {
       libStale = true;
@@ -3394,10 +3488,11 @@ Not quite beer|Hard Kombucha|kombucha
       const p = inEditor ? UI.draft : byId(t.dataset.pid);
       if (!p || p.id !== t.dataset.pid) return;
       p.guesses = p.guesses || {};
+      const was = p.guesses[t.dataset.name] || '';
       if (t.value) p.guesses[t.dataset.name] = t.value; else delete p.guesses[t.dataset.name];
       const gc = t.closest('.guesses').querySelector('.gcount');
       if (gc) gc.textContent = ROSTER.filter(n => p.guesses[n]).length + ' of 6';
-      if (!inEditor) send({ op: 'guess', pid: p.id, name: t.dataset.name, who: t.value });
+      if (!inEditor) send({ op: 'guess', pid: p.id, name: t.dataset.name, who: t.value }, { was, at: Date.now() });
     } else if (t.matches('input[data-act="snap"]')) {
       const file = t.files && t.files[0];
       if (file) readLabel(t.closest('form'), file, t.name !== 'snap2');
