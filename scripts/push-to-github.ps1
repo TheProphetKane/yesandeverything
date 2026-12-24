@@ -14,7 +14,9 @@ param(
     [string[]]$Path = @(),
     # Commit everything in the index, including whatever another session staged.
     # Required only when the tree is genuinely not yours alone; see the guard below.
-    [switch]$All
+    [switch]$All,
+    # Run the branch and origin checks, then stop. release.ps1 asks this before Step 1.
+    [switch]$CheckOnly
 )
 
 $ErrorActionPreference = "Stop"
@@ -33,6 +35,53 @@ function Assert-GitOk($step) {
         exit $LASTEXITCODE
     }
 }
+
+# --- Can a push from here ship anything? ---
+# Both pushes below name main, whatever is checked out. A run from a linked worktree or from
+# another branch committed there, pushed a main that had not moved, printed Done, and shipped
+# nothing (2026-12-23). A run behind origin committed first and was rejected after, and the
+# stranded commit then stopped publish-status.py. All of it is refused here, before anything
+# is staged.
+function Assert-CanShip {
+    $gitDirs = @(Invoke-Git rev-parse --path-format=absolute --git-dir --git-common-dir)
+    Assert-GitOk "rev-parse"
+    $mainFolder = Split-Path -Parent $gitDirs[1]
+    if ($gitDirs[0] -ne $gitDirs[1]) {
+        Write-Host "Refusing to ship from a linked worktree: a push from here sends the main folder's branch, not this one." -ForegroundColor Red
+        Write-Host "    Bring the change onto main in $mainFolder and run the script there." -ForegroundColor Red
+        exit 1
+    }
+    $branch = "$(Invoke-Git branch --show-current)".Trim()
+    Assert-GitOk "branch"
+    if ($branch -ne "main") {
+        $where = $(if ($branch) { "branch $branch" } else { "a detached HEAD" })
+        Write-Host "Refusing to ship from ${where}: only main is pushed." -ForegroundColor Red
+        Write-Host "    Bring the change onto main in $mainFolder and run the script there." -ForegroundColor Red
+        exit 1
+    }
+    Invoke-Git fetch -q origin "+refs/heads/main:refs/remotes/origin/main"
+    Assert-GitOk "fetch"
+    Invoke-Git merge-base --is-ancestor refs/remotes/origin/main HEAD
+    if ($LASTEXITCODE -eq 1) {
+        Write-Host "Refusing to ship: origin/main holds a commit this folder lacks, so the push would be rejected." -ForegroundColor Red
+        Write-Host "    Bring it in first: python scripts/pull-safe.py" -ForegroundColor Red
+        exit 1
+    }
+    Assert-GitOk "merge-base"
+}
+
+# After a push: origin/main has to hold the commit this run set out to send. The commit is named
+# before the push, because another session can move HEAD while the push runs.
+function Assert-Shipped($commit) {
+    Invoke-Git merge-base --is-ancestor $commit refs/remotes/origin/main
+    if ($LASTEXITCODE -ne 0) {
+        Write-Host "The push ended without an error, but origin/main does not hold $commit. Nothing shipped." -ForegroundColor Red
+        exit 1
+    }
+}
+
+Assert-CanShip
+if ($CheckOnly) { exit 0 }
 
 # --- Integrity guards: stop bad pushes from going live. ---
 # 1. index.html must end with </html>. The umbrella landing page is the
@@ -127,9 +176,10 @@ if ($Path.Count -eq 0 -and -not $All) {
         foreach ($u in $unexpected) { Write-Host "    $u" -ForegroundColor Red }
         Write-Host ""
         Write-Host "An unscoped commit takes the whole index, so these would ship inside this release" -ForegroundColor Red
-        Write-Host "under its message (decision D5). Either scope it:" -ForegroundColor Red
-        Write-Host "    .\scripts\push-to-github.ps1 -Path <your files>" -ForegroundColor Red
-        Write-Host "or, if you have looked at the list above and every file belongs in this commit:" -ForegroundColor Red
+        Write-Host "under its message (decision D5). Either scope it, which takes a staged deletion too:" -ForegroundColor Red
+        Write-Host "    .\scripts\release.ps1 -Path <your files>" -ForegroundColor Red
+        Write-Host "or commit your files by hand with a pathspec, then run .\scripts\release.ps1." -ForegroundColor Red
+        Write-Host "Last resort, when every file above belongs in this commit. It skips the release checks:" -ForegroundColor Red
         Write-Host "    .\scripts\push-to-github.ps1 -All" -ForegroundColor Red
         exit 1
     }
@@ -141,8 +191,24 @@ if ($Path.Count -eq 0 -and -not $All) {
 # .gitignore handle secrets / build artifacts.
 if ($Path.Count -gt 0) {
     Write-Host "Scoped staging to: $($Path -join ', ')" -ForegroundColor Cyan
-    Invoke-Git add -- @Path
-    Assert-GitOk "add"
+    # The quotes around the separator keep it: PowerShell drops a bare one on its way into a
+    # function, and git then reads a path that is gone as a revision and stops.
+    # git add refuses a path that is gone from the disk and the index, which is what git rm
+    # leaves. That deletion is already staged and the commit below takes it by path, so only
+    # the add is skipped. A mistyped path has no staged deletion and still fails in git add.
+    $toAdd = @($Path | Where-Object {
+        if (Test-Path -LiteralPath $_) { return $true }
+        $known = @(Invoke-Git ls-files --cached --others --exclude-standard "--" $_)
+        Assert-GitOk "ls-files"
+        if ($known.Count -gt 0) { return $true }
+        $deleted = @(Invoke-Git diff --cached --name-only --no-renames --diff-filter=D "--" $_)
+        Assert-GitOk "diff"
+        return ($deleted.Count -eq 0)
+    })
+    if ($toAdd.Count -gt 0) {
+        Invoke-Git add "--" @toAdd
+        Assert-GitOk "add"
+    }
     $staged = git diff --cached --name-only -- @Path
 } else {
     Invoke-Git add -A
@@ -200,8 +266,10 @@ if ($suspectNames.Count -gt 0 -or $suspectContent.Count -gt 0) {
 if ([string]::IsNullOrWhiteSpace($staged)) {
     Write-Host "Nothing to commit." -ForegroundColor Yellow
     # Still push in case local commits are ahead of origin.
+    $sending = "$(Invoke-Git rev-parse HEAD)".Trim()
     Invoke-Git push origin main
     Assert-GitOk "push"
+    Assert-Shipped $sending
     exit 0
 }
 
@@ -224,10 +292,18 @@ if ($projectDirs.Count -eq 1) {
     $summary = "yae: update $($projectDirs[0])"
 }
 
+# A push of status copies alone is not a release. This is the subject publish-status.py writes,
+# and scripts/everything-version-skip.json passes over it, so Everything's card keeps naming the
+# release (2026-12-23).
+if (@($paths | Where-Object { $_ -notlike "status/data/*" }).Count -eq 0) {
+    $names = @($paths | ForEach-Object { [System.IO.Path]::GetFileNameWithoutExtension($_) })
+    $summary = "status: public copies published from canonical ($($names -join ', '))"
+}
+
 Write-Host "Committing: $summary" -ForegroundColor Cyan
 if ($Path.Count -gt 0) {
     # Pathspec-scoped commit: anything another session staged stays staged.
-    Invoke-Git commit -m $summary -- @Path
+    Invoke-Git commit -m $summary "--" @Path
 } else {
     Invoke-Git commit -m $summary
 }
@@ -235,8 +311,10 @@ Assert-GitOk "commit"
 
 Write-Host ""
 Write-Host "Pushing to origin/main..." -ForegroundColor Cyan
+$sending = "$(Invoke-Git rev-parse HEAD)".Trim()
 Invoke-Git push origin main
 Assert-GitOk "push"
+Assert-Shipped $sending
 
 Write-Host ""
 Confirm-GitIntact -RepoRoot $repoRoot

@@ -7,10 +7,15 @@
 // script has had:
 //   1. a design document put back at one of its two old paths was committed and pushed;
 //   2. a push the origin rejected, with nothing staged, exited 0;
-//   3. a line-ending warning from git turned the unmerged-file check off.
+//   3. a line-ending warning from git turned the unmerged-file check off;
+//   4. a run from a linked worktree, another branch, or a detached HEAD committed, said done, and
+//      shipped nothing;
+//   5. a run behind the origin committed first and was rejected after;
+//   6. a folder removed with git rm could not go through -Path;
+//   7. a push of status copies alone took a release's subject.
 
 import { spawnSync } from "node:child_process";
-import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -48,9 +53,19 @@ function makeRepo(name) {
   git("add", "-A");
   git("commit", "-qm", "base");
   git("push", "-q", "origin", "main");
+  const pushFrom = (folder, ...a) => run("powershell", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", join(folder, "scripts", "push-to-github.ps1"), ...a]);
   return {
-    dir, origin, git, write,
-    push: (...a) => run("powershell", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", join(dir, "scripts", "push-to-github.ps1"), ...a]),
+    dir, origin, git, write, pushFrom,
+    push: (...a) => pushFrom(dir, ...a),
+    subject: () => git("log", "-1", "--format=%s").stdout.trim(),
+    staged: () => git("diff", "--cached", "--name-only").stdout.trim(),
+    // Another machine lands a commit on the origin, and this repository has not fetched it.
+    moveOrigin: () => {
+      const other = dir + "-other";
+      run("git", ["clone", "-q", origin, other]);
+      run("git", ["-C", other, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "--allow-empty", "-m", "ahead"]);
+      run("git", ["-C", other, "push", "-q", "origin", "main"]);
+    },
     head: () => git("rev-parse", "HEAD").stdout.trim(),
     remote: () => run("git", ["-C", origin, "rev-parse", "main"]).stdout.trim(),
     served: (f) => run("git", ["-C", origin, "show", "main:" + f]),
@@ -82,16 +97,15 @@ try {
     }
   }
 
-  // ---- 2. a rejected push with nothing staged ---------------------------------------------
-  {
-    const r = makeRepo("rejected"), other = join(scratch, "other");
-    run("git", ["clone", "-q", r.origin, other]);
-    run("git", ["-C", other, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "--allow-empty", "-m", "ahead"]);
-    run("git", ["-C", other, "push", "-q", "origin", "main"]);
-    r.git("commit", "-q", "--allow-empty", "-m", "mine");
+  // ---- 2. a push the origin rejects, with nothing staged and with a commit made ------------
+  for (const changed of [false, true]) {
+    const r = makeRepo(changed ? "rejected-change" : "rejected");
+    writeFileSync(join(r.origin, "hooks", "pre-receive"), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
+    if (changed) r.write("notes.txt", "one\ntwo\nthree\n");
+    else r.git("commit", "-q", "--allow-empty", "-m", "mine");
     const out = r.push();
-    check(r.remote() !== r.head(), "the scratch origin is ahead, so this push cannot land");
-    check(out.status !== 0 && out.status !== null, "a push the origin rejects exits non-zero when nothing is staged", out);
+    check(r.remote() !== r.head(), "the scratch origin rejects this push");
+    check(out.status !== 0 && out.status !== null, "a push the origin rejects exits non-zero " + (changed ? "after a commit" : "when nothing is staged"), out);
   }
 
   // ---- 3. unmerged files, with and without a line-ending warning --------------------------
@@ -120,9 +134,97 @@ try {
     const out = r.push();
     check(out.status === 1 && r.remote() === before, `a new file holding an sk-${kind} key is refused`, out);
   }
+
+  // ---- 5. a run that cannot ship is refused before it stages or commits --------------------
+  for (const from of ["a linked worktree", "a linked worktree on another branch", "another branch", "a detached HEAD"]) {
+    const r = makeRepo("from-" + from.replace(/ /g, "-"));
+    let folder = r.dir;
+    if (from.startsWith("a linked")) {
+      folder = r.dir + "-linked";
+      // Main can be checked out in one folder at a time, so the main folder steps off it first.
+      if (from === "a linked worktree") { r.git("checkout", "-q", "-b", "parked"); r.git("worktree", "add", "-q", folder, "main"); }
+      else r.git("worktree", "add", "-q", "-b", "feature", folder);
+    } else if (from === "another branch") r.git("checkout", "-q", "-b", "feature");
+    else r.git("checkout", "-q", "--detach");
+    const at = (...a) => run("git", ["-C", folder, ...a]).stdout.trim();
+    const head = at("rev-parse", "HEAD"), before = r.remote();
+    writeFileSync(join(folder, "notes.txt"), "one\ntwo\nthree\n");
+    for (const args of from === "another branch" ? [[], ["-Path", "notes.txt"], ["-CheckOnly"]] : [["-Path", "notes.txt"]]) {
+      const out = r.pushFrom(folder, ...args);
+      const how = args.join(" ") || "no arguments";
+      check(out.status === 1 && /Refusing to ship/.test(out.stdout), `a run from ${from} is refused (${how})`, out);
+      check(out.stdout.replace(/\\/g, "/").includes(r.dir.replace(/\\/g, "/").split("/").pop()), `the refusal from ${from} names the main folder (${how})`, out);
+      check(at("rev-parse", "HEAD") === head && at("diff", "--cached", "--name-only") === "" && r.remote() === before,
+        `a run from ${from} commits, stages, and pushes nothing (${how})`, out);
+    }
+  }
+
+  // ---- 6. an origin that has moved is found before the commit ------------------------------
+  {
+    const r = makeRepo("behind");
+    r.moveOrigin();
+    const head = r.head(), origin = r.remote();
+    r.write("notes.txt", "one\ntwo\nthree\n");
+    r.write("other.txt", "another writer's\n");
+    r.git("add", "other.txt");
+    const out = r.push("-Path", "notes.txt");
+    check(out.status === 1 && /pull-safe\.py/.test(out.stdout), "a run behind the origin is refused and names pull-safe.py", out);
+    check(r.head() === head && r.remote() === origin && r.staged() === "other.txt", "a run behind the origin makes no commit and leaves the index alone", out);
+  }
+  {
+    const r = makeRepo("unreachable");
+    const head = r.head();
+    r.git("remote", "set-url", "origin", join(scratch, "no-such-origin.git"));
+    r.write("notes.txt", "one\ntwo\nthree\n");
+    const out = r.push();
+    check(out.status !== 0 && out.status !== null && r.head() === head && r.staged() === "", "a run that cannot read the origin stops before it stages", out);
+  }
+  {
+    const r = makeRepo("check-only");
+    const head = r.head();
+    r.write("notes.txt", "one\ntwo\nthree\n");
+    const out = r.push("-CheckOnly");
+    check(out.status === 0 && r.head() === head && r.staged() === "", "-CheckOnly passes on main in the main folder and changes nothing", out);
+  }
+
+  // ---- 7. a deletion staged with git rm ----------------------------------------------------
+  {
+    const r = makeRepo("deletion");
+    r.write("old/a.txt", "a\n");
+    r.write("old/b.txt", "b\n");
+    r.git("add", "old");
+    r.git("commit", "-qm", "old");
+    r.git("push", "-q", "origin", "main");
+    r.git("rm", "-rq", "old");
+    r.write("other.txt", "another writer's\n");
+    r.git("add", "other.txt");
+    const refused = r.push();
+    const advice = refused.stdout.indexOf("release.ps1 -Path"), all = refused.stdout.indexOf("push-to-github.ps1 -All");
+    check(refused.status === 1 && advice >= 0 && all > advice && /skips the release checks/.test(refused.stdout), "the unscoped refusal offers the release script first and says what -All skips", refused);
+    const before = r.head();
+    const typo = r.push("-Path", "odl");
+    check(typo.status !== 0 && typo.status !== null && r.head() === before, "a mistyped path still exits non-zero", typo);
+    const out = r.push("-Path", "old");
+    check(out.status === 0 && r.remote() === r.head() && r.head() !== before && r.served("old/a.txt").status !== 0, "a staged folder deletion ships under -Path", out);
+    check(r.staged() === "other.txt" && r.served("other.txt").status !== 0, "another writer's staged file stays staged", out);
+  }
+
+  // ---- 8. the subject of a push that carries only status copies ----------------------------
+  {
+    const r = makeRepo("status-subject");
+    const skip = JSON.parse(readFileSync(join(here, "everything-version-skip.json"), "utf8")).skipSubjectsStartingWith;
+    r.write("status/data/Everything.json", "{}\n");
+    let out = r.push("-Path", "status/data/Everything.json");
+    check(out.status === 0 && r.subject() === "status: public copies published from canonical (Everything)", `a status copy alone takes the status subject, got "${r.subject()}"`, out);
+    check(skip.some((s) => r.subject().startsWith(s)), "the version rule passes over that subject");
+    r.write("status/data/Everything.json", "{ }\n");
+    r.write("index.html", "<html>\nchanged\n</html>\n");
+    out = r.push();
+    check(out.status === 0 && r.subject() === "yae: update 2 files", `a status copy with a page keeps the release subject, got "${r.subject()}"`, out);
+  }
 } finally {
   rmSync(scratch, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
 }
 
-console.log(failed ? `${failed} fault(s) in the push guards` : "  ok    the push guards refuse a design document, a rejected push, an unmerged file, and a provider key");
+console.log(failed ? `${failed} fault(s) in the push guards` : "  ok    the push guards refuse a design document, a push that cannot ship, an unmerged file, and a provider key");
 process.exit(failed ? 1 : 0);

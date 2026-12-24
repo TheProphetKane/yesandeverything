@@ -1,0 +1,100 @@
+// Self-test: the Budget pages say what the application does, and name Budget.
+//
+//   node scripts/budget-pages.selftest.mjs
+//
+// Each block holds one fault found on 2026-12-23 shut. The last one reads the page of every
+// stalled or retired project, since a finished milestone can be called current on any of them.
+
+import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { PROJECTS } from "./registry.mjs";
+
+const root = join(dirname(fileURLToPath(import.meta.url)), "..");
+const read = (page) => readFileSync(join(root, page), "utf8");
+
+let failed = 0;
+const fail = (page, what) => { failed++; console.log("  FAIL  " + page + ": " + what); };
+
+const PRIVACY = "projects/budget/privacy/index.html";
+const SECURITY = "projects/budget/security/index.html";
+const PRE_INSTALL = "projects/budget/pre-install/index.html";
+const NOTICES = "projects/budget/security-notices/index.html";
+const KEY = "projects/budget/security/pgp-key/index.html";
+const DESIGN = "projects/budget/design.html";
+
+const refuse = (page, phrases) => {
+  const text = read(page).toLowerCase();
+  for (const p of phrases) if (text.includes(p.toLowerCase())) fail(page, `the page says "${p}"`);
+};
+
+// The webhook relay: the application calls it once a bank is linked, and it keeps three records.
+for (const page of [PRIVACY, SECURITY, PRE_INSTALL]) {
+  if (!read(page).includes("webhooks.yesandeverything.com")) fail(page, "the webhook relay's address is not named");
+  refuse(page, ["stores nothing", "no operator side"]);
+}
+for (const page of [PRIVACY, SECURITY]) {
+  const text = read(page);
+  for (const [record, term] of [["registration", /one year/], ["queue", /one hour/], ["network address", /20 minutes/]])
+    if (!text.includes(record) || !term.test(text)) fail(page, `the relay's ${record} record and how long it lasts are not stated`);
+}
+refuse(SECURITY, ["block the release script", "only outbound network traffic"]);
+
+// The relay and the optional database encryption both shipped in v0.13.0.
+for (const page of [DESIGN, SECURITY]) refuse(page, ["future hardening step", "Plaid Phase 2"]);
+
+// No page sends a reporter to a key that is not there.
+if (!read(KEY).includes("BEGIN PGP PUBLIC KEY BLOCK"))
+  for (const page of [KEY, NOTICES]) {
+    refuse(page, ["key below", "fingerprint and key block at"]);
+    if (!/No PGP key is published yet/.test(read(page))) fail(page, "the page does not say that no key is published yet");
+  }
+
+// Every page under projects/budget/ names Budget in its title and both preview titles.
+const budgetPages = readdirSync(join(root, "projects/budget"), { recursive: true })
+  .map((p) => "projects/budget/" + String(p).replace(/\\/g, "/")).filter((p) => p.endsWith(".html"));
+if (budgetPages.length < 7) fail("projects/budget", `only ${budgetPages.length} pages found, so the list is wrong`);
+for (const page of budgetPages) {
+  const html = read(page);
+  for (const [name, re] of [
+    ["title", /<title>([^<]*)<\/title>/],
+    ["og:title", /<meta property="og:title" content="([^"]*)"/],
+    ["twitter:title", /<meta name="twitter:title" content="([^"]*)"/],
+  ]) {
+    const m = re.exec(html);
+    if (!m || !m[1].includes("Budget")) fail(page, `the ${name} does not name Budget`);
+  }
+}
+for (const re of [/<meta name="description" content="([^"]*)"/, /<meta property="og:description" content="([^"]*)"/, /<meta name="twitter:description" content="([^"]*)"/]) {
+  const m = re.exec(read(KEY));
+  if (!m || !m[1].includes("Budget")) fail(KEY, "a description does not name Budget");
+}
+
+// A stopped project whose milestone is finished has no current milestone.
+const FINISHED = ["done", "complete", "completed", "shipped", "retired"];
+let stopped = 0;
+for (const p of PROJECTS.filter((x) => x.slug && (x.stalled || x.retired))) {
+  const status = `status/data/${p.id}.json`;
+  if (!existsSync(join(root, status))) continue;
+  stopped++;
+  const { milestone } = JSON.parse(read(status));
+  if (!FINISHED.includes(String((milestone && milestone.status) || "").toLowerCase())) continue;
+  for (const file of ["index.html", "design.html"]) {
+    const page = `projects/${p.slug}/${file}`;
+    if (existsSync(join(root, page)) && /the current milestone is/i.test(read(page)))
+      fail(page, "the page calls a finished milestone current, and the project has stopped");
+  }
+}
+if (!stopped) fail("data/projects.json", "no stalled or retired project was read, so the milestone check looked at nothing");
+
+// The milestone list and the shipped pill agree, and the stamper can still find both spans.
+const budget = read("projects/budget/index.html");
+const done = [...budget.matchAll(/<li class="done">M(\d+)\b/g)].map((m) => Number(m[1]));
+if (!done.length) fail("projects/budget/index.html", "the milestone list was not found");
+else if (!budget.includes(`<span class="pill">M0-M${Math.max(...done)} shipped</span>`))
+  fail("projects/budget/index.html", `the shipped pill does not reach M${Math.max(...done)}, which the list marks done`);
+for (const key of ["milestone", "milestone-status"])
+  if (!budget.includes(`<!--live:${key}:Budget-->`)) fail("projects/budget/index.html", `the live ${key} marker is gone`);
+
+console.log(failed ? `${failed} fault(s) in the Budget pages` : `  ok    ${budgetPages.length} Budget pages and ${stopped} stopped projects read, no fault`);
+process.exit(failed ? 1 : 0);

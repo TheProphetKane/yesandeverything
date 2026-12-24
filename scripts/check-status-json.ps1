@@ -4,7 +4,10 @@
 # bytes, and ends with a closing brace. Catches FUSE / interrupted-write
 # truncation before it ships to the live dashboard. The files the dashboard
 # reads from dashboard/data get the same checks. A run that finds no status
-# card at all is a failure, because a guard over nothing proves nothing.
+# card at all is a failure, because a guard over nothing proves nothing. So is a
+# missing usage.json, usage-today.json, backfill.json or health-trend.json, and a
+# project in data/projects.json that should have a card and does not. queue.json is
+# optional, because the repository does not track it.
 #
 # It also fails when a file under status/data or dashboard/data quotes an access
 # phrase of the gated design documents. The phrases are read from -PhraseFile,
@@ -109,6 +112,23 @@ Get-ChildItem "dashboard\data\health-trend.json" -ErrorAction SilentlyContinue |
 # The listings above hide their own errors, so an empty tree used to pass as clean.
 $cardCount = @($targets | Where-Object { $_.IsStatusCard }).Count
 if ($cardCount -eq 0) { $bad += "status/data: no status card found, so nothing was checked" }
+foreach ($required in @("usage.json", "usage-today.json", "backfill.json", "health-trend.json")) {
+  if (-not (Test-Path -LiteralPath "dashboard/data/$required" -PathType Leaf)) { $bad += "dashboard/data/${required}: missing" }
+}
+
+# Every project in the registry has a status card, except one that reports usage only.
+$registry = $null
+try { $registry = Get-Content -LiteralPath "data/projects.json" -Raw -Encoding utf8 | ConvertFrom-Json }
+catch { $bad += "data/projects.json: could not be read, so missing cards were not looked for: $($_.Exception.Message)" }
+if ($registry) {
+  $listed = @($registry.projects | Where-Object { $_ -and $_.id })
+  if ($listed.Count -eq 0) { $bad += "data/projects.json: lists no project, so missing cards were not looked for" }
+  foreach ($p in $listed) {
+    if (-not $p.usageOnly -and -not (Test-Path -LiteralPath "status/data/$($p.id).json" -PathType Leaf)) {
+      $bad += "status/data/$($p.id).json: missing, and data/projects.json lists the project without usageOnly"
+    }
+  }
+}
 
 $targets | ForEach-Object {
   $path         = $_.File.FullName
@@ -307,13 +327,35 @@ if (Test-Path -LiteralPath $usagePath) {
   }
 }
 
+# The one-day summary and the backfill carry nothing but spend for named days, so a private
+# project has no place in either, not even by name (2026-12-23). A project with no status card
+# has no reader in the one-day summary. That is a warning only: the collector still writes such
+# names on the local machine, so a failure would stop every release. The sync workflow leaves
+# them out, but a release that commits the local copy publishes them until the next sync.
+foreach ($file in @("usage-today.json", "backfill.json")) {
+  $doc = $null
+  # A file that is missing or does not parse has already failed above.
+  try { $doc = Get-Content -LiteralPath "dashboard/data/$file" -Raw -Encoding utf8 | ConvertFrom-Json } catch { $doc = $null }
+  if (-not $doc -or -not $doc.projects) { continue }
+  $cardless = @()
+  foreach ($projName in @($doc.projects.PSObject.Properties | ForEach-Object { $_.Name })) {
+    if ($PrivateRoster -contains $projName.ToLowerInvariant()) {
+      $bad += "${file}: projects.$projName carries a private project's spend for named days (security-01: drop private-roster projects from this file)"
+    }
+    elseif ($file -eq "usage-today.json" -and -not (Test-Path -LiteralPath "status/data/$projName.json" -PathType Leaf)) { $cardless += $projName }
+  }
+  if ($cardless.Count -gt 0) {
+    Write-Host "WARN: $file names projects with no status card: $($cardless -join ', ')." -ForegroundColor Yellow
+  }
+}
+
 if ($healed.Count -gt 0) {
   Write-Host "Healed trailing-NUL padding (FUSE) on:" -ForegroundColor Yellow
   $healed | ForEach-Object { Write-Host "  $_" -ForegroundColor Yellow }
 }
 
 if ($bad.Count -gt 0) {
-  Write-Host "FAIL: corrupt dashboard JSON detected:" -ForegroundColor Red
+  Write-Host "FAIL: dashboard JSON is corrupt, missing or carries what it should not:" -ForegroundColor Red
   $bad | ForEach-Object { Write-Host "  $_" -ForegroundColor Red }
   Write-Host "Restore the last good version (git show HEAD:status/data/<file>) before releasing." -ForegroundColor Yellow
   exit 1

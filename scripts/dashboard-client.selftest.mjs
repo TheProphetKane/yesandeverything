@@ -292,7 +292,7 @@ await group("rollup counts", () => {
 // 8. The ticker's ages move and its track stays where it is.
 await group("ticker", () => {
   const p = makeWorld("2026-12-23T18:00:00Z", { PROJECTS: [{ id: "Rising", tag: "Rising" }] });
-  p.run(cut("day-key")); p.run(cut("ticker"));
+  p.run(cut("day-key")); p.run(fnText("verText")); p.run(cut("ticker"));
   p.world.s = { Rising: { version: "1.2", lastReleaseAt: "2026-12-23T16:00:00Z", lastReleaseMessage: "a fix" } };
   p.run("renderTicker(s)");
   const track = p.w.nodes["ticker-track"], kids = [...track.kids];
@@ -614,6 +614,80 @@ await group("contrast", () => {
   check(svgText.length > 5 && !svgText.some((t) => /\.hue/.test(t)), "nor drawn as text in a chart");
   check(!/style\.color = lensColor/.test(html) && !/it\.style\.opacity/.test(html), "a score's colour is on its border, and a parked row is not faded");
   check(winner([".gate input"], "outline", 1920) === null, "the gate field keeps its focus ring");
+});
+
+// 22. A finding's age is a count of Central days, whatever clock the viewer keeps.
+await group("finding ages", () => {
+  // set here, because Git Bash does not pass TZ on to Node on Windows
+  const zone = process.env.TZ;
+  try {
+    for (const [tz, iso, seen, want] of [
+      ["Asia/Tokyo", "2026-12-23T16:00:00Z", "2026-12-23", 0], ["Asia/Tokyo", "2026-12-23T16:00:00Z", "2026-12-22", 1],
+      ["America/Los_Angeles", "2026-12-23T06:30:00Z", "2026-12-22", 1], ["America/Chicago", "2027-03-15T05:30:00Z", "2027-03-13", 2],
+      ["America/Chicago", "2026-12-23T18:00:00Z", "2026-12-22T23:50:00-06:00", 1], ["America/Chicago", "2026-12-23T18:00:00Z", "2026-12-24", 0],
+      ["America/Chicago", "2026-12-23T18:00:00Z", "not a date", null], ["America/Chicago", "2026-12-23T18:00:00Z", "never seen before", null], ["America/Chicago", "2026-12-23T18:00:00Z", null, null],
+    ]) {
+      process.env.TZ = tz;
+      const p = makeWorld(iso, { seen });
+      p.run(cut("day-key")); p.run(fnText("ageDays"));
+      const age = p.run("ageDays(seen)");
+      check(age === want, "seen " + seen + ", read at " + iso + " in " + tz + ", is " + want + " days old (" + age + ")");
+    }
+  } finally {
+    if (zone === undefined) delete process.env.TZ; else process.env.TZ = zone;
+  }
+});
+
+// 23. "Pushed today" goes at midnight Central.
+await group("pushed today", () => {
+  const at = (iso, pushed) => { const p = makeWorld(iso, { pushed }); p.run(cut("day-key")); return p.run("pushedToday(pushed)"); };
+  const push = "2026-12-23T14:02:56-06:00";
+  check(at("2026-12-24T05:59:00Z", push) === true, "a 14:02 push still shows at 23:59 Central");
+  check(at("2026-12-24T06:01:00Z", push) === false, "and is gone at 00:01");
+  check(at("2026-12-23T18:00:00Z", "not a release stamp") === false && at("2026-12-23T18:00:00Z", undefined) === false, "a stamp that cannot be read shows nothing");
+  check(/if \(pushedToday\(status\.lastReleaseAt\)\)/.test(fnText("buildInner")), "the card asks for the Central day");
+});
+
+// 24. The rollup is dated by its Central day.
+await group("rollup date", () => {
+  const dated = (generatedAt) => {
+    const p = makeWorld("2026-12-23T18:00:00Z", { projByLoose: (id) => ({ id }), openOverlay: (t, node) => { p.world.shown = node; }, c: { generatedAt } });
+    p.run(cut("day-key")); p.run(fnText("openSummary") + "; openSummary(c)");
+    return p.world.shown.textContent;
+  };
+  check(dated("2026-12-21T00:35:25Z") === "rolled up 2026-12-20", "a Sunday evening run is dated Sunday (" + dated("2026-12-21T00:35:25Z") + ")");
+  check(dated("2026-12-21") === "rolled up 2026-12-21", "a bare date is printed as it is (" + dated("2026-12-21") + ")");
+  check(dated("some other time") === "rolled up some other time", "a stamp that cannot be read is printed as it is");
+});
+
+// 25. A rollup action stays while its finding is open or parked. One with no id goes when its project has none open.
+await group("rollup actions", () => {
+  const p = makeWorld("2026-12-23T18:00:00Z", { projByLoose: (id) => ({ id: id === "cross-cutting" ? "ALL" : id }) });
+  p.run(cut("band-rows"));
+  p.world.st = {
+    Rising: { barRaise: { actionsOpen: 0, actions: [], deferred: [{ id: "scope-01" }] } },
+    Everything: { barRaise: { actionsOpen: 0, actions: [{ id: "listed-01" }] } },
+    Gnosis: { barRaise: { actionsOpen: 2 } },
+    Hordes: { barRaise: {} },
+  };
+  const kept = (list) => { p.world.list = list; return p.run("stillOpenActions(list, st)").map((a) => a.label).join(); };
+  check(kept([{ project: "Rising", id: "scope-01", label: "parked" }]) === "parked", "an action whose finding is parked stays");
+  check(kept([{ project: "Everything", id: "listed-01", label: "listed" }]) === "listed", "one whose finding is listed as open stays");
+  check(kept([{ project: "Rising", id: "scope-02", label: "closed" }]) === "", "one whose finding closed goes");
+  check(kept([{ project: "Rising", label: "bare" }]) === "", "one with no id goes when its project has nothing open");
+  check(kept([{ project: "Gnosis", label: "a" }, { project: "Hordes", label: "b" }, { project: "cross-cutting", label: "c" }]) === "a,b,c", "an open project, one with no count, and a cross-cutting action all stay");
+  p.world.list = [{ label: "a" }];
+  check(p.run("stillOpenActions(list, null)").length === 1, "with no statuses held every action stays");
+  check(/stillOpenActions\(c\.topActions, LAST && LAST\.statuses\)/.test(fnText("renderBand")), "the band draws from it");
+});
+
+// 26. A version gets its v and a commit hash does not.
+await group("version text", () => {
+  const p = makeWorld("2026-12-23T18:00:00Z");
+  p.run(fnText("verText"));
+  for (const [v, want] of [["1.7.1", "v1.7.1"], ["0.3.1183", "v0.3.1183"], ["096cfc4b", "096cfc4b"], ["12345678", "12345678"]])
+    check(p.run("verText('" + v + "')") === want, v + " prints as " + want + " (" + p.run("verText('" + v + "')") + ")");
+  check(!/text: "v" \+/.test(html) && (html.match(/text: verText\(/g) || []).length === 3, "the ticker, the pushes list, and the card use it");
 });
 
 if (failed) { console.log(failed + " failed"); process.exit(1); }

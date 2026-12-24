@@ -3,12 +3,12 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Privacy policy - Yes and... Everything</title>
+<title>Privacy policy - Yes&amp; Budget</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2306080b'/%3E%3Ctext x='16' y='22' text-anchor='middle' font-family='monospace' font-size='18' font-weight='600' fill='%23ff00ff'%3E%26%3C/text%3E%3C/svg%3E" />
-<meta name="description" content="YesAndBudget is local-first. Nothing leaves your device. What it stores, where that lives, and how to delete it.">
+<meta name="description" content="YesAndBudget is local-first. Nothing leaves your device unless you link a bank. What it stores, where that lives, and how to delete it.">
 <link rel="canonical" href="https://yesandeverything.com/projects/budget/privacy/" />
-<meta property="og:title" content="Privacy policy" />
-<meta property="og:description" content="YesAndBudget is local-first. Nothing leaves your device. What it stores, where that lives, and how to delete it." />
+<meta property="og:title" content="Privacy policy - Yes&amp; Budget" />
+<meta property="og:description" content="YesAndBudget is local-first. Nothing leaves your device unless you link a bank. What it stores, where that lives, and how to delete it." />
 <meta property="og:type" content="website" />
 <meta property="og:url" content="https://yesandeverything.com/projects/budget/privacy/" />
 <meta property="og:image" content="https://yesandeverything.com/projects/budget/og.png" />
@@ -16,8 +16,8 @@
 <meta property="og:image:height" content="630" />
 <meta property="og:site_name" content="yesandeverything" />
 <meta name="twitter:card" content="summary_large_image" />
-<meta name="twitter:title" content="Privacy policy" />
-<meta name="twitter:description" content="YesAndBudget is local-first. Nothing leaves your device. What it stores, where that lives, and how to delete it." />
+<meta name="twitter:title" content="Privacy policy - Yes&amp; Budget" />
+<meta name="twitter:description" content="YesAndBudget is local-first. Nothing leaves your device unless you link a bank. What it stores, where that lives, and how to delete it." />
 <meta name="twitter:image" content="https://yesandeverything.com/projects/budget/og.png" />
 <meta name="color-scheme" content="dark">
 <meta name="theme-color" content="#06080b">
@@ -125,10 +125,10 @@
 <div class="crumb"><a href="/">yes and... everything</a> / <a href="/projects/budget/">budget</a> / Privacy policy</div>
 <h1>Privacy policy</h1>
 
-<p class="lede">YesAndBudget is a local-first personal-finance application. This page describes what data the application handles, where it lives, and how to delete it. <em>Last updated 2026-12-16.</em></p>
+<p class="lede">YesAndBudget is a local-first personal-finance application. This page describes what data the application handles, where it lives, and how to delete it. <em>Last updated 2026-12-23.</em></p>
 
 <h2>What I collect</h2>
-<p><strong>Nothing.</strong> YesAndBudget does not collect, store, or transmit consumer financial data to any operator-controlled server. There is no telemetry. There is no analytics SDK. There is no backend service that receives a copy of your data.</p>
+<p><strong>No financial data.</strong> YesAndBudget does not collect, store, or transmit consumer financial data to any operator-controlled server. There is no telemetry. There is no analytics SDK. There is no backend service that receives a copy of your data. If you link a bank, one small relay of mine handles notification metadata, described under <a href="#network">what goes out over the network</a>.</p>
 <p>The application runs entirely on the consumer's own device. The source repository is private, so this document, not the code, is the published record of how the data is handled.</p>
 
 <h2>What the application stores on your device</h2>
@@ -141,9 +141,16 @@
 </ul>
 <p>All of the above resides on the encrypted volume of your own machine. None of it is copied to a server I run.</p>
 
-<h2>What goes out over the network</h2>
-<p>Only when you connect a bank via Plaid, the application makes outbound HTTPS calls to <code>production.plaid.com</code> using your Plaid credentials. These calls retrieve your bank transactions from Plaid into your local database. Plaid's own privacy policy applies to your relationship with Plaid: <a href="https://plaid.com/legal/" target="_blank" rel="noopener">plaid.com/legal</a>.</p>
-<p>If you connect a bank via Plaid, Plaid also sends webhook notifications (for example, "new transactions are available") to a small relay running on Cloudflare Workers. Those notifications carry metadata only: an item identifier and an event type. They never contain your transactions, balances, or account details. The relay stores nothing; it forwards the signal so your local application knows when to pull fresh data from Plaid. No bank data passes through it.</p>
+<h2 id="network">What goes out over the network</h2>
+<p>Only when you connect a bank via Plaid, the application's local server calls two outside hosts over HTTPS. The first is <code>production.plaid.com</code>, using your Plaid credentials. These calls retrieve your bank transactions from Plaid into your local database. Plaid's own privacy policy applies to your relationship with Plaid: <a href="https://plaid.com/legal/" target="_blank" rel="noopener">plaid.com/legal</a>.</p>
+<p>The second is <code>webhooks.yesandeverything.com</code>, a small relay of mine built on Cloudflare Workers. Plaid sends its notifications (for example, "new transactions are available") only to a public address, and your computer does not have one. The application registers each linked bank with the relay, asks it for waiting notifications, and removes the registration when you unlink. If you never link a bank, the application never contacts it.</p>
+<p>The relay is built to store three records, each of which expires on its own:</p>
+<ul>
+  <li><strong>A registration</strong> for each linked bank: Plaid's item identifier and a random key made on your computer. Kept for up to one year, or until you unlink.</li>
+  <li><strong>A queue of waiting notifications</strong>: the item identifier, the notification's type and code, and the time it arrived. Kept for up to one hour after the latest one, or until the application confirms it has used them.</li>
+  <li><strong>A registration counter</strong> kept under the network address that made the request, which limits abuse. Kept for up to 20 minutes.</li>
+</ul>
+<p>The relay never receives your transactions, balances, account numbers, name, or Plaid access token.</p>
 <p>The application's internal HTTP server binds to your computer's loopback interface only. It does not accept connections from any other device on your network or from the public internet.</p>
 
 <h2>Cookies, trackers, third-party analytics</h2>
@@ -157,13 +164,14 @@
   <li><strong>Per-Plaid-link removal</strong> from the Settings page. Removes the link with your bank, invalidates the access token on Plaid's side, and either restores or permanently deletes the Plaid-imported records per your choice.</li>
   <li><strong>Full factory reset</strong> from the Settings page, under "Delete all my data". This wipes the entire SQLite database, the <code>.plaid-token</code> file, and the <code>data/backups/</code> directory. No copy of your data survives.</li>
 </ol>
-<p>There is no operator-side copy that survives a deletion because the data never reaches an operator-side system.</p>
+<p>No copy of your financial data survives on a system of mine, because that data never reaches one. Unlinking a bank or running the factory reset also asks the relay to remove that bank's registration and any waiting notifications. If the relay cannot be reached at that moment, both expire on the schedule above.</p>
 
 <h2>Contact</h2>
 <p>For privacy questions or to report a security issue affecting this application, email <strong>security@yesandeverything.com</strong>. I answer within 5 business days.</p>
 
 <h2>Changes to this page</h2>
 <p>I note material changes at the bottom of this page with a date and a summary.</p>
+<p>2026-12-23: named the relay's address and listed what it is built to store. The earlier text said it kept no records, which was wrong.</p>
 <div class="meta">Mirrored from the source repository, <code>TheProphetKane/yesandbudget</code>, which is private. Material changes are noted in the CHANGELOG of that repo.</div>
 </div>
 </body>

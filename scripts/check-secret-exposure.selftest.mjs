@@ -1,4 +1,5 @@
-// Self-test: the scan of tracked files catches current key shapes in a file of any size.
+// Self-test: the scan of tracked files catches current key shapes in a file of any size, and
+// fails when git cannot list the files.
 //
 //   node scripts/check-secret-exposure.selftest.mjs
 //
@@ -21,14 +22,15 @@ const github = "gh" + "p_" + body.slice(0, 40);
 const filler = "plain words\n".repeat(52000); // over 600 kilobytes
 
 let failed = 0, n = 0;
-const scan = (files) => {
+const scan = (files, spoil) => {
   const dir = join(scratch, "r" + n++);
   mkdirSync(join(dir, "scripts"), { recursive: true });
   copyFileSync(join(here, "check-secret-exposure.ps1"), join(dir, "scripts", "check-secret-exposure.ps1"));
   copyFileSync(join(here, "..", ".gitattributes"), join(dir, ".gitattributes"));
   for (const [f, text] of Object.entries(files)) writeFileSync(join(dir, f), text);
   run("git", ["init", "-q", "-b", "main", dir]);
-  run("git", ["-C", dir, "add", "-A"]);
+  if (spoil !== "empty") run("git", ["-C", dir, "add", "-A"]);
+  if (spoil === "damaged") writeFileSync(join(dir, ".git", "index"), "not an index\n");
   return run("powershell", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", join(dir, "scripts", "check-secret-exposure.ps1")]);
 };
 const check = (ok, what, r) => {
@@ -50,6 +52,18 @@ try {
     check(r.status === 2 && r.stdout.includes(Object.keys(files)[0]), `${what} fails the scan`, r);
     check(!r.stdout.includes(body.slice(0, 40)), `${what} is not printed`);
   }
+
+  // Git quotes and escapes an accented name in a plain listing. Only the ends of the name are
+  // compared, because the console's own encoding decides how the accent prints.
+  const accent = scan({ "caf\u00e9-note.txt": "key " + github + "\n" });
+  check(accent.status === 2 && /caf\S+-note\.txt: contents look like/.test(accent.stdout), "a GitHub token in a file with an accented name fails the scan", accent);
+  const accentClean = scan({ "caf\u00e9-note.txt": "plain words\n" });
+  check(accentClean.status === 0 && !/not read: caf/.test(accentClean.stdout), "a clean file with an accented name is read", accentClean);
+
+  const damaged = scan({ "note.txt": "key " + github + "\n" }, "damaged");
+  check(damaged.status === 2 && /git could not list the tracked files/.test(damaged.stdout), "a damaged index fails the scan", damaged);
+  const empty = scan({ "note.txt": "plain words\n" }, "empty");
+  check(empty.status === 2 && /git lists no tracked file/.test(empty.stdout), "a repository that tracks no file fails the scan", empty);
 
   const clean = scan({
     "page.html": "<p>the task-" + "ant-colony-simulator-page-of-notes, sk-ant- and sk-proj- named in prose</p>\n",

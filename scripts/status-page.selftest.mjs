@@ -8,6 +8,10 @@
 // phone 360 pixels wide. The lens scores and the credential reason lived in hover text. Nothing
 // below the page title was a heading.
 //
+// A second pass the same day pinned what the cards say: tokens and dates by the Central day, the
+// milestone in the home page's words, a hash without a v, why a card is stale, and the roll-up
+// actions still waiting on somebody.
+//
 // The page's own script runs here whole, against a fake page and a fake network.
 
 import { readFileSync } from "node:fs";
@@ -160,6 +164,94 @@ await group("sections", async () => {
   check((markup.match(/<main\b|role="main"/g) || []).length === 1, "the page has one main landmark");
   const skip = /class="skip-link" href="#([\w-]+)"/.exec(markup);
   check(skip && markup.includes('id="' + skip[1] + '"'), "the skip link has its target");
+});
+
+const stamp = (p, id) => p.card(id).byClass("when")[0].textContent;
+const meta = (p, id, key) => p.card(id).byClass("meta-row").flatMap((r) => r.kids).filter((d) => d.kids[0].textContent === key).map((d) => d.kids.slice(1).map((k) => k.textContent).join(""))[0];
+
+await group("tokens today before the first sync of the day", async () => {
+  // 2026-12-23T18:00:00Z is noon Central on the 23rd. Rows are dated by Central day.
+  const full = (generatedAt, d) => ({ generatedAt, projects: { Gnosis: { daily: [{ d, input: 1000, output: 500 }] } } });
+  const load = (lean, usage) => makePage((files) => { files["usage-today"] = lean; files.usage = usage; });
+  const old = { day: "2026-12-22", projects: { Gnosis: { input: 9 } } };
+  let p = await load(old, full("2026-12-22T23:00:00Z", "2026-12-22"));
+  check(!/tokens today/.test(p.text("grid")), "yesterday's two files print no tokens line");
+  p = await load(old, full("2026-12-23T04:00:00Z", "2026-12-22"));
+  check(!/tokens today/.test(p.text("grid")), "a full file of 22:00 Central yesterday is yesterday's");
+  for (const bad of [undefined, "not a date"]) {
+    p = await load(404, full(bad, "2026-12-23"));
+    check(!/tokens today/.test(p.text("grid")) && p.cards().length === 9 && p.banner() === "", "a full file stamped " + bad + " is not today's, and the page still draws");
+  }
+  for (const lean of [404, old]) {
+    p = await load(lean, full("2026-12-23T17:00:00Z", "2026-12-23"));
+    check(meta(p, "Gnosis", "tokens today") === "1.5k", "a full file stamped today stands in for a missing or old one-day copy");
+  }
+});
+
+await group("dates are Central days", async () => {
+  const p = await makePage((files) => {
+    files.Gnosis.lastReleaseAt = "2026-12-22T19:23:55-06:00";
+    files.Rising.lastReleaseAt = "2026-12-21";
+    files.Agents.lastReleaseAt = "soon";
+    files.constellation.generatedAt = "2026-12-21T00:35:25Z";
+  });
+  check(/^\(2026-12-22, /.test(stamp(p, "Gnosis")), "a release at 19:23 Central keeps its day (" + stamp(p, "Gnosis") + ")");
+  check(/^\(2026-12-21, /.test(stamp(p, "Rising")), "a bare date is printed unchanged (" + stamp(p, "Rising") + ")");
+  check(/^\(soon, /.test(stamp(p, "Agents")), "a value that is no date is printed as it came");
+  check(p.text("cn-asof") === "as of 2026-12-20", "the roll-up of 18:35 Central on the 20th says the 20th (" + p.text("cn-asof") + ")");
+});
+
+await group("milestones", async () => {
+  const cases = {
+    Gnosis: ["v0.5 shipped; no numbered milestone follows (spec section 5, ruled 2026-09-22)", "v0.5 shipped"],
+    Budget: [{ label: "Budgets + goals" }, "Budgets + goals"],
+    Everything: [null, undefined],
+    Cattery: [{ status: "done" }, undefined],
+    Apothecary: [{ id: "v1.0", label: "v1.0 - core label designer complete", status: "done" }, "v1.0 - core label designer complete (done)"],
+    Agents: [{ id: "v1", label: "v1 complete (all M1-M6 shipped)", status: "shipped" }, "v1 complete (shipped)"],
+    Chains: [{ id: "1.0", label: "1.0 shipped; paused under D81 on 2026-09-22", status: "shipped" }, "1.0 shipped"],
+    Rising: [{ id: "M6", label: "Art Integration", status: "in-progress" }, "M6: Art Integration (in-progress)"],
+  };
+  const p = await makePage((files) => { for (const id in cases) files[id].milestone = cases[id][0]; });
+  for (const id in cases) check(meta(p, id, "milestone") === cases[id][1], id + " prints " + cases[id][1] + " (" + meta(p, id, "milestone") + ")");
+});
+
+await group("versions", async () => {
+  const p = await makePage((files) => { files.Apothecary.version = "1.7.1"; files.Everything.version = "096cfc4b"; });
+  const pill = (id) => p.card(id).byClass("version-pill")[0].textContent;
+  check(pill("Apothecary") === "v1.7.1", "a dotted number gains the v (" + pill("Apothecary") + ")");
+  check(pill("Everything") === "096cfc4b", "a commit hash stays bare (" + pill("Everything") + ")");
+});
+
+await group("why a card is stale", async () => {
+  const p = await makePage((files) => {
+    Object.assign(files.Everything, { stale: true, staleReason: "the last status write failed" });
+    Object.assign(files.Rising, { stale: true, staleReason: null });
+    Object.assign(files.Gnosis, { lastReleaseAt: "2026-10-01T12:00:00Z", staleReason: "left over" });
+    Object.assign(files.Cattery, { stale: true, staleReason: "frozen", retired: { on: "2026-08-31" } });
+  });
+  const pills = (id) => p.card(id).byClass("stale-pill").length;
+  check(pills("Everything") === 1 && meta(p, "Everything", "stale") === "the last status write failed", "a flagged card prints its reason");
+  check(pills("Rising") === 1 && meta(p, "Rising", "stale") === undefined, "a flagged card with no reason keeps the bare pill");
+  check(pills("Gnosis") === 1 && meta(p, "Gnosis", "stale") === undefined, "a card stale by the page's own clock keeps the bare pill");
+  check(pills("Cattery") === 0 && !/frozen/.test(p.card("Cattery").textContent), "a retired card prints neither");
+});
+
+await group("roll-up actions", async () => {
+  const p = await makePage((files) => {
+    Object.assign(files.Rising.barRaise, { actionsOpen: 0, actions: [{ id: "listed-01" }], deferred: [{ id: "held-01" }] });
+    Object.assign(files.Gnosis.barRaise, { actionsOpen: 2 });
+    files.constellation.topActions = [
+      { project: "Rising", id: "held-01", label: "waits on a ruling" },
+      { project: "Rising", id: "listed-01", label: "still listed" },
+      { project: "Rising", id: "closed-01", label: "finished since" },
+      { project: "Rising", label: "names no finding" },
+      { project: "Gnosis", label: "project has open work" },
+      { project: "cross-cutting", label: "belongs to no project" },
+    ];
+  });
+  const shown = p.nodes["cn-top-actions"].all((n) => n.tag === "li").map((n) => n.textContent.split("  ").pop().replace(/^.*?\/ \S+ /, ""));
+  check(shown.join("|") === "waits on a ruling|still listed|project has open work|belongs to no project", "a deferred or listed finding stays, a closed one and one with no id go (" + shown.join("|") + ")");
 });
 
 await group("layout rules", async () => {

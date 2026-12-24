@@ -12,9 +12,10 @@
 // The checks under "single pages" each hold one fault found on 2026-12-23 shut.
 
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { PROJECTS } from "./registry.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const pages = execFileSync("git", ["-C", root, "ls-files", "--cached", "--others", "--exclude-standard", "*.html"], { encoding: "utf8" })
@@ -72,6 +73,42 @@ if (stated) {
   const word = stated[1].toLowerCase();
   const count = NUMBERS.includes(word) ? NUMBERS.indexOf(word) : Number(word);
   if (count !== cards) fail("sitemap/index.html", `the page says ${stated[1]} project cards and the homepage has ${cards}`);
+}
+
+// ---- project pages against each project's own document ----
+const refuse = (page, words, why) => {
+  const text = read(page);
+  for (const w of words) if (text.includes(w)) fail(page, `still says "${w}": ${why}`);
+};
+
+// The Gnosis wiki is public. Only its pages about future plans ask for a password.
+const gnosisPages = ["index.html", "projects/gnosis/index.html", "projects/gnosis/design.html"];
+for (const page of gnosisPages) refuse(page, ["without a login", "Live &middot; gated"], "the wiki is open to read");
+refuse("index.html", ["live behind a gate", "a gated worldbuilding wiki"], "the wiki is open to read");
+refuse("data/projects.json", ["a gated worldbuilding wiki"], "the wiki is open to read, and the deploy writes this line into the homepage");
+refuse("projects/gnosis/design.html", ["never reaches a player-visible surface", "Generate-and-save-to-vault", "A player-safe view"],
+  "secret pages are listed, the save flow was cut and the public site replaced the separate view");
+
+refuse("projects/brackish-rising/design.html", ["32x16", "NavigationAgent2D", "three zoom tiers", "M0 to M3 are done", "mute-MVP"],
+  "the game's own design document says otherwise");
+
+refuse("projects/apothecary/index.html", ["current focus is symbol and label polish"], "that milestone shipped as v1.0");
+const apothecaryNext = /<h3>Next<\/h3>([\s\S]*?)<\/ul>/.exec(read("projects/apothecary/design.html"));
+if (!apothecaryNext) fail("projects/apothecary/design.html", "no Next list found");
+else if (/\btea\b/i.test(apothecaryNext[1])) fail("projects/apothecary/design.html", "the tea label is listed as next and shipped in v1.4.0");
+
+// A retired project's own two pages say so wherever a search result or a shared link quotes them.
+for (const p of PROJECTS.filter((x) => x.slug && x.retired)) {
+  for (const name of ["index.html", "design.html"]) {
+    const page = `projects/${p.slug}/${name}`;
+    if (!existsSync(join(root, page))) continue;
+    refuse(page, ["Development stalled"], `the registry retired it on ${p.retired}`);
+    const text = read(page);
+    const quoted = { title: /<title>([^<]*)<\/title>/.exec(text) };
+    for (const key of ["description", "twitter:title", "twitter:description"]) quoted[key] = new RegExp(`<meta name="${key}" content="([^"]*)"`).exec(text);
+    for (const key of ["og:title", "og:description"]) quoted[key] = new RegExp(`<meta property="${key}" content="([^"]*)"`).exec(text);
+    for (const [key, m] of Object.entries(quoted)) if (!m || !/\bretired\b/i.test(m[1])) fail(page, `the ${key} does not say the project is retired`);
+  }
 }
 
 if (pages.length < 20) fail("git ls-files", "only " + pages.length + " pages found, so the list is wrong");

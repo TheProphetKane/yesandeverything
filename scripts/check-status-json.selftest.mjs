@@ -34,13 +34,20 @@ const phraseText = (p) => [
   "", "  SESSION_SECRET: fixture", "",
 ].join("\r\n");
 
-// files: relative path -> text. phrases: the phrases file's text, or null for no file.
+const USAGE = (projects = { Alpha: { totalCost: 1, daily: [{ d: "2026-12-01", cost: 1 }] } }, more = {}) =>
+  JSON.stringify({ generatedAt: "2026-12-01T00:00:00Z", projects, ...more }, null, 2) + "\n";
+const TODAY = (...names) => JSON.stringify({ day: "2026-12-01", projects: Object.fromEntries(names.map((n) => [n, { input: 1 }])) }) + "\n";
+const BACKFILL = (...names) => JSON.stringify({ projects: Object.fromEntries(names.map((n) => [n, { perDay: [{ d: "2026-07-01", estCostUSD: 1 }] }])) }) + "\n";
+const REGISTRY = (...projects) => JSON.stringify({ projects }) + "\n";
+
+// files: relative path -> text, or null to leave that file out. phrases: the phrases file's text, or null for no file.
 const guard = (files, phrases) => {
   const tree = mkdtempSync(join(tmpdir(), "yae-status-guard-"));
   try {
     mkdirSync(join(tree, "scripts"));
     copyFileSync(join(HERE, "check-status-json.ps1"), join(tree, "scripts", "check-status-json.ps1"));
     for (const [rel, text] of Object.entries(files)) {
+      if (text === null) continue;
       mkdirSync(dirname(join(tree, rel)), { recursive: true });
       writeFileSync(join(tree, rel), text, "utf8");
     }
@@ -55,7 +62,11 @@ const guard = (files, phrases) => {
 };
 const tree = (card = {}, more = {}) => ({
   "status/data/Alpha.json": JSON.stringify({ ...CARD, ...card }, null, 2) + "\n",
+  "dashboard/data/usage.json": USAGE(),
   "dashboard/data/usage-today.json": USAGE_TODAY,
+  "dashboard/data/backfill.json": BACKFILL("Alpha"),
+  "dashboard/data/health-trend.json": JSON.stringify({ rows: [] }) + "\n",
+  "data/projects.json": REGISTRY({ id: "Alpha" }, { id: "Beta", usageOnly: true }),
   ...more,
 });
 const why = (g) => `exit ${g.status}: ${g.out.trim()}`;
@@ -64,7 +75,7 @@ const noPhrase = (g) => Object.values(PHRASES).every((p) => !g.out.includes(p));
 // The file list.
 {
   const clean = guard(tree(), null);
-  ok(clean.status === 0 && /1 status cards, 2 files/.test(clean.out), "a clean tree passes and prints how many cards it read", why(clean));
+  ok(clean.status === 0 && /1 status cards, 5 files/.test(clean.out), "a clean tree passes and prints how many cards it read", why(clean));
   ok(/comparison skipped/.test(clean.out), "an absent phrases file prints the skip line", why(clean));
 
   const empty = guard({}, null);
@@ -74,6 +85,48 @@ const noPhrase = (g) => Object.values(PHRASES).every((p) => !g.out.includes(p));
 
   const cut = guard(tree({}, { "dashboard/data/usage-today.json": USAGE_TODAY.slice(0, 60) }), null);
   ok(cut.status === 1 && /usage-today\.json/.test(cut.out), "a cut-off usage-today.json fails", why(cut));
+}
+
+// A file that should be there and is not. queue.json is optional: the clean tree has none.
+{
+  for (const f of ["usage.json", "usage-today.json", "backfill.json", "health-trend.json"]) {
+    const g = guard(tree({}, { ["dashboard/data/" + f]: null }), null);
+    ok(g.status === 1 && g.out.includes(`dashboard/data/${f}: missing`), `a tree without ${f} fails and names it`, why(g));
+  }
+  const card = guard(tree({}, { "data/projects.json": REGISTRY({ id: "Alpha" }, { id: "Gamma" }, { id: "Beta", usageOnly: true }) }), null);
+  ok(card.status === 1 && /status\/data\/Gamma\.json: missing/.test(card.out), "a registry project with no card fails and names it", why(card));
+  ok(!/Beta/.test(card.out), "a project that reports usage only needs no card", why(card));
+  const none = guard(tree({}, { "data/projects.json": null }), null);
+  ok(none.status === 1 && /data\/projects\.json: /.test(none.out), "a tree with no registry fails", why(none));
+  const blank = guard(tree({}, { "data/projects.json": REGISTRY() }), null);
+  ok(blank.status === 1 && /data\/projects\.json: /.test(blank.out), "a registry that lists no project fails", why(blank));
+}
+
+// The content rules.
+{
+  const { tags, ...untagged } = CARD;
+  const key = guard(tree({}, { "status/data/Alpha.json": JSON.stringify(untagged) + "\n" }), null);
+  ok(key.status === 1 && /Alpha\.json: missing required key 'tags'/.test(key.out), "a card without a required key fails", why(key));
+  const garbled = guard(tree({ note: "one \u00e2\u20ac two" }), null);
+  ok(garbled.status === 1 && /Alpha\.json: contains mojibake/.test(garbled.out), "a card with garbled text fails", why(garbled));
+  const zero = guard(tree({}, { "status/data/Alpha.json": JSON.stringify(CARD).replace("fixture", "fix\0ture") + "\n" }), null);
+  ok(zero.status === 1 && /Alpha\.json: embedded NUL/.test(zero.out), "a card with an embedded zero byte fails", why(zero));
+}
+
+// A private project's spend.
+{
+  const daily = guard(tree({}, { "dashboard/data/usage.json": USAGE({ Skylight: { daily: [{ d: "2026-12-01", cost: 1 }] } }) }), null);
+  ok(daily.status === 1 && /usage\.json: projects\.Skylight\.daily/.test(daily.out), "a private daily row in usage.json fails", why(daily));
+  const total = guard(tree({}, { "dashboard/data/usage.json": USAGE({ Skylight: { totalCost: 1 } }) }), null);
+  ok(total.status === 0, "a private project's all-time total in usage.json passes", why(total));
+  const odd = guard(tree({}, { "dashboard/data/usage.json": USAGE(undefined, { spendAnomalies: [{ project: "Counselor" }] }) }), null);
+  ok(odd.status === 1 && /spendAnomalies carries 1 row/.test(odd.out), "a private spend anomaly in usage.json fails", why(odd));
+  const today = guard(tree({}, { "dashboard/data/usage-today.json": TODAY("Alpha", "Skylight") }), null);
+  ok(today.status === 1 && /usage-today\.json: projects\.Skylight/.test(today.out), "a private project in usage-today.json fails", why(today));
+  const back = guard(tree({}, { "dashboard/data/backfill.json": BACKFILL("Alpha", "Counselor") }), null);
+  ok(back.status === 1 && /backfill\.json: projects\.Counselor/.test(back.out), "a private project in backfill.json fails", why(back));
+  const cardless = guard(tree({}, { "dashboard/data/usage-today.json": TODAY("Alpha", "Beta") }), null);
+  ok(cardless.status === 0 && /WARN: usage-today\.json .*Beta/.test(cardless.out), "a project with no card in usage-today.json is a warning, not a failure", why(cardless));
 }
 
 // The phrase comparison.

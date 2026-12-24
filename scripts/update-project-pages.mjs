@@ -226,12 +226,14 @@ for (const [slug, id] of Object.entries(SLUGS)) {
   const slugs = Object.keys(SLUGS);
 
   // Long form: "Name: blurb." A paired entry (the two RTS games) shares one
-  // sentence, so the second half of the pair carries a null blurb.
+  // sentence, so the second half of the pair carries a null blurb. A retired
+  // project says so, because a search result shows this line and not the badge.
+  const label = (c) => (c.retired ? `${c.name} (retired)` : c.name);
   const sentences = [];
   for (const slug of slugs) {
     const c = PUBLIC_COPY[slug];
     if (c.blurb === null) continue;
-    const names = c.pair ? `${c.name} and ${PUBLIC_COPY[c.pair].name}` : c.name;
+    const names = c.pair ? `${label(c)} and ${label(PUBLIC_COPY[c.pair])}` : label(c);
     sentences.push(`${names}: ${c.blurb}.`);
   }
   const longDesc = `Projects by Kane. ${sentences.join(" ")}`;
@@ -247,7 +249,10 @@ for (const [slug, id] of Object.entries(SLUGS)) {
   setAttr(/(<meta property="og:description" content=")([^"]*)(")/,   shortDesc);
   setAttr(/(<meta name="twitter:description" content=")([^"]*)(")/,  shortDesc);
 
-  const hasPart = slugs.map((slug) => {
+  // A retired project with no address of its own has nothing left to open, so it is not
+  // offered as an application. One whose service still answers keeps its entry.
+  const current = slugs.filter((slug) => !PUBLIC_COPY[slug].retired || PUBLIC_COPY[slug].ld.url);
+  const hasPart = current.map((slug) => {
     const c = PUBLIC_COPY[slug];
     return { ...c.ld, name: c.name };
   });

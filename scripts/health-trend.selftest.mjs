@@ -3,7 +3,8 @@
 //   node scripts/health-trend.selftest.mjs
 //
 // Copies the script into a temp tree with one status card. A damaged health-trend.json once read
-// as an empty series, and the run then wrote a single day over ninety.
+// as an empty series, and the run then wrote a single day over ninety. A finding's age is pinned
+// too: it once read one day too high on a row written after noon.
 
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, copyFileSync, rmSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -56,6 +57,36 @@ for (const [what, seed] of [
     ok(g.status === 1 && g.text === seed && /git restore/.test(g.out),
       `${what} stops the ${args.length ? "backfill" : "run"}, is left as it was, and the message says how to restore it`, `exit ${g.status}: ${g.out}`);
   }
+}
+
+// One day, one age: the row is rewritten through the day, so the hour of the last run must not show.
+{
+  const probe = `
+import importlib.util, json, sys
+from datetime import datetime
+spec = importlib.util.spec_from_file_location("health_trend", sys.argv[1])
+ht = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(ht)
+def age(seen, *at):
+    st = {"barRaise": {"openFindings": [{"firstSeen": s} for s in seen]}}
+    return ht.entry(st, datetime(*at, tzinfo=ht.CENTRAL))["oldestOpen"]
+hours = [(9, 0, 0), (21, 0, 0), (23, 59, 59)]
+print(json.dumps({
+    "days": [age(["2026-12-10", "2026-12-15"], 2026, 12, 17, *h) for h in hours],
+    "late": [age(["2026-12-11T03:00:00Z"], 2026, 12, 17, *h) for h in hours],
+    "clock": [age(["2026-10-30"], 2026, 11, 2, *h) for h in hours],
+    "ahead": age(["2026-12-18"], 2026, 12, 17, 9, 0, 0),
+    "none": age([], 2026, 12, 17, 9, 0, 0),
+}))
+`;
+  const run = spawnSync("python", ["-", join(HERE, "health-trend.py")], { encoding: "utf8", input: probe });
+  const got = run.status === 0 ? JSON.parse(run.stdout) : {};
+  const same = (list, n) => Array.isArray(list) && list.length === 3 && list.every((v) => v === n);
+  const said = run.stdout + run.stderr;
+  ok(same(got.days, 7), "a finding's age is the same at nine in the morning, nine at night and the last second of the day", said);
+  ok(same(got.late, 7), "a first-seen time given in universal time counts from its Central date", said);
+  ok(same(got.clock, 3), "the day the clocks go back adds nothing to the age", said);
+  ok(got.ahead === 0 && got.none === null, "a finding dated ahead is zero days old, and no findings is no age", said);
 }
 
 // The workflow: a stopped health step lets the usage files go out, and the run still ends red.

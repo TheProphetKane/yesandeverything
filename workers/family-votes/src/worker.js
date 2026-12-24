@@ -167,10 +167,18 @@ export function callerOf(ip) {
   return groups.slice(0, 4).map(g => g.replace(/^0+(?=.)/, "")).join(":") + "::/64";
 }
 
+// On every answer, the photos included. robots.txt does not name the family pages, so this header is
+// what keeps their shared state out of search. The second line holds a returning browser to https.
+const SITE_HEADERS = {
+  "x-content-type-options": "nosniff",
+  "x-robots-tag": "noindex, nofollow",
+  "strict-transport-security": "max-age=63072000; includeSubDomains",
+};
+
 const HEADERS = {
   "content-type": "application/json; charset=utf-8",
   "cache-control": "no-store",
-  "x-content-type-options": "nosniff",
+  ...SITE_HEADERS,
 };
 
 function json(body, status = 200) {
@@ -1103,14 +1111,14 @@ export class BeerBoard {
       if (snapId) {
         const rec = BEER_SNAP_ID.test(snapId) ? await this.storage.get("snap:" + snapId) : null;
         if (!rec || Date.now() - rec.at > BEER_SNAP_MS) return json({ error: "That snap is gone." }, 404);
-        return new Response(rec.bytes, { headers: { "content-type": rec.type, "cache-control": "public, max-age=3600", "x-content-type-options": "nosniff" } });
+        return new Response(rec.bytes, { headers: { "content-type": rec.type, "cache-control": "public, max-age=3600", ...SITE_HEADERS } });
       }
       const photo = url.searchParams.get("photo");
       if (photo) {
         const rec = BEER_POUR_ID.test(photo) ? await this.storage.get("photo:" + photo) : null;
         if (!rec) return json({ error: "There is no photo for that pour." }, 404);
         // The address carries the photo's time, so a replaced photo is a new address.
-        return new Response(rec.bytes, { headers: { "content-type": rec.type, "cache-control": "public, max-age=31536000, immutable", "x-content-type-options": "nosniff" } });
+        return new Response(rec.bytes, { headers: { "content-type": rec.type, "cache-control": "public, max-age=31536000, immutable", ...SITE_HEADERS } });
       }
       const view = url.searchParams.get("view");
       // The journal names who did what, the stash included, so only the admin reads it.

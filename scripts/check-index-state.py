@@ -19,7 +19,9 @@ exists, so without the flag the hook refused every merge in this repository: on
 2026-11-02 the house-search branch merged with its thirty conflicts resolved and the
 commit was refused as a stuck merge, and the branch had to be squashed instead. With the
 flag a MERGE_HEAD is tolerated only while no index entry is unmerged and no marker is left,
-which is a merge being finished, not one that was abandoned.
+which is a merge being finished, not one that was abandoned. CHERRY_PICK_HEAD is held to the
+same rule: the commit that finishes a cherry-pick after a conflict is made while it still
+exists, and the hook refused that one until 2026-12-23.
 
 Usage: python scripts/check-index-state.py [--repo <folder>] [--concluding]
 """
@@ -49,8 +51,8 @@ def main(argv=None):
     )
     ap.add_argument(
         "--concluding", action="store_true",
-        help="tolerate MERGE_HEAD while no entry is unmerged: the commit being made is the "
-             "merge's own (the pre-commit hook passes this)",
+        help="tolerate MERGE_HEAD or CHERRY_PICK_HEAD while no entry is unmerged: the commit being "
+             "made is the one that finishes it (the pre-commit hook passes this)",
     )
     args = ap.parse_args(argv)
     repo = args.repo
@@ -78,7 +80,7 @@ def main(argv=None):
         ):
             if not os.path.exists(os.path.join(gitdir, name)):
                 continue
-            if name == "MERGE_HEAD" and args.concluding and not unmerged:
+            if name in ("MERGE_HEAD", "CHERRY_PICK_HEAD") and args.concluding and not unmerged:
                 continue
             problems.append("%s: %s" % (name, what))
 

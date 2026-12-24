@@ -62,14 +62,17 @@ def num(v):
 
 
 def entry(st, at):
-    """One project's numbers from one status card, ages measured at the moment `at`."""
+    """One project's numbers from one status card, ages measured on the Central date of `at`."""
     br = st.get("barRaise") or {}
+    today = at.astimezone(CENTRAL).date()
     oldest = None
     for f in br.get("openFindings") or []:
         seen = parse_when(f.get("firstSeen")) if isinstance(f, dict) else None
         if seen is None:
             continue
-        age = int(round((at - seen).total_seconds() / 86400))
+        # Calendar days, not elapsed hours: the row is rewritten through the day, and the hour of
+        # the last run must not change the age it stores.
+        age = max(0, (today - seen.astimezone(CENTRAL).date()).days)
         if oldest is None or age > oldest:
             oldest = age
     audit = None

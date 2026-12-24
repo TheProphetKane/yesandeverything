@@ -30,6 +30,44 @@ if ($Path.Count -eq 1 -and $Path[0] -like "*,*") {
     [string[]]$Path = @($Path[0].Split(",") | ForEach-Object { $_.Trim() } | Where-Object { $_ })
 }
 
+. (Join-Path $here "git-guard.ps1")
+$root = Split-Path $here -Parent
+
+# The files that match these pathspecs and differ from the last commit, untracked ones included.
+# The quotes keep the separator: PowerShell drops a bare one on its way into a function.
+function Get-ChangedFile([string]$Root, [string[]]$Spec) {
+    $changed = @(Invoke-Git -C $Root -c core.quotepath=off diff --name-only --no-renames HEAD "--" @Spec)
+    if ($LASTEXITCODE -ne 0) { throw "git could not compare $Root with its last commit" }
+    $new = @(Invoke-Git -C $Root -c core.quotepath=off ls-files --others --exclude-standard "--" @Spec)
+    if ($LASTEXITCODE -ne 0) { throw "git could not list the new files in $Root" }
+    @($changed + $new | Where-Object { $_ } | Select-Object -Unique)
+}
+
+# What a scoped release rewrote itself and its -Path does not name. $Before is the list of files
+# already changed when the release started. Add holds the files that were clean then, which this
+# commit has to carry; Held holds the rest, which may be another session's.
+function Get-OwnWrite([string]$Root, [string[]]$Spec, [string[]]$Before, [string[]]$Scope) {
+    $named = @(Get-ChangedFile $Root $Scope)
+    $left = @(Get-ChangedFile $Root $Spec | Where-Object { $named -notcontains $_ })
+    [pscustomobject]@{
+        Add  = @($left | Where-Object { $Before -notcontains $_ })
+        Held = @($left | Where-Object { $Before -contains $_ })
+    }
+}
+
+# The public status copies that differ from the last commit and are not in a scoped release.
+function Get-UnshippedStatus([string]$Root, [string[]]$Scope) {
+    $named = @(Get-ChangedFile $Root $Scope)
+    @(Get-ChangedFile $Root @("status/data") | Where-Object { $named -notcontains $_ })
+}
+
+# Refuse a run that cannot ship before it writes anything: a linked worktree, a branch other than
+# main, or a main that origin has moved past. The push script asks again, because origin can move
+# while the checks below run.
+Push-Location
+try { & (Join-Path $here "push-to-github.ps1") -CheckOnly } finally { Pop-Location }
+if ($LASTEXITCODE -ne 0) { Write-Host "release stopped: nothing was written, committed, or pushed." -ForegroundColor Red; exit 1 }
+
 # Save + restore caller's cwd. push-to-github.ps1 Set-Locations into the
 # repo; if it exits leaving the cwd elsewhere, callers get stranded.
 Push-Location
@@ -87,6 +125,10 @@ try {
     # committed pills sat at v0.71.0 and v0.3.635 from 2026-09-23 until 2026-11-26. Stamp here, so the
     # commit carries current pills, then fail on any pill that still differs from the canonical status file.
     Write-Host "==== Step 2.2/6: public version pills ====" -ForegroundColor Magenta
+    # The files this release writes itself: the stamper's pages and the prose floor. Which of them
+    # were already changed is recorded here and read again after the ratchet.
+    $ownFiles = @(".prose-ratchet.json", "index.html", "sitemap.xml", ":(glob)projects/*/index.html", ":(glob)projects/*/design.html")
+    $changedBefore = @(Get-ChangedFile $root $ownFiles)
     & node (Join-Path $here "update-project-pages.mjs") --strict-milestones
     if ($LASTEXITCODE -ne 0) { Write-Host "Aborting release: the page stamper failed." -ForegroundColor Red; exit 1 }
     & python (Join-Path $here "check-public-pills.py")
@@ -133,6 +175,15 @@ try {
         "scripts\check-status-json.selftest.mjs",
         "scripts\health-trend.selftest.mjs",
         "scripts\file-dashboard-stale.selftest.py",
+        "scripts\release-order.selftest.mjs",
+        "scripts\release-own-writes.selftest.mjs",
+        "scripts\pull-safe.selftest.py",
+        "scripts\check-public-pills.selftest.py",
+        "scripts\check-index-state.selftest.mjs",
+        "scripts\check-dashboard-live.selftest.mjs",
+        "scripts\audit-dashboard-page.selftest.mjs",
+        "scripts\robots.selftest.mjs",
+        "scripts\budget-pages.selftest.mjs",
         "workers\gated-docs\src\worker.selftest.mjs"
     )) {
         $full = Join-Path (Split-Path $here -Parent) $t
@@ -186,18 +237,37 @@ try {
     & python X:\prose.py --project YesAndEverything --ratchet --tighten
     if ($LASTEXITCODE -ne 0) { Write-Host "Prose ratchet failed: a writing-rule count rose above its floor (RISE lines above). Fix the prose; the floor is never raised." -ForegroundColor Red; exit 1 }
 
+    # A scoped push commits only the named paths, so a stamped page or a lowered floor used to stay
+    # behind uncommitted without a word, and publish-status.py holds back a page left that way.
+    if ($Path.Count -gt 0) {
+        $own = Get-OwnWrite $root $ownFiles $changedBefore $Path
+        foreach ($f in $own.Add) { Write-Host "Added to this release, which rewrote it: $f" -ForegroundColor Cyan }
+        foreach ($f in $own.Held) { Write-Host "WARN: $f was already changed before this release and is not in -Path, so it stays uncommitted." -ForegroundColor Yellow }
+        $Path = @($Path) + @($own.Add)
+    }
+
     Write-Host ""
     Write-Host "==== Step 4/6: portfolio status projection freshness ====" -ForegroundColor Magenta
     # Every status/data/*.json here is a generated projection of canonical data in
     # X:\PortfolioOps\status\data (ruled 2026-08-19). The nightly sweep already runs this
     # in --check mode, but that leaves up to a day where a diverged projection -- a direct
     # hand-edit of a public file, or canonical moving on without a re-projection -- can ship
-    # and stay live. Checking here too closes that gap at the one other place a push happens.
+    # and stay live. This compares the files in the working folder, not the commit, so a scoped
+    # release can pass it while an older committed copy stays live. The lines below the check name
+    # those copies.
     python "X:\PortfolioOps\scripts\project-status.py" --check
     if ($LASTEXITCODE -ne 0) {
         Write-Host "Aborting release: a public status/data/*.json no longer matches its canonical projection." -ForegroundColor Red
         Write-Host "         Re-run project-status.py --all after folding any direct public edit back into canonical." -ForegroundColor Red
         exit 1
+    }
+    # A warning, because routine writers leave these files changed all day. Everything.json is left
+    # out: Step 2 rewrites it on every release and Step 5 publishes it.
+    if ($Path.Count -gt 0) {
+        $unshipped = @(Get-UnshippedStatus $root $Path | Where-Object { $_ -ne "status/data/Everything.json" })
+        if ($unshipped.Count -gt 0) {
+            Write-Host "WARN: the live site keeps the older committed copy of $($unshipped -join ', '). Publish with: python X:\PortfolioOps\scripts\publish-status.py <Name>" -ForegroundColor Yellow
+        }
     }
 
     Write-Host ""
@@ -266,6 +336,43 @@ try {
     if ($LASTEXITCODE -ne 0) { Write-Host "WARN: Claude Desktop config sync exited $LASTEXITCODE; run scripts\sync-claude-desktop-config.mjs by hand." -ForegroundColor Yellow }
 } catch { Write-Host "Claude Desktop config sync skipped: $_" -ForegroundColor DarkGray }
 
+# ---- the gated design documents are still gated ----
+#
+# Checks the LIVE site, so it runs after the push: an unauthenticated request to /hordes/
+# and /brackish-rising/ must return a small login form carrying no payload and no phrase.
+# Those two paths served the whole document as base64 with the phrase above it until
+# 2026-08-25, and the shape of a regression is the same: a large response to a request
+# that did not authenticate.
+#
+# Runs before the live build check, which throws: until 2026-12-23 it came after, so a failed
+# or slow Pages deploy ended the script with the gate unread. The gate is a separate Worker
+# and does not wait on that deploy.
+#
+# Warns rather than aborts, because by the time it runs the release has already shipped and
+# a release that shipped fine should not be reported as failed. A failure here is something
+# to act on immediately, not something to swallow.
+# $repoRoot does not exist in this script; $here is $PSScriptRoot, the scripts folder. The
+# first version of this used $repoRoot, which resolves to nothing, so Test-Path came back
+# false and the check silently never ran. A guard that quietly does not run is worse than no
+# guard, because the release output reads identically either way, so a missing file says so.
+Write-Host ""
+Write-Host "==== gated documents: still gated? ====" -ForegroundColor Magenta
+$gateCheck = Join-Path (Split-Path -Parent $here) "workers\gated-docs\verify.ps1"
+if (Test-Path $gateCheck) {
+    try {
+        $global:LASTEXITCODE = 0
+        & $gateCheck
+        if ($LASTEXITCODE -ne 0) {
+            Write-Host "WARNING: the gate check FAILED against the live site. The design documents may be exposed." -ForegroundColor Red
+            Write-Host "         Investigate before the next release: workers\gated-docs\verify.ps1" -ForegroundColor Red
+        }
+    } catch {
+        Write-Host "WARNING: the gate check stopped before it finished ($_). Run workers\gated-docs\verify.ps1 by hand." -ForegroundColor Red
+    }
+} else {
+    Write-Host "WARNING: the gate check did not run: workers\gated-docs\verify.ps1 is missing. Nothing looked at whether the design documents are exposed." -ForegroundColor Red
+}
+
 # --- Hard-fail live check -------------------------------------------------
 # A release that announces itself without looking at the site is announcing the push,
 # not the deploy. This is GitHub Pages, asynchronous after the push, so the gap between
@@ -280,30 +387,4 @@ Write-Host "Live check: waiting for the deploy of $pushedCommit" -ForegroundColo
 & node (Join-Path $here "check-live-build.mjs") --commit $pushedCommit
 if ($LASTEXITCODE -ne 0) {
     throw "Live check failed for https://yesandeverything.com/. The push landed; the site does not serve it. Do not treat this release as shipped."
-}
-
-# ---- the gated design documents are still gated ----
-#
-# Checks the LIVE site, so it runs after the push: an unauthenticated request to /hordes/
-# and /brackish-rising/ must return a small login form carrying no payload and no phrase.
-# Those two paths served the whole document as base64 with the phrase above it until
-# 2026-08-25, and the shape of a regression is the same: a large response to a request
-# that did not authenticate.
-#
-# Warns rather than aborts, because by the time it runs the release has already shipped and
-# a release that shipped fine should not be reported as failed. A failure here is something
-# to act on immediately, not something to swallow.
-# $repoRoot does not exist in this script; $here is $PSScriptRoot, the scripts folder. The
-# first version of this used $repoRoot, which resolves to nothing, so Test-Path came back
-# false and the check silently never ran. A guard that quietly does not run is worse than no
-# guard, because the release output reads identically either way.
-$gateCheck = Join-Path (Split-Path -Parent $here) "workers\gated-docs\verify.ps1"
-if (Test-Path $gateCheck) {
-    Write-Host ""
-    Write-Host "==== gated documents: still gated? ====" -ForegroundColor Magenta
-    & $gateCheck
-    if ($LASTEXITCODE -ne 0) {
-        Write-Host "WARNING: the gate check FAILED against the live site. The design documents may be exposed." -ForegroundColor Red
-        Write-Host "         Investigate before the next release: workers\gated-docs\verify.ps1" -ForegroundColor Red
-    }
 }

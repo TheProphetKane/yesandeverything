@@ -1130,7 +1130,7 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
 (function () {
   // id = canonical single-word project id (data file names, hashes, usage.json + status keys).
   // No acronyms anywhere: id, tag, and every data key are the one word.
-  // Alphabetical by project word. Agents is tracked on this (robots-gated) analytics
+  // Alphabetical by project word. Agents is tracked on this (noindex) analytics
   // dashboard - usage + completion - but stays OFF the public homepage grid
   // (index.html) per Kane (2026-07-08, revising the 2026-07-06 full delist).
   // usageOnly: token usage/cost only; no status JSON, excluded from completion/progress.
@@ -1462,12 +1462,12 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
   }
   // Age of the oldest finding still open, in days, from openFindings[].firstSeen. The
   // single most damning number the review loop produces and it was collected nightly for
-  // weeks without ever reaching a screen.
+  // weeks without ever reaching a screen. Counted in Central calendar days: elapsed time from
+  // the browser's own midnight read a day off in another time zone, and after a clock change.
   function ageDays(iso) {
-    if (!iso) return null;
-    var t = new Date(iso.length <= 10 ? iso + "T00:00:00" : iso).getTime();
-    if (!isFinite(t)) return null;
-    return Math.max(0, Math.floor((Date.now() - t) / 86400000));
+    var seen = centralDay(iso);
+    if (!seen) return null;
+    return Math.max(0, Math.round((new Date(dayKey(0) + "T12:00:00Z") - new Date(seen + "T12:00:00Z")) / 86400000));
   }
   function oldestOpenOf(st) {
     var of = st && st.barRaise && st.barRaise.openFindings;
@@ -1537,6 +1537,14 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
     noon.setUTCDate(noon.getUTCDate() - offset);
     return noon.toISOString().slice(0, 10);
   }
+  // The Central day of a stamp. A date alone is that day already. Null when it cannot be read.
+  function centralDay(iso) {
+    if (!iso) return null;
+    var bare = iso.length <= 10, t = new Date(bare ? iso + "T12:00:00Z" : iso);
+    if (!isFinite(t.getTime())) return null;
+    return bare ? iso : dayFmt.format(t);
+  }
+  function pushedToday(iso) { return centralDay(iso) === dayKey(0); }
   /* (day-key:end) */
   function dow(iso) {
     var d = new Date(iso + "T12:00:00Z");
@@ -2988,6 +2996,23 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
   }
   /* (rollup-counts:end) */
   /* (band-rows:start) */
+  // A rollup action names a project. Once that project's status reads zero open, the
+  // action closed after the rollup ran, and "do these first" must not still show it
+  // (two of three did on 2026-09-23). An action that carries its finding's id stays while the
+  // project still lists that finding, open or parked, because a parked one waits on somebody.
+  // Cross-cutting actions have no project to check. The status page and
+  // scripts/audit-dashboard-page.py hold the same rule.
+  function stillOpenActions(list, statuses) {
+    return (list || []).filter(function (a) {
+      var pm = projByLoose(a.project);
+      if (!statuses || pm.id === "ALL") return true;
+      var br = statuses[pm.id] && statuses[pm.id].barRaise;
+      if (!br || br.actionsOpen == null || br.actionsOpen > 0) return true;
+      return !!a.id && [br.actions, br.deferred].some(function (rows) {
+        return Array.isArray(rows) && rows.some(function (r) { return r && r.id === a.id; });
+      });
+    });
+  }
   function renderBand() {
     var c = LAST && LAST.constellation;
     var box = $("band");
@@ -3021,18 +3046,7 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
       : (opened != null ? opened + " open against " + closedC + " closed since the previous rollup. " : "")) +
       (c.generatedAt ? "Rolled up " + fmtAgo(c.generatedAt) + "." : "");
     var acts = el("div");
-    // A rollup action names a project. Once that project's status reads zero open, the
-    // action closed after the rollup ran, and "do these first" must not still show it
-    // (two of three did on 2026-09-23). Cross-cutting actions have no project to check.
-    var stNow = LAST && LAST.statuses;
-    var stillOpen = (c.topActions || []).filter(function (a) {
-      var pm = projByLoose(a.project);
-      if (!stNow || pm.id === "ALL") return true;
-      var s = stNow[pm.id];
-      if (!s || !s.barRaise || s.barRaise.actionsOpen == null) return true;
-      return s.barRaise.actionsOpen > 0;
-    });
-    stillOpen.slice(0, 3).forEach(function (a) {
+    stillOpenActions(c.topActions, LAST && LAST.statuses).slice(0, 3).forEach(function (a) {
       var sev = String(a.severity || "").toUpperCase();
       var row = el("div", { className: "band-act" });
       var sv = el("span", { className: "ba-sev", text: sev || "·" });
@@ -3077,7 +3091,7 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
   function openSummary(c) {
     var wrap = el("div", { className: "lists" });
     wrap.appendChild(el("div", { className: "list-sub", text: c.summary || "" }));
-    if (c.generatedAt) wrap.appendChild(el("div", { className: "list-meta", text: "rolled up " + c.generatedAt.slice(0, 10) }));
+    if (c.generatedAt) wrap.appendChild(el("div", { className: "list-meta", text: "rolled up " + (centralDay(c.generatedAt) || c.generatedAt) }));
     (c.topActions || []).forEach(function (a) {
       var pm = projByLoose(a.project);
       var row = el("div", { className: "list-row" }, [listRowHead(pm, String(a.severity || "").toUpperCase())]);
@@ -3086,6 +3100,9 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
     });
     openOverlay("portfolio rollup", wrap);
   }
+
+  // Everything's version is a commit hash, which takes no "v".
+  function verText(v) { return /^\d+\.\d/.test(v) ? "v" + v : String(v); }
 
   /* ---------- Release ticker (ticker:start) ---------- */
   var TICKER_SIG = null, TICKER_AGES = [];
@@ -3117,7 +3134,7 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
       items.forEach(function (it) {
         track.appendChild(el("span", { className: "pj", text: it.id }));
         track.appendChild(txt(" "));
-        track.appendChild(el("span", { className: "vv", text: "v" + it.v }));
+        track.appendChild(el("span", { className: "vv", text: verText(it.v) }));
         track.appendChild(txt(" " + it.msg + " ("));
         var age = el("span", { text: fmtAgo(it.at) });
         TICKER_AGES.push({ node: age, at: it.at });
@@ -3779,7 +3796,7 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
       r.title = "spotlight " + it.id;
       (function (pid) { activatable(r, function () { closeOverlay(); jumpTo(CYCLE.indexOf(pid)); }); })(it.pid);
       r.appendChild(el("span", { className: "rid", text: it.id }));
-      r.appendChild(el("span", { className: "rv", text: "v" + it.v }));
+      r.appendChild(el("span", { className: "rv", text: verText(it.v) }));
       r.appendChild(el("span", { className: "rmsg", text: it.msg }));
       r.appendChild(el("span", { className: "rago", text: it.ago }));
       box.appendChild(r);
@@ -3886,7 +3903,7 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
     pdot.title = today.tok > 0 ? "tokens burned today: active" : "no tokens today: quiet";
     name.appendChild(pdot);
     name.appendChild(txt(m.displayName));
-    if (status && status.version) name.appendChild(el("span", { className: "ver", text: "v" + status.version, title: "current released version" }));
+    if (status && status.version) name.appendChild(el("span", { className: "ver", text: verText(status.version), title: "current released version" }));
     if (status && status.repoUrl) {
       name.appendChild(el("a", { className: "repo", href: status.repoUrl, target: "_blank", rel: "noopener", text: "↗", title: "open the repo" }));
     }
@@ -4104,8 +4121,8 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
       if (waitP) bucketChip(chips, "waiting", null, String(waitP), TIPS.waiting, "queue", id, "needs-attention");
       var parkedP = deferredCountFor(id);
       if (parkedP > 0) chips.appendChild(el("span", { className: "chip", text: parkedP + " parked", title: "deliberately not actionable yet; listed inside the bucket that owns it, never counted as open" }));
-      if (status.lastReleaseAt && (Date.now() - new Date(status.lastReleaseAt).getTime()) < 86400000) {
-        chips.appendChild(el("span", { className: "chip fresh", text: "pushed today", title: "a commit landed in the last 24h" }));
+      if (pushedToday(status.lastReleaseAt)) {
+        chips.appendChild(el("span", { className: "chip fresh", text: "pushed today", title: "a commit landed today, Central time" }));
       }
       if (status.workTreeClean === false) chips.appendChild(el("span", { className: "chip needs-attention", text: "tree dirty", title: "uncommitted changes in the repo" }));
       // Two live-service probes that had no home on this page: the Scheduler tunnel

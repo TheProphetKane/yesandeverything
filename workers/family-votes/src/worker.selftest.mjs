@@ -1,7 +1,20 @@
 // Offline self-test for the family vote Worker and its VoteBox, against stand-in stores.
 //     node workers/family-votes/src/worker.selftest.mjs
 import { pbkdf2Sync } from "node:crypto";
-import worker, { VoteBox, HouseMarks, PlanState, PLAN_ROUTE, PLAN_WRITES, PLAN_MAX_JOBS, PLAN_NEW_JOBS, callerOf, cleanDevice, cleanName, rateStep, ROUTE, KV_PREFIX, IP_NEW_DEVICES, IP_WINDOW_MS, HOUSE_ROUTE, HOUSE_WRITES, HOUSE_MAX_SLUGS, BeerBoard, BEER_ROUTE, BEER_LIVE_ROUTE, BEER_WRITES, BEER_MAX_POURS, BEER_ADMIN_FAILS, BEER_ADMIN_FAILS_ALL, BEER_LABEL_READS, BEER_COPY_WRITES, BEER_PHOTO_MAX, beerText, beerKey, beerAdminKey, beerIsAdmin, beerAdminPassword } from "./worker.js";
+import familyVotes, { VoteBox, HouseMarks, PlanState, PLAN_ROUTE, PLAN_WRITES, PLAN_MAX_JOBS, PLAN_NEW_JOBS, callerOf, cleanDevice, cleanName, rateStep, ROUTE, KV_PREFIX, IP_NEW_DEVICES, IP_WINDOW_MS, HOUSE_ROUTE, HOUSE_WRITES, HOUSE_MAX_SLUGS, BeerBoard, BEER_ROUTE, BEER_LIVE_ROUTE, BEER_WRITES, BEER_MAX_POURS, BEER_ADMIN_FAILS, BEER_ADMIN_FAILS_ALL, BEER_LABEL_READS, BEER_COPY_WRITES, BEER_PHOTO_MAX, beerText, beerKey, beerAdminKey, beerIsAdmin, beerAdminPassword } from "./worker.js";
+
+// Every request below goes through here, so every answer the test provokes is held to both headers:
+// the one that keeps the family's shared state out of search, and the one that holds a browser to https.
+const marked = r => r.headers.get("x-robots-tag") === "noindex, nofollow"
+  && r.headers.get("strict-transport-security") === "max-age=63072000; includeSubDomains";
+const unmarked = new Set();
+const worker = {
+  async fetch(request, env) {
+    const r = await familyVotes.fetch(request, env);
+    if (!marked(r)) unmarked.add(request.method + " " + new URL(request.url).pathname + " " + r.status + " " + r.headers.get("content-type"));
+    return r;
+  },
+};
 
 // A stand-in admin password, hashed the way the real secret is, with fewer rounds to keep the test quick.
 const TEST_ADMIN_PASSWORD = "selftest admin password";
@@ -729,6 +742,7 @@ check("the house marks never reach the Thanksgiving vote", !("17-savoy-dr" in j.
   const img = await worker.fetch(new Request(b7 + "?photo=secret01"), env7);
   const got = new Uint8Array(await img.arrayBuffer());
   check("the photo reads back as the same image", img.status === 200 && img.headers.get("content-type") === "image/jpeg" && got.length === jpeg.length && got.every((b, i) => b === jpeg[i]));
+  check("a pour's photo carries the noindex and https-only headers", marked(img));
   check("a spare copy of the photo goes to the key-value store", !!kv7.m.get("goldens-guzzlers:live:photo:secret01"));
   const slot7 = env7._beer.get("goldens-guzzlers").storage;
   const spare = kv7.writes;
@@ -780,6 +794,7 @@ check("the house marks never reach the Thanksgiving vote", !("17-savoy-dr" in j.
   check("the snap gets an address of its own for a picture search", /^\d{13}[a-z0-9]{4}$/.test(x.j.snap || ""));
   const snapRes = await worker.fetch(new Request(b8 + "?snap=" + x.j.snap), env8);
   const snapBytes = new Uint8Array(await snapRes.arrayBuffer());
+  check("a snap carries the noindex and https-only headers", snapRes.status === 200 && marked(snapRes));
   check("and that address serves the photo back", snapRes.status === 200 && snapRes.headers.get("content-type") === "image/jpeg" && snapBytes.length === jpeg.length);
   env8.AI.reply = { response: 'Here it is: {"name": "Lake  Fog\\u0007 Pils", "brewery": "Test Brewing", "style": ""}' };
   x = await read(jpeg);
@@ -829,6 +844,19 @@ check("the house marks never reach the Thanksgiving vote", !("17-savoy-dr" in j.
   x = await post9({ op: "stash-edit", opId: id(), sid: "stashren1", name: "" });
   check("a stash entry keeps a name", x.status === 400);
 }
+
+// The two reads the pages poll, and the refusal that builds its own headers.
+{
+  const envH = makeEnv(new FakeKV());
+  const ask = (path, init) => worker.fetch(new Request("https://yesandeverything.com" + path, init), envH);
+  const board = await ask(BEER_ROUTE), planRead = await ask(PLAN_ROUTE);
+  check("a board read carries the noindex and https-only headers", board.status === 200 && marked(board));
+  check("a plan read carries the noindex and https-only headers", planRead.status === 200 && marked(planRead));
+  let last;
+  for (let i = 0; i <= PLAN_WRITES; i++) last = await ask(PLAN_ROUTE, { method: "POST", headers: { "content-type": "application/json", "cf-connecting-ip": "198.51.100.90" }, body: JSON.stringify({ job: "job-office", field: "done", value: i % 2 === 0, set: Date.now() + i }) });
+  check("a too-many-changes answer carries the noindex and https-only headers", last.status === 429 && marked(last) && Number(last.headers.get("retry-after")) > 0);
+}
+check("every answer in this test carried both headers" + (unmarked.size ? ", except: " + [...unmarked].join("; ") : ""), unmarked.size === 0);
 
 if (failed) { console.error(failed + " failed"); process.exit(1); }
 console.log("family-votes self-test passed");

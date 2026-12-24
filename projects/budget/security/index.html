@@ -3,11 +3,11 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Security policy - Yes and... Everything</title>
+<title>Security policy - Yes&amp; Budget</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2306080b'/%3E%3Ctext x='16' y='22' text-anchor='middle' font-family='monospace' font-size='18' font-weight='600' fill='%23ff00ff'%3E%26%3C/text%3E%3C/svg%3E" />
 <meta name="description" content="YesAndBudget consolidated security and privacy policy. Threat model, data inventory, access control, cryptography, consent, deletion, vulnerability management, incident response.">
 <link rel="canonical" href="https://yesandeverything.com/projects/budget/security/" />
-<meta property="og:title" content="Security policy" />
+<meta property="og:title" content="Security policy - Yes&amp; Budget" />
 <meta property="og:description" content="YesAndBudget consolidated security and privacy policy. Threat model, data inventory, access control, cryptography, consent, deletion, vulnerability management, incident response." />
 <meta property="og:type" content="website" />
 <meta property="og:url" content="https://yesandeverything.com/projects/budget/security/" />
@@ -16,7 +16,7 @@
 <meta property="og:image:height" content="630" />
 <meta property="og:site_name" content="yesandeverything" />
 <meta name="twitter:card" content="summary_large_image" />
-<meta name="twitter:title" content="Security policy" />
+<meta name="twitter:title" content="Security policy - Yes&amp; Budget" />
 <meta name="twitter:description" content="YesAndBudget consolidated security and privacy policy. Threat model, data inventory, access control, cryptography, consent, deletion, vulnerability management, incident response." />
 <meta name="twitter:image" content="https://yesandeverything.com/projects/budget/og.png" />
 <meta name="color-scheme" content="dark">
@@ -130,7 +130,7 @@
 <h2>1. Threat model</h2>
 <p>YesAndBudget runs as a single-user desktop application on the consumer's own device. The threats it protects against:</p>
 <ul>
-  <li><strong>Unauthorized network exfiltration of bank data.</strong> Addressed by the no-cloud architecture (D-001): there is no operator-controlled server, no shared backend, no telemetry pipeline. The application's API binds to 127.0.0.1 only (D-006) and refuses connections from any external interface.</li>
+  <li><strong>Unauthorized network exfiltration of bank data.</strong> Addressed by the no-cloud architecture (D-001): no operator-controlled server receives bank data, and there is no shared backend or telemetry pipeline. The application's API binds to 127.0.0.1 only (D-006) and refuses connections from any external interface.</li>
   <li><strong>Credential leakage from version control.</strong> Addressed by gitignoring every credential-bearing file (<code>.plaid-token</code>, <code>data/</code>, <code>.env*</code>) and by static review of every release.</li>
   <li><strong>Accidental data corruption during import.</strong> Addressed by pre-import snapshots and the rollback endpoint that walks every transaction inserted by a batch (D-004, D-007).</li>
   <li><strong>Confused-deputy bugs against the user's data.</strong> Addressed by the D-011 archive-before-delete pattern: switching an account between CSV and Plaid modes archives the displaced rows, never deletes.</li>
@@ -155,14 +155,15 @@
   </tbody>
 </table>
 </div>
-<p>None of this data is transmitted to any operator-controlled server. The only outbound network traffic is to <code>production.plaid.com</code> (HTTPS, TLS 1.2+) under the consumer's Plaid credentials.</p>
+<p>None of the data in this table is transmitted to any operator-controlled server. The application's local server calls two outside hosts, and only when the consumer links a bank. The first is <code>production.plaid.com</code> (HTTPS, TLS 1.2+) under the consumer's Plaid credentials. The second is <code>webhooks.yesandeverything.com</code>, a webhook relay built on Cloudflare Workers, where the application registers each linked bank and collects Plaid's notifications.</p>
+<p>The relay is built to store metadata only: a registration that pairs Plaid's item identifier with a random key (up to one year), a queue of waiting notifications (up to one hour), and a registration counter kept under the caller's network address (up to 20 minutes). It never receives transactions, account records, or Plaid tokens.</p>
 
 <h2>3. Access control</h2>
-<p>There is no shared infrastructure. Access control is delegated to the OS. The application's HTTP server binds to 127.0.0.1 only (D-006). The application does not impose a separate authentication layer on top of OS login by default; the optional in-app passphrase lock (Settings → App lock) provides an additional UI-layer gate when enabled.</p>
+<p>No shared infrastructure holds consumer financial data. Access control is delegated to the OS. The application's HTTP server binds to 127.0.0.1 only (D-006). The application does not impose a separate authentication layer on top of OS login by default; the optional in-app passphrase lock (Settings → App lock) provides an additional UI-layer gate when enabled.</p>
 
 <h2>4. Cryptography</h2>
-<p><strong>In transit:</strong> TLS 1.2+ for all outbound traffic to Plaid. Localhost loopback traffic is plain HTTP because it never traverses any network outside the device.</p>
-<p><strong>At rest:</strong> OS-layer full-disk encryption (BitLocker / FileVault recommended; see the <a href="/projects/budget/pre-install">pre-install checklist</a>). Application-layer encryption via SQLCipher is documented as a future hardening step.</p>
+<p><strong>In transit:</strong> TLS 1.2+ for all outbound traffic to Plaid, and HTTPS for calls to the webhook relay. Localhost loopback traffic is plain HTTP because it never traverses any network outside the device.</p>
+<p><strong>At rest:</strong> OS-layer full-disk encryption (BitLocker / FileVault recommended; see the <a href="/projects/budget/pre-install">pre-install checklist</a>). Application-layer encryption via SQLCipher was built in v0.13.0. It is optional and takes effect only once its migration is run.</p>
 
 <h2>5. Consent</h2>
 <p>Captured at two layers:</p>
@@ -173,10 +174,10 @@
 <p>A first-launch data-use modal presents the consumer with a summary of what the application stores, where, and how to delete it. Acceptance is recorded with a timestamp and the application version.</p>
 
 <h2>6. Deletion and retention</h2>
-<p>The consumer fully controls retention. Per-transaction deletion, per-import rollback, per-Plaid-link unlink, and a Settings "Delete all my data" factory reset are all exposed in the UI. There is no operator-side copy that survives because there is no operator side.</p>
+<p>The consumer fully controls retention. Per-transaction deletion, per-import rollback, per-Plaid-link unlink, and a Settings "Delete all my data" factory reset are all exposed in the UI. No operator-side copy of consumer financial data survives, because none is ever made. The operator side is one component, the webhook relay described in section 2. Unlinking a bank or running the factory reset asks the relay to remove that bank's registration, and a registration the relay could not be asked to remove expires within a year.</p>
 
 <h2>7. Vulnerability management</h2>
-<p>Dependency vulnerabilities are scanned on every pull request via Dependabot and a <code>pnpm audit</code> CI gate. High-severity findings block the release script. Endpoint hardening on each user's installation relies on the platform's built-in tooling: Windows Defender / equivalent endpoint protection, OS-level patch management, and dependency vulnerability scanning.</p>
+<p>Every pull request runs a <code>pnpm audit</code> check that fails on high and critical findings, and the same check runs again each Monday. Dependabot opens dependency updates weekly. The release script does not run the audit: it runs a type check and the test suite, and stops if either fails. Endpoint hardening on each user's installation relies on the platform's built-in tooling: Windows Defender / equivalent endpoint protection, OS-level patch management, and dependency vulnerability scanning.</p>
 
 <h2>8. Incident response</h2>
 <p>If a vulnerability is reported and confirmed, the fix ships in the next release with a CHANGELOG entry. If consumer data exposure is possible, a notice is posted at <a href="/projects/budget/security-notices">security-notices</a> listing affected versions and the recommended user action. If a stored credential has been exposed, rotate it via the relevant dashboard and update <code>.plaid-token</code> accordingly.</p>

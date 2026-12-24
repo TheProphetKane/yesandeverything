@@ -17,10 +17,16 @@ work and a hazard. This script sets them aside first:
   4. runs git pull --rebase --autostash, which now only ever carries
      hand-written files, never a generated one
   5. runs scripts/check-index-state.py and fails if the result is not clean
+  6. in the main hub folder only, projects the status copies it set aside again from
+     their canonical files, and fails if that fails
 
 Anything outside the two generated folders is left to the autostash untouched.
-The next routine tick regenerates the generated files; the backup holds the copies
-this run set aside.
+Step 6 is there because step 3 leaves those copies at their committed text, which can be
+older than canonical, and the next release then stops on them. It names the files instead of
+projecting everything, so a machine whose canonical copies are behind does not roll the
+others back. The projector always writes to the main hub folder, so a linked worktree or
+another --repo skips the step. The next routine tick regenerates the dashboard files; the
+backup holds the copies this run set aside.
 
 Usage: python scripts/pull-safe.py [--repo <folder>] [--remote origin] [--branch main]
 """
@@ -32,6 +38,9 @@ import sys
 import time
 
 GENERATED = ("dashboard/data/", "status/data/")
+# The projector writes to this folder whatever it is run from.
+HUB = r"X:\YesAndEverything"
+PROJECTOR = r"X:\PortfolioOps\scripts\project-status.py"
 
 
 def git(repo, *args, check=False):
@@ -43,6 +52,10 @@ def git(repo, *args, check=False):
         sys.stderr.write(p.stdout + p.stderr)
         sys.exit(p.returncode)
     return p
+
+
+def same_folder(a, b):
+    return os.path.normcase(os.path.realpath(a)) == os.path.normcase(os.path.realpath(b))
 
 
 def main(argv=None):
@@ -90,6 +103,16 @@ def main(argv=None):
     if p.returncode != 0 or post.returncode != 0:
         print("pull-safe: FAILED; the backup above still holds the set-aside copies.")
         return 1
+
+    status = [rel.rsplit("/", 1)[1] for rel in changed if rel.startswith("status/data/") and rel.endswith(".json")]
+    if status and same_folder(repo, HUB):
+        p = subprocess.run([sys.executable, PROJECTOR] + status, capture_output=True, text=True,
+                           encoding="utf-8", errors="replace")
+        sys.stdout.write(p.stdout + p.stderr)
+        if p.returncode != 0:
+            print("pull-safe: FAILED; the pull landed, but the status copies were not projected again. "
+                  "Run python %s %s" % (PROJECTOR, " ".join(status)))
+            return 1
     return 0
 
 

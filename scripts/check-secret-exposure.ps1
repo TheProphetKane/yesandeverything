@@ -27,7 +27,8 @@
 # types .gitattributes names, *.example templates, and any file that cannot be opened,
 # and each one is printed. Pinned by scripts/check-secret-exposure.selftest.mjs.
 #
-# Exit 0 = clean. Exit 2 = a likely secret is tracked.
+# Exit 0 = clean. Exit 2 = a likely secret is tracked, or git could not list the tracked
+# files, or it listed none, because a scan of nothing proves nothing.
 
 $ErrorActionPreference = "Stop"
 Set-Location (Join-Path $PSScriptRoot "..")
@@ -50,7 +51,31 @@ if (Test-Path -LiteralPath ".gitattributes") {
         ForEach-Object { if ($_ -match '^\*(\.[A-Za-z0-9]+)\s+binary\s*$') { $Matches[1] } })
 }
 
-$files = @(git ls-files | Where-Object { $_ })
+# The listing is read as raw UTF-8 with a zero byte after each name. A plain "git ls-files"
+# quotes and escapes an accented name, and Windows PowerShell decodes the unescaped one in the
+# console's own code page; either way the name no longer matches the file on disk.
+$listing = ""
+$fault = $null
+try {
+    $start = New-Object System.Diagnostics.ProcessStartInfo
+    $start.FileName = "git"
+    $start.Arguments = "ls-files -z"
+    $start.WorkingDirectory = (Get-Location).ProviderPath
+    $start.UseShellExecute = $false
+    $start.RedirectStandardOutput = $true
+    $start.StandardOutputEncoding = New-Object System.Text.UTF8Encoding($false)
+    $git = [System.Diagnostics.Process]::Start($start)
+    $listing = $git.StandardOutput.ReadToEnd()
+    $git.WaitForExit()
+    if ($git.ExitCode -ne 0) { $fault = "git could not list the tracked files (exit $($git.ExitCode))" }
+} catch { $fault = "git could not list the tracked files ($($_.Exception.Message))" }
+$files = @($listing.Split([char]0) | Where-Object { $_ })
+if (-not $fault -and $files.Count -eq 0) { $fault = "git lists no tracked file" }
+if ($fault) {
+    Write-Host "check-secret-exposure: FAIL - $fault, so nothing was scanned." -ForegroundColor Red
+    exit 2
+}
+
 $hits = @()
 $skipped = @()
 

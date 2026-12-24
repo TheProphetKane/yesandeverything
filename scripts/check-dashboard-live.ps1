@@ -32,9 +32,11 @@
 #
 #   6. the repository holds no unmerged index entry, unfinished merge or rebase, or
 #      conflict marker in dashboard/data or status/data (check-index-state.py)
-#   7. each deployed Worker matches its source, and the data Worker sends both feeds
-#      with an entity tag and answers 304 to it, so an open tab downloads a feed again
-#      only when it changed
+#   7. the Coiled Guardian, data and family-votes Workers match their sources, and the
+#      data Worker sends both feeds with an entity tag and answers 304 to it, so an open
+#      tab downloads a feed again only when it changed
+#   8. the gate on the two design documents behaves as workers/gated-docs/verify.ps1
+#      expects. That tests what a stranger gets, not whether the Worker matches its source
 #
 # Exit 0 clean, exit 1 listing what failed. Called by the routine watchdog and
 # runnable standalone any time the page looks wrong.
@@ -186,10 +188,18 @@ if ($LASTEXITCODE -ne 0) {
 # check above nor pull-safe.py counts commits. Either side non-zero fails once its oldest
 # commit is older than -MaxUnsyncedHours (default 6): a few hours is a session in flight,
 # a day is a push that never happened. The tracking ref is refreshed first; a failed
-# fetch is noted, and then the counts describe the last known state of origin.
+# fetch is a failure, because the counts then describe the last known state of origin.
+# scripts/check-dashboard-live.selftest.mjs runs the lines between the two markers alone.
+# block:sync:begin
 Push-Location (Split-Path $PSScriptRoot -Parent)
 try {
-  try { & git fetch --quiet origin | Out-Null } catch { $note += "git fetch origin failed: $($_.Exception.Message)" }
+  # A git that ran and failed raises nothing here, so its exit code is read as well.
+  $fetchFault = $null
+  try {
+    & git fetch --quiet origin | Out-Null
+    if ($LASTEXITCODE -ne 0) { $fetchFault = "exit $LASTEXITCODE" }
+  } catch { $fetchFault = $_.Exception.Message }
+  if ($fetchFault) { $fail += "git fetch origin failed ($fetchFault); the counts against origin/main describe the last successful fetch" }
   $lr = (& git rev-list --left-right --count "origin/main...main" | Out-String).Trim()
   if ($LASTEXITCODE -ne 0 -or $lr -notmatch '^(\d+)\s+(\d+)$') {
     $fail += "could not count local main against origin/main (git rev-list said: $lr)"
@@ -222,6 +232,7 @@ try {
 } finally {
   Pop-Location
 }
+# block:sync:end
 
 # ----- Coiled Guardian build stamp ---------------------------------------------
 # deploy.ps1 stamps a hash of the Worker source into the deployed Worker and
@@ -340,6 +351,28 @@ try {
 } catch {
   $fail += "house plan state route does not answer: $($_.Exception.Message)"
 }
+
+# ----- the gate on the design documents ------------------------------------------
+# verify.ps1 ran only at a deploy, so a gate that changed afterwards went unread. It posts one
+# wrong password per document, against an allowance of eight in fifteen minutes, so one run a day
+# is far inside it. It runs in its own process because it ends on exit.
+# block:gate:begin
+$gateCheck = Join-Path $PSScriptRoot "..\workers\gated-docs\verify.ps1"
+$gateFix = "if the source already has the fix, it waits on a deploy, run workers\gated-docs\deploy.ps1"
+if (-not (Test-Path -LiteralPath $gateCheck -PathType Leaf)) {
+  $fail += "workers\gated-docs\verify.ps1 is missing, so nothing checked the gate on the design documents"
+} else {
+  $gateOut = @(& powershell -NoProfile -ExecutionPolicy Bypass -File $gateCheck)
+  $gateExit = $LASTEXITCODE
+  if ($gateExit -eq 0) {
+    $note += "the gate on the design documents passes workers\gated-docs\verify.ps1"
+  } else {
+    $gateFails = @($gateOut | Where-Object { $_ -match '^FAIL\s' })
+    if ($gateFails.Count -eq 0) { $fail += "the design document gate check stopped with exit $gateExit and named no failing check; run workers\gated-docs\verify.ps1" }
+    foreach ($line in $gateFails) { $fail += "design document gate: $($line -replace '^FAIL\s+', ''); $gateFix" }
+  }
+}
+# block:gate:end
 
 # The house search retired on 2026-12-02, when the family had closed and Nick asked for one house site;
 # its scan record, its data and its pages are gone, so nothing here reads them any more.

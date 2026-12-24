@@ -1,0 +1,124 @@
+# -*- coding: utf-8 -*-
+"""Self-test for pull-safe.py.
+
+    python scripts/pull-safe.selftest.py
+
+Every pull runs in a scratch clone of a scratch origin, and a stand-in takes the projector's
+place, because the real one writes to the main hub folder. A pull once left the status copies it
+set aside at their committed text, and the next release stopped on them.
+"""
+import contextlib
+import importlib.util
+import io
+import json
+import os
+import subprocess
+import sys
+import tempfile
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+failed = 0
+
+STAND_IN = """import json, os, sys
+here = os.path.dirname(os.path.abspath(__file__))
+with open(os.path.join(here, "calls.jsonl"), "a", encoding="utf-8") as f:
+    f.write(json.dumps(sys.argv[1:]) + "\\n")
+sys.exit(%d)
+"""
+
+
+def ok(cond, what, detail=""):
+    global failed
+    if cond:
+        print("  ok    " + what)
+        return
+    failed += 1
+    print("  FAIL  " + what + ("\n        " + detail if detail else ""))
+
+
+def git(folder, *args):
+    subprocess.run(["git", "-C", folder, "-c", "user.name=Test", "-c", "user.email=test@example.com",
+                    "-c", "commit.gpgsign=false", "-c", "core.hooksPath=none"] + list(args),
+                   check=True, capture_output=True)
+
+
+def write(folder, rel, text):
+    path = os.path.join(folder, *rel.split("/"))
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with io.open(path, "w", encoding="utf-8", newline="\n") as f:
+        f.write(text)
+
+
+def run(dirty, is_hub=True, code=0, remote="origin", worktree=False):
+    """Pull with the files in `dirty` changed on disk. Returns the exit code, the arguments of each
+    projector call, what was printed, and whether the new commit arrived."""
+    with tempfile.TemporaryDirectory(prefix="yae-pull-safe-", ignore_cleanup_errors=True) as tree:
+        tree = os.path.realpath(tree)
+        first, hub = os.path.join(tree, "first"), os.path.join(tree, "hub")
+        origin = os.path.join(tree, "origin.git")
+        os.makedirs(first)
+        git(first, "init", "-q", "-b", "main")
+        for rel in ("status/data/Alpha.json", "status/data/Beta.json", "dashboard/data/usage.json"):
+            write(first, rel, '{ "n": 1 }\n')
+        git(first, "add", "-A")
+        git(first, "commit", "-q", "-m", "one")
+        git(tree, "clone", "-q", "--bare", first, origin)
+        git(tree, "clone", "-q", origin, hub)
+        write(first, "new.txt", "two\n")
+        git(first, "add", "-A")
+        git(first, "commit", "-q", "-m", "two")
+        git(first, "push", "-q", origin, "main")
+
+        repo = hub
+        if worktree:
+            repo = os.path.join(tree, "linked")
+            git(hub, "worktree", "add", "-q", "-b", "side", repo)
+        for rel in dirty:
+            write(repo, rel, '{ "n": 2 }\n')
+        write(tree, "projector/project-status.py", STAND_IN % code)
+
+        spec = importlib.util.spec_from_file_location("pull_safe", os.path.join(HERE, "pull-safe.py"))
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        mod.HUB = hub if is_hub else os.path.join(tree, "elsewhere")
+        mod.PROJECTOR = os.path.join(tree, "projector", "project-status.py")
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            result = mod.main(["--repo", repo, "--remote", remote])
+        log = os.path.join(tree, "projector", "calls.jsonl")
+        calls = []
+        if os.path.exists(log):
+            with io.open(log, encoding="utf-8") as f:
+                calls = [json.loads(line) for line in f]
+        return result, calls, out.getvalue(), os.path.exists(os.path.join(repo, "new.txt"))
+
+
+STATUS = ["status/data/Alpha.json"]
+
+code, calls, out, pulled = run(STATUS + ["dashboard/data/usage.json"])
+ok(code == 0 and pulled and calls == [["Alpha.json"]],
+   "the status copy set aside is projected again, by name, and nothing else is", "exit %s, calls %s\n%s" % (code, calls, out))
+
+code, calls, out, pulled = run(["status/data/Beta.json", "status/data/Alpha.json"])
+ok(code == 0 and calls == [["Alpha.json", "Beta.json"]], "two status copies go in one call", "exit %s, calls %s\n%s" % (code, calls, out))
+
+for what, dirty in (("only a dashboard file was", ["dashboard/data/usage.json"]), ("nothing was", [])):
+    code, calls, out, pulled = run(dirty)
+    ok(code == 0 and pulled and calls == [], "no projector call when %s set aside" % what, "exit %s, calls %s\n%s" % (code, calls, out))
+
+code, calls, out, pulled = run(STATUS, is_hub=False)
+ok(code == 0 and pulled and calls == [], "no projector call for another repository", "exit %s, calls %s\n%s" % (code, calls, out))
+
+code, calls, out, pulled = run(STATUS, worktree=True)
+ok(code == 0 and pulled and calls == [], "no projector call for a linked worktree of the hub", "exit %s, calls %s\n%s" % (code, calls, out))
+
+code, calls, out, pulled = run(STATUS, code=3)
+ok(code == 1 and pulled and len(calls) == 1 and "FAILED" in out, "a failed projector fails the run", "exit %s, calls %s\n%s" % (code, calls, out))
+
+code, calls, out, pulled = run(STATUS, remote="absent")
+ok(code == 1 and not pulled and calls == [], "a failed pull never reaches the projector", "exit %s, calls %s\n%s" % (code, calls, out))
+
+if failed:
+    print("\nselftest FAILED: %d" % failed)
+    sys.exit(1)
+print("\nselftest passed")

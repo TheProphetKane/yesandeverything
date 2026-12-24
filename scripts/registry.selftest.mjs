@@ -7,6 +7,9 @@
 // on a duplicate, in both fields, and stays quiet on a registry that has none, including the
 // real data/projects.json that importing registry.mjs already loaded once above.
 
+import { existsSync, readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { assertUnique, PROJECTS, stateMismatches } from "./registry.mjs";
 
 let failed = 0;
@@ -49,6 +52,20 @@ is(stateMismatches([{ id: "Gone", stalled: "2026-09-22" }], statusOf).length, 1,
 is(stateMismatches([{ id: "Gone" }], statusOf).length, 1, "and so is one the registry still calls running");
 is(stateMismatches([{ id: "Parked", stalled: "2026-09-20" }], statusOf).length, 1, "and one with another date");
 is(stateMismatches([{ id: "Busy", retired: "2026-01-01" }], statusOf).length, 1, "and one the registry retired on its own");
+
+// stamp-project-registry.mjs writes the Stalled or Retired badge between live:status markers and
+// stops at a page without them, after it has already rewritten the pages before it. A running
+// project's page carries the markers too, so the day it stops is not the day that is found out.
+console.log("every page the stamper may badge carries one status marker");
+const root = join(dirname(fileURLToPath(import.meta.url)), "..");
+const markers = (rel, id) => readFileSync(join(root, rel), "utf8").split(new RegExp(`<!--live:status:${id}-->[^\\n]*?<!--/live-->`)).length - 1;
+for (const p of PROJECTS.filter((x) => x.slug)) {
+  is(markers("index.html", p.id), 1, `index.html has one for ${p.id}`);
+  for (const page of ["index.html", "design.html"]) {
+    const rel = `projects/${p.slug}/${page}`;
+    if (existsSync(join(root, rel))) is(markers(rel, p.id), 1, `${rel} has one for ${p.id}`);
+  }
+}
 
 console.log(failed ? `\n${failed} failure(s)` : "\nselftest passed");
 process.exit(failed ? 1 : 0);

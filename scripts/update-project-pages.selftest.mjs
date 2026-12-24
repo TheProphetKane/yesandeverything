@@ -34,6 +34,8 @@ try {
   w("data/projects.json", JSON.stringify({ projects: [
     { id: "Alpha", slug: "alpha", displayName: "Yes& Alpha", blurb: "the first fixture", ld: { "@type": "WebApplication", applicationCategory: "Fixture" } },
     { id: "Beta", slug: "beta", displayName: "Beta", blurb: "the second fixture", ld: { "@type": "WebApplication", applicationCategory: "Fixture" } },
+    { id: "Gone", slug: "gone", displayName: "Yes& Gone", retired: "2026-01-02", blurb: "a retired fixture", ld: { "@type": "WebApplication" } },
+    { id: "Kept", slug: "kept", displayName: "Yes& Kept", retired: "2026-01-03", blurb: "a retired fixture still served", ld: { "@type": "WebApplication", url: "https://kept.example" } },
   ] }));
   w("status/data/Alpha.json", JSON.stringify({ version: "1.2.3", milestone: { id: "M4", label: "Fixture lock", status: "active" } }));
   w("status/data/Beta.json", JSON.stringify({ version: "v0.9.0", milestone: "Beta polish; a note for whoever keeps it (section 5, ruled 2026-09-22)" }));
@@ -73,6 +75,10 @@ try {
   ok(home.includes("<!--live:milestone:Alpha-->Fixture lock<!--/live-->"), "homepage card carries Alpha's milestone label");
   ok(home.includes("<!--live:milestone:Beta-->Beta polish<!--/live-->"), "homepage card carries Beta's plain-string milestone, without the note behind it");
   ok(/<meta name="description" content="Projects by Kane\. Alpha: the first fixture\./.test(home), "meta description regenerated from the registry");
+  ok(home.includes("Gone (retired): a retired fixture.") && home.includes("Kept (retired): a retired fixture still served."), "the long description says which projects are retired", home);
+  ok(!/(Alpha|Beta) \(retired\)/.test(home), "a running project is not called retired");
+  const parts = JSON.parse(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/.exec(home)[1]).hasPart || [];
+  ok(parts.map((x) => x.name).join() === "Alpha,Beta,Kept", "a retired project with no address is left out of the structured data", parts.map((x) => x.name).join());
 
   const a = r("projects/alpha/index.html");
   ok(a.includes("<!--live:version:Alpha-->v1.2.3<!--/live-->"), "Alpha page carries the version");

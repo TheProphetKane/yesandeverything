@@ -5,7 +5,7 @@
 // four separate hand-maintained literals:
 //
 //   SLUGS       slug -> dashboard id, for the two page scripts
-//   PUBLIC_COPY slug -> {name, blurb, pair, ld}, for the homepage enumerations
+//   PUBLIC_COPY slug -> {name, blurb, pair, retired, ld}, for the homepage enumerations
 //
 // The two browser pages cannot import this, because the site has no build step
 // and every page is self-contained by convention, so stamp-project-registry.mjs
@@ -56,6 +56,7 @@ export const PUBLIC_COPY = Object.fromEntries(
     name: p.displayName.replace(/^Yes& /, ""),
     blurb: p.blurb ?? null,
     ...(p.pair ? { pair: p.pair } : {}),
+    ...(p.retired ? { retired: p.retired } : {}),
     ld: p.ld,
   }]),
 );

@@ -343,7 +343,7 @@
 (function () {
   // Project order on the page. Cards for projects without a JSON render as
   // dashed-border placeholders so it's obvious which dashboards are not yet wired.
-  // Alphabetical by project word. Agents is tracked on this robots-gated status
+  // Alphabetical by project word. Agents is tracked on this noindex status
   // page (completion/health) but stays OFF the public homepage grid per Kane
   // (2026-07-08, revising the 2026-07-06 full delist).
   // REGISTRY:status (stamped from data/projects.json; edit that, run scripts/stamp-project-registry.mjs)
@@ -394,11 +394,33 @@
     if (d < 365) return Math.floor(d / 30) + "mo ago";
     return Math.floor(d / 365) + "y ago";
   }
+  // The Central calendar day, matching the usage collector's buckets.
+  var CENTRAL_DAY = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Chicago", year: "numeric", month: "2-digit", day: "2-digit" });
+  // A bare date is already a day. A moment is printed as its Central day: cut from universal
+  // time, an evening release carried the next day's date (2026-12-23).
   function fmtDate(iso) {
     if (!iso) return null;
+    if (/^\d{4}-\d{2}-\d{2}$/.test(iso)) return iso;
     var d = new Date(iso);
     if (isNaN(d)) return iso;
-    return d.toISOString().slice(0, 10);
+    return CENTRAL_DAY.format(d);
+  }
+  // Everything's version is a commit hash, so only a dotted number takes the v.
+  function fmtVersion(v) { return (/^\d+\./.test(v) ? "v" : "") + v; }
+  // A milestone label opens with the milestone and may go on to a note for whoever keeps the
+  // project. The trim and the repeated-id test are copied from scripts/update-project-pages.mjs,
+  // so this page and the home page print the same words. A milestone may be a bare string.
+  function fmtMilestone(m) {
+    var isObj = m && typeof m === "object";
+    var s = String((isObj ? (m.label || m.name || m.title || m.id) : m) || "").replace(/\s+/g, " ").trim()
+      .split(/;|\.(?= )| \(/)[0].trim().replace(/\.$/, "");
+    if (s.length > 52) s = s.slice(0, 50).replace(/\s+\S*$/, "") + "...";
+    if (!s || !isObj) return s;
+    function flat(x) { return String(x || "").toLowerCase().replace(/[^a-z0-9]/g, ""); }
+    function words(x) { return " " + String(x || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim() + " "; }
+    var said = words(s).indexOf(words(m.status)) >= 0;
+    return (m.id && flat(s).indexOf(flat(m.id)) !== 0 ? m.id + ": " : "") + s
+      + (m.status && !said ? " (" + m.status + ")" : "");
   }
   // Fails CLOSED. A card with no lastReleaseAt, or an unparseable one, used to
   // read as healthy - which is exactly backwards, since a missing timestamp is
@@ -454,20 +476,24 @@
     }
     if (stalled) pillBox.appendChild(el("span", { className: "stalled-pill", text: "stalled " + stalled }));
     if (stale) pillBox.appendChild(el("span", { className: "stale-pill", text: "stale" }));
-    if (data.version) pillBox.appendChild(el("span", { className: "version-pill", text: "v" + data.version }));
+    if (data.version) pillBox.appendChild(el("span", { className: "version-pill", text: fmtVersion(data.version) }));
     head.appendChild(pillBox);
     card.appendChild(head);
 
-    // Meta row: milestone, work-tree, work-queue
+    // Meta row: stale reason, milestone, work-tree, work-queue
     var metaRow = el("div", { className: "meta-row" });
-    if (data.milestone && data.milestone.id) {
+    // A card stale only by this page's own clock has no reason and keeps the bare pill.
+    if (stale && data.stale === true && typeof data.staleReason === "string" && data.staleReason.trim()) {
+      metaRow.appendChild(el("div", null, [
+        el("span", { className: "k", text: "stale" }),
+        el("span", { className: "why", text: data.staleReason.trim() })
+      ]));
+    }
+    var milestoneText = fmtMilestone(data.milestone);
+    if (milestoneText) {
       var milestone = el("div");
       milestone.appendChild(el("span", { className: "k", text: "milestone" }));
-      milestone.appendChild(el("span", {
-        className: "v",
-        text: data.milestone.id + ": " + (data.milestone.label || "")
-              + (data.milestone.status ? " (" + data.milestone.status + ")" : "")
-      }));
+      milestone.appendChild(el("span", { className: "v", text: milestoneText }));
       metaRow.appendChild(milestone);
     }
     if (data.workTreeClean !== undefined) {
@@ -499,8 +525,7 @@
       metaRow.appendChild(wq);
     }
     if (USAGE && USAGE.projects && USAGE.projects[proj.id]) {
-      // Central calendar day, matching the collector's buckets
-      var todayIso = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Chicago", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+      var todayIso = CENTRAL_DAY.format(new Date());
       var tt = 0;
       // Two shapes, because of the fallback above: the lean file is already today, and
       // the full one carries every day and has to be filtered. Reading whichever arrived
@@ -631,11 +656,16 @@
   // A rollup action names a project. Once that project's own status reads zero open
   // actions, the action closed after the rollup ran and the list must not still carry
   // it (four of five did on 2026-09-23). Cross-cutting actions have no project to check.
+  // Zero open can still leave work waiting on a person or a ruling, so an action that names
+  // its finding stays while that finding is in the project's open or deferred list.
   function stillOpenActions(list, byId) {
     return (list || []).filter(function (a) {
       var s = byId && byId[a.project];
       if (!s || !s.barRaise || s.barRaise.actionsOpen == null) return true;
-      return s.barRaise.actionsOpen > 0;
+      if (s.barRaise.actionsOpen > 0) return true;
+      return !!a.id && [].concat(s.barRaise.actions || [], s.barRaise.deferred || []).some(function (x) {
+        return x && x.id === a.id;
+      });
     });
   }
   function renderConstellation(data, byId) {
@@ -669,7 +699,7 @@
     if (cnStale) banner.className += " stale";
     asof.className = "asof" + (cnStale ? " is-stale" : "");
     if (data.generatedAt) {
-      var genDate = String(data.generatedAt).slice(0, 10);
+      var genDate = fmtDate(data.generatedAt);
       asof.textContent = (cnStale ? "stale roll-up, as of " : "as of ") + genDate;
     } else {
       asof.textContent = "generation date unknown";
@@ -721,7 +751,7 @@
     // file. Any copy was taken as today until 2026-11-21: the collector stopped committing it
     // after its run of 2026-10-04, and every card printed that day's tokens as today's for 48
     // days. An older copy now falls back to the full file, which carries every day.
-    var leanToday = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Chicago", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+    var leanToday = CENTRAL_DAY.format(new Date());
     var jobs = [fetchJson("data/constellation.json"),
       fetchJson("../dashboard/data/usage-today.json").then(function (lean) {
         return (lean && lean.day === leanToday) ? lean : fetchJson("../dashboard/data/usage.json");
@@ -740,6 +770,9 @@
       USAGE = results[1] === FAILED ? null : results[1];
       // A kept one-day copy stops standing in for today once the Central day turns.
       if (USAGE && USAGE.day && USAGE.day !== leanToday) USAGE = null;
+      // The full file names no day. One written before today holds no row for today, and its
+      // sum of nothing was printed as zero from midnight until the first sync (2026-12-23).
+      if (USAGE && !USAGE.day && fmtDate(USAGE.generatedAt) !== leanToday) USAGE = null;
       // The registry names the project Scheduler and the usage feed keys it Scheduler. A
       // shim here used to move that key to the old YaS id, which no card asks for, so
       // the Scheduler card lost its tokens-today line (2026-09-23 dashboard audit).
