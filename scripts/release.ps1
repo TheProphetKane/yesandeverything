@@ -184,6 +184,7 @@ try {
         "scripts\check-dashboard-live.selftest.mjs",
         "scripts\audit-dashboard-page.selftest.mjs",
         "scripts\robots.selftest.mjs",
+        "scripts\rotate-gate-phrase.selftest.mjs",
         "scripts\budget-pages.selftest.mjs",
         "workers\gated-docs\src\worker.selftest.mjs"
     )) {

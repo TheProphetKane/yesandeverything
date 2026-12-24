@@ -27,7 +27,7 @@ const start = html.lastIndexOf("<script>") + "<script>".length;
 const script = html.slice(start, html.indexOf("</script>", start)).trimEnd();
 if (!script.endsWith("})();")) throw new Error("the board's script no longer ends the way this test expects");
 const SCRIPT = script.slice(0, -"})();".length) + `
-  globalThis.gg = { UI, LOG, ROSTER, adopt, doVote, newPour, startEdit, saveEdit, saveLogEdit, loadLibrary, poll, renderLog, toggleBringBack, send, setFocus,
+  globalThis.gg = { UI, LOG, ROSTER, adopt, doVote, newPour, startEdit, saveEdit, saveLogEdit, loadLibrary, poll, renderLog, toggleBringBack, send, setFocus, checkBuild,
     get S() { return S; }, get outbox() { return outbox; } };
 })();`;
 
@@ -112,6 +112,7 @@ const openPage = async (server, { storage = new Map(), search = "", online = tru
     FormData: class { constructor(form) { this.f = form.fields; } get(k) { return this.f[k]; } },
     fetch: async (url, init = {}) => {
       if (!page.online) throw new TypeError("Failed to fetch");
+      if (page.site && !String(url).includes("/api/")) return page.site(String(url), init);
       let status = 200, body;
       if (init.method === "POST") [status, body] = server.post(JSON.parse(init.body));
       else if (String(url).includes("view=library")) body = server.library || { boards: {}, marks: { bringBack: {} }, stash: [], years: [2026, server.board.year], libRev: 0 };
@@ -321,6 +322,60 @@ const offlinePour = async page => {
   await settle();
   const votes = [...page.el("#tasters-body").innerHTML.matchAll(/<h3>(\w+)<i>(\d+) votes?<\/i>/g)].map(m => m[1] + m[2]);
   check(votes.includes("Nick1") && votes.includes("Bill1") && votes.includes("AJ0"), "tasters: the 2026 votes are not counted on a 2027 board: " + votes.join(" "));
+}
+
+// A new year opens with no beers, so nobody has a share of the night until one is revealed.
+{
+  const past = night([beer("aaaa", 1, { votes: { Nick: "up", AJ: "down" } })]);
+  const server = makeBoard(night([], { year: 2027 }), { boards: { 2026: past }, marks: { bringBack: {} }, stash: [], years: [2026, 2027], libRev: 0 });
+  const page = await openPage(server);
+  await page.gg.loadLibrary();
+  await settle();
+  const text = () => page.el("#tasters-body").innerHTML;
+  check(!text().includes("tonight's beers earned"), "tasters: a night with no beers gives out shares of it");
+  check(text().includes("Their beers drew 1 thumbs up, 0 sideways and 1 thumbs down."), "tasters: the thumbs a past beer drew went missing on an empty board");
+  server.apply({ op: "pour", pid: "bbbb" });
+  server.apply({ op: "vote", pid: "bbbb", name: "Nick", v: "up" });
+  server.apply({ op: "reveal", pid: "bbbb", name: "Newcomer", brewery: "", style: "", provider: "Bill" });
+  await page.gg.poll();
+  check(text().includes("100% of tonight's beers earned <b>100%</b> of tonight's points, right at their share. Their beers drew 2 thumbs up"), "tasters: the share of the night did not come back with the first beer");
+}
+
+// The page asks for its own address, so an unchanged copy costs no download, and offers only a later
+// one: a copy kept at the edge of the network can be older than the page that is open.
+{
+  const own = "2027-11-25-1800";
+  for (const [served, want] of [["2027-11-25-1801", 1], [own, 0], ["2027-11-24-2359", 0], [null, 0]]) {
+    const asked = [], bars = [];
+    const page = await openPage(makeBoard(night([])), { tree(page, els) {
+      page.find = sel => (sel === 'meta[name="gg-build"]' ? { content: own } : undefined);
+      page.site = async (url, init) => { asked.push([url, init.cache]); return { ok: true, status: 200, text: async () => (served ? `<meta name="gg-build" content="${served}">` : "<p>Not the board</p>") }; };
+      els.get("body").insertAdjacentHTML = (where, markup) => { if (markup.includes('id="update-bar"')) bars.push(markup); };
+    } });
+    await page.gg.checkBuild();
+    check(bars.length === want, `newer page: a page stamped ${own} that read ${served} showed ${bars.length} bars, not ${want}`);
+    check(same(asked, [["./index.html", "no-cache"]]), "newer page: the check asked for " + JSON.stringify(asked));
+  }
+  const stamps = [...html.matchAll(/<meta name="gg-build" content="([^"]*)">/g)].map(m => m[1]);
+  check(stamps.length === 1 && /^\d{4}-\d{2}-\d{2}-\d{4}$/.test(stamps[0]), "newer page: the stamp is not one date and time written year first: " + stamps);
+}
+
+// The title's shimmer ends, so a phone left open is not redrawing it all night.
+{
+  const style = html.slice(html.indexOf("<style>"), html.indexOf("</style>"));
+  const rule = (/^\.title \.shine \{([^}]*)\}/m.exec(style) || [])[1] || "";
+  const runs = (/animation:([^;]*);/.exec(rule) || [])[1] || "";
+  check(/\bshine\b/.test(runs) && /\s[1-9]\d*\s*$/.test(runs) && !/infinite/.test(rule), "title: the shimmer has no end: " + runs.trim());
+}
+
+// The page draws before the font sheet answers, and still gets it with scripts turned off.
+{
+  const sheets = part => (part.match(/<link\b[^>]*>/g) || []).filter(l => l.includes("fonts.googleapis.com/") && /rel="stylesheet"/.test(l));
+  const outside = sheets(html.replace(/<noscript>[\s\S]*?<\/noscript>/g, ""));
+  const inside = (html.match(/<noscript>[\s\S]*?<\/noscript>/g) || []).flatMap(sheets);
+  const address = l => /href="([^"]*)"/.exec(l)[1];
+  check(outside.length === 1 && outside.every(l => /media="print"/.test(l) && /onload="this\.media='all'"/.test(l)), "fonts: a slow font sheet holds the page blank: " + outside);
+  check(inside.length === 1 && !/media=/.test(inside[0]) && address(inside[0]) === address(outside[0]), "fonts: a page with scripts turned off does not get the same sheet");
 }
 
 // A late read from the old year is ignored on the real board and taken on the test board.

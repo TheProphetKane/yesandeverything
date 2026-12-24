@@ -201,6 +201,15 @@ await group("data signature", () => {
   const after = at("2026-12-24T06:01:00Z");
   check(after !== before, "midnight Central rebuilds the card and the strip");
   check(at("2026-12-24T09:01:00Z") !== after, "a probe reading past its limit rebuilds the card");
+  // a small file that missed the first load has to redraw the card when it comes
+  let sig = at("2026-12-24T05:58:00Z");
+  for (const [name, stamp] of [["trend", "2026-12-24T03:27:01Z"], ["trend", "2026-12-24T07:27:01Z"], ["backfill", "2026-06-11T20:40:41Z"]]) {
+    LAST[name] = { generatedAt: stamp };
+    const next = p.run("dataSig()");
+    check(next !== sig, "a " + name + " file made at " + stamp + " rebuilds the card");
+    check(p.run("dataSig()") === next, "and the same one again does not");
+    sig = next;
+  }
 });
 
 // 5. The week is seven calendar days, a streak breaks on a gap, and the titles go where they belong.
@@ -783,6 +792,170 @@ await group("the enlarged lens grid", () => {
   check(shows("lg-full", 401) && !shows("lg-tag", 401) && !shows("lg-full", 400) && shows("lg-tag", 400), "the short name takes the full one's place in the narrow column");
   const f = fnText("openLensBig");
   check(/className: "lensgrid big"/.test(f) && !/grid\.style/.test(f) && /className: "lg-lab", title: p\.displayName/.test(f), "the grid is laid out by the stylesheet and each row's title is its full name");
+});
+
+// 33. The real feeds under the real refresh. A static file stands in for the Worker, and it can be
+//     hours older than the figures the board holds, so it must not replace them or pass for a refresh.
+const feedsWorld = () => {
+  const p = makeWorld("2026-12-23T20:10:00Z", { LAST: null, renders: 0, PROJECTS: [{ id: "Gnosis" }, { id: "Rising" }], CustomEvent: class {}, location: { hostname: "yesandeverything.com", protocol: "https:" }, AbortController });
+  const limits = p.limits = new Map();
+  let id = 0;
+  p.world.setTimeout = (fn, ms) => { limits.set(++id, { fn, ms }); return id; };
+  p.world.clearTimeout = (n) => { limits.delete(n); };
+  p.world.renderAll = () => { p.world.renders++; };
+  p.world.window.dispatchEvent = () => {};
+  p.worker = {}; p.files = {}; p.asked = [];
+  // an answer is a value, null for a refusal, or "never"; "body never" answers and then stalls
+  p.world.fetch = (url, opts) => {
+    const name = /([\w-]+)\.json/.exec(url)[1], from = url.startsWith("https://usage.") ? p.worker : p.files, answer = from[name];
+    p.asked.push(name);
+    const never = () => new Promise((_, no) => opts.signal.addEventListener("abort", () => no(new Error("aborted"))));
+    if (answer === "never") return never();
+    return Promise.resolve({ ok: answer != null, status: answer == null ? 503 : 200, headers: { get: () => null }, json: () => (answer === "body never" ? never() : Promise.resolve(JSON.parse(JSON.stringify(answer)))) });
+  };
+  p.go = async () => { const done = p.run("refresh()"); await settle(); return done; };
+  p.banner = () => { const n = p.world.$("error-banner"); return n.style.display === "flex" ? n.textContent : ""; };
+  p.stamp = () => p.world.$("last-refreshed").textContent;
+  p.run(cut("focus-keep")); p.run(cut("feeds")); p.run(cut("refresh"));
+  return p;
+};
+const usageAt = (generatedAt, n) => ({ generatedAt, projects: { Gnosis: { n } } });
+const small = { backfill: { b: 1 }, constellation: { c: 1 }, "health-trend": { t: 1 } };
+await group("the static copy", async () => {
+  const p = feedsWorld();
+  p.worker = { usage: usageAt("2026-12-23T20:07:00Z", 2), statuses: { Gnosis: { version: "2" }, Rising: { version: "9" } }, queue: { private: true } };
+  p.files = { ...small, usage: usageAt("2026-12-23T14:23:00Z", 1), Gnosis: { version: "1" } };
+  const live = p.worker, held = () => p.world.LAST.usage.projects.Gnosis.n;
+  await p.go();
+  check(held() === 2 && p.banner() === "" && /^refreshed /.test(p.stamp()), "a Worker that answers is a good refresh (" + p.banner() + ")");
+  p.world.$("last-refreshed").textContent = "earlier";
+  p.worker = {};
+  await p.go();
+  check(held() === 2, "an older static copy does not replace the figures the board holds");
+  check(p.world.LAST.statuses.Rising && p.world.LAST.statuses.Rising.version === "9", "a project whose static file fails keeps its held status");
+  check(/the live feed did not answer/.test(p.banner()) && /usage is as of Dec 23, /.test(p.banner()) && /project statuses come from the site's own copy/.test(p.banner()), "the banner says so, and when the figures were made (" + p.banner() + ")");
+  check(p.stamp() === "earlier", "and the refreshed time is left alone (" + p.stamp() + ")");
+  const alert = p.world.$("error-banner").kids[0];
+  p.w.now += 3600000;
+  await p.go();
+  check(p.world.$("error-banner").kids[0] === alert, "an hour of the same outage reads the banner out once");
+  p.files.usage = usageAt("2026-12-23T21:00:00Z", 3);
+  await p.go();
+  check(held() === 3, "a static copy later than the held figures is taken");
+  p.worker = { ...live, usage: usageAt("2026-12-23T20:30:00Z", 4), statuses: { Gnosis: { version: "3" } } };
+  await p.go();
+  check(held() === 4, "an answer from the Worker wins whatever its time");
+  check(!("Rising" in p.world.LAST.statuses), "a project the Worker withdraws goes");
+  check(p.banner() === "" && /^refreshed /.test(p.stamp()), "and the banner clears");
+  p.worker = { ...live, statuses: null };
+  await p.go();
+  check(/^Refresh failed: the live feed did not answer, so project statuses come/.test(p.banner()), "one feed on its static copy names that one alone (" + p.banner() + ")");
+  // a first visit has nothing to keep, so it draws the copy and says what it is
+  const first = feedsWorld();
+  first.files = { ...small, usage: usageAt("2026-12-23T14:23:00Z", 1), Gnosis: { version: "1" } };
+  await first.go();
+  check(first.world.LAST.usage.projects.Gnosis.n === 1 && /as of Dec 23, /.test(first.banner()) && first.stamp() === "", "a first load on the static copy draws it under the banner (" + first.banner() + ")");
+});
+
+// 34. A request that never answers is given up after twenty seconds, its body included.
+await group("a stalled request", async () => {
+  for (const stall of ["never", "body never"]) {
+    const p = feedsWorld();
+    p.worker = { usage: usageAt("2026-12-23T20:07:00Z", 2), statuses: { Gnosis: {} }, queue: { private: true } };
+    p.files = { ...small, backfill: stall };
+    p.run("refresh()"); await settle();
+    check(p.world.renders === 0 && p.limits.size === 1, "only the stalled request (" + stall + ") still has its limit running (" + p.limits.size + ")");
+    check([...p.limits.values()].every((t) => t.ms === 20000), "the limit is twenty seconds");
+    [...p.limits.values()].forEach((t) => t.fn());
+    await settle();
+    check(p.world.renders === 1 && p.world.LAST.usage && p.world.LAST.backfill === null && /^refreshed /.test(p.stamp()), "the rest of the board draws without it (" + stall + ")");
+    check(p.limits.size === 0, "and no limit is left behind");
+  }
+  const p = feedsWorld();
+  p.worker = { usage: "never", statuses: { Gnosis: {} }, queue: { private: true } };
+  p.files = { ...small, usage: usageAt("2026-12-23T14:23:00Z", 1) };
+  p.run("refresh()"); await settle();
+  [...p.limits.values()].forEach((t) => t.fn()); await settle();
+  check(p.world.LAST && p.world.LAST.usage.projects.Gnosis.n === 1 && /did not answer/.test(p.banner()), "a Worker that stalls falls back to the static copy and says so");
+});
+
+// 35. The health view tells a history that did not load from one with no rows.
+await group("an empty health view", () => {
+  const p = makeWorld("2026-12-23T18:00:00Z", { DAYS: 30, LAST: { trend: null } });
+  p.run(fnText("trendSeries")); p.run(fnText("buildHealth"));
+  const words = () => p.run("buildHealth('ALL')").textContent;
+  check(/^the health history did not load/.test(words()), "a file that did not come is said to have not loaded (" + words() + ")");
+  p.world.LAST.trend = { generatedAt: "2026-12-23T18:00:00Z", rows: [] };
+  check(/^no health history yet for this scope/.test(words()), "a file with no rows says there is no history yet (" + words() + ")");
+});
+
+// 36. A step of the scan line writes transforms alone and reads no size, so it lays nothing out.
+await group("the scan line", () => {
+  const observers = [];
+  const make = (over = {}) => {
+    const drawing = { isConnected: true, get clientHeight() { throw new Error("a step read clientHeight"); }, get clientWidth() { throw new Error("a step read clientWidth"); } };
+    const flat = (y) => ({ getTotalLength: () => 640, getPointAtLength: (at) => ({ x: at, y }) });
+    const p = makeWorld("2026-12-23T18:00:00Z", { W: 640, H: 130, SCAN_MS: 7000, REDUCED: false, svg: drawing, wrap: new Node("div"), plot: new Node("div"), upPathEl: flat(13), dnPathEl: flat(65), steps: [], ...over });
+    p.world.idleEach = (fn) => { p.world.steps.push(fn); };
+    p.world.ResizeObserver = p.world.window.ResizeObserver = class { constructor(fn) { this.fn = fn; this.on = null; observers.push(this); } observe(n) { this.on = n; } disconnect() { this.on = null; } };
+    p.run(cut("scan"));
+    return p;
+  };
+  const p = make(), [step] = p.world.steps, watch = observers[0], size = (width, height) => watch.fn([{ contentRect: { width, height } }]);
+  const line = p.world.plot.kids[0], [out, up] = p.world.wrap.kids;
+  check(p.world.steps.length === 1 && watch.on === p.world.svg, "the step is on the idle clock and the drawing's size is watched");
+  check(parseFloat(line.style.top) / 100 * 130 === 4 && Math.abs(parseFloat(line.style.height) / 100 * 130 - 110) < 1e-9, "the line runs from 4 to 114 of the drawing's 130, as it did");
+  const fixed = JSON.stringify([line.style, out.style, up.style]);
+  check(step(0) !== false && JSON.stringify([line.style, out.style, up.style]) === fixed, "a step before the first size waits");
+  size(1280, 260);
+  // from here on any write but a transform is a fault
+  const wrote = new Set();
+  for (const n of [line, out, up]) n.style = new Proxy(n.style, { set(t, k, v) { wrote.add(k); t[k] = v; return true; } });
+  step(3500);
+  check(line.style.transform === "translateX(640.00px) translateX(-50%)", "half way through, the line is half way across (" + line.style.transform + ")");
+  check(out.style.transform === "translate(640.00px, 130.00px) translate(-50%, -50%)" && up.style.transform === "translate(640.00px, 26.00px) translate(-50%, -50%)", "each dot is centred on its own curve (" + out.style.transform + ")");
+  size(640, 390); step(1750);
+  check(out.style.transform === "translate(160.00px, 195.00px) translate(-50%, -50%)", "a resized chart moves the dots to match (" + out.style.transform + ")");
+  check([...wrote].join() === "transform", "a step writes nothing but transforms (" + [...wrote].join() + ")");
+  p.world.svg.isConnected = false;
+  check(step(1800) === false && watch.on === null, "a chart that is rebuilt drops its step and its observer");
+  check(make({ REDUCED: true }).world.steps.length === 0 && observers.length === 1, "reduced motion has neither");
+  check(winner([".flow .scan"], "background", 1920) === "rgba(255,102,255,0.45)" && winner([".flow .scan"], "width", 1920) === "1px", "the line keeps its colour and is one pixel wide");
+  check(winner([".flow .scan"], "position", 1920) === "absolute" && winner([".flow .rdot"], "left", 1920) === "0" && winner([".flow .rdot"], "top", 1920) === "0", "the boxes start from the drawing's corner");
+  check(winner([".flow .scan"], "z-index", 1920) === null && winner([".flow .rdot"], "z-index", 1920) === "2", "the line stays under the labels and the dots");
+});
+
+// 37. A radar value never prints on its project's name.
+await group("radar values", () => {
+  const listed = /var PROJECTS = (\[[\s\S]*?\n  \]);/.exec(html);
+  const p = makeWorld("2026-12-23T18:00:00Z", { PROJECTS: vm.runInNewContext(listed[1]), FILTER: "ALL", REDUCED: true, VERDICT_APPROX: {}, inFilter: () => true });
+  p.world.svgEl = (tag, attrs) => { const n = p.world.el(tag, attrs); Object.defineProperty(n, "lastChild", { get: () => n.kids[n.kids.length - 1] || null }); return n; };
+  for (const name of ["nameSwatch", "radarVals", "valueOnName", "radarSvg"]) p.run(fnText(name));
+  const tags = p.world.PROJECTS.map((x) => x.tag);
+  const drawn = (pct) => {
+    p.world.st = Object.fromEntries(p.world.PROJECTS.map((x) => [x.id, { completion: { pct } }]));
+    const drawing = p.run("radarSvg(st, 300, 'small').svg").kids, texts = drawing.filter((k) => k.tag === "text"), n = (t, k) => Number(t.getAttribute(k));
+    // a box a little inside the drawn letters: six tenths of the size a character, seven tenths tall
+    const box = (t) => { const w = t.textContent.length * n(t, "font-size") * 0.3; return { t: t.textContent, x: n(t, "x"), y: n(t, "y"), l: n(t, "x") - w, r: n(t, "x") + w, top: n(t, "y") - n(t, "font-size") * 0.7, b: n(t, "y") }; };
+    const swatches = drawing.filter((k) => k.tag === "rect").map((k) => ({ t: "a swatch", l: n(k, "x"), r: n(k, "x") + n(k, "width"), top: n(k, "y"), b: n(k, "y") + n(k, "height") }));
+    return { swatches, names: texts.filter((t) => tags.includes(t.textContent)).map(box), values: texts.filter((t) => t.textContent === String(pct)).map(box) };
+  };
+  const meets = (a, b) => a.l < b.r && b.l < a.r && a.top < b.b && b.top < a.b;
+  const faults = [];
+  for (let pct = 1; pct <= 100; pct++) {
+    const { names, values, swatches } = drawn(pct);
+    if (names.length < 8 || values.length !== names.length) faults.push(pct + ": " + names.length + " names, " + values.length + " values");
+    for (const v of values) for (const m of [...names, ...swatches]) if (meets(v, m)) faults.push(pct + " on " + m.t);
+  }
+  check(faults.length === 0, "no score from 1 to 100 lands on a name (" + faults.slice(0, 6).join(", ") + ")");
+  const out = (v) => Math.hypot(v.x - 150, v.y - 3 - 150), near = (a, b) => Math.abs(a - b) < 0.01;
+  check(drawn(50).values.every((v) => near(out(v), 54 + 12)), "a middling score keeps its place 12 past its point");
+  check(drawn(100).values.every((v) => out(v) < 108), "a score of 100 is drawn inside its point");
+});
+
+// 38. Rules, variables, and a function that nothing used are gone.
+await group("nothing dead", () => {
+  for (const name of ["fTok", "upKey", "dnKey", "lenscols", "today-pulse", "tpulse", "kextra"]) check(!new RegExp("(?<![\\w-])" + name + "(?![\\w-])").test(html), name + " is gone from the page");
 });
 
 if (failed) { console.log(failed + " failed"); process.exit(1); }

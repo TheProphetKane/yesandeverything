@@ -820,6 +820,71 @@ export function beerLibApply(lib, op, now) {
   return { lib: { marks, stash }, changed: true };
 }
 
+// Whether a stash entry came off the list for this pour. An entry marked before entries kept the
+// pour's id has only the year and the pour's number, and a number can be used again after a remove,
+// so that one has to be the same beer too.
+function beerStashHolds(s, pour, year) {
+  if (!s.pouredYear) return false;
+  if (s.pouredId) return s.pouredId === pour.id;
+  return s.pouredYear === year && s.pouredPour === pour.n && beerKey(s.name, s.brewery) === beerKey(pour.name, pour.brewery);
+}
+
+// What a change to the board does to the beer log's lists. A first reveal takes the oldest waiting
+// match off the stash. A pour that turns out to be another beer puts its entry back and takes the
+// right one, and its bring-back mark or ban goes with it once no revealed pour in any year is still
+// the old beer. A pour that leaves the board puts its entry back. Banning is the admin's, so only
+// the admin's own edit takes a ban off the old name. Pure, like beerApply. was and now are the
+// year's board before and after, others the boards of every other year.
+export function beerLibFollow(lib, was, now, op, year, others, byAdmin) {
+  const stash = (lib.stash || []).map(s => ({ ...s }));
+  const marks = {
+    bringBack: { ...((lib.marks && lib.marks.bringBack) || {}) },
+    banned: { ...((lib.marks && lib.marks.banned) || {}) },
+  };
+  let changed = false;
+  const release = pour => {
+    for (const s of stash) if (beerStashHolds(s, pour, year)) {
+      delete s.pouredYear;
+      delete s.pouredPour;
+      delete s.pouredId;
+      changed = true;
+    }
+  };
+  if (op.op === "remove" || op.op === "clear") {
+    for (const p of was.pours) if (!now.pours.some(x => x.id === p.id)) release(p);
+  } else if (op.op === "reveal" || op.op === "edit") {
+    const before = was.pours.find(p => p.id === op.pid), after = now.pours.find(p => p.id === op.pid);
+    if (!before || !after) return { lib, changed: false };
+    const from = before.revealed ? beerKey(before.name, before.brewery) : null, to = beerKey(after.name, after.brewery);
+    if (from === to) return { lib, changed: false };
+    if (from !== null) release(before);
+    const waiting = stash.find(s => !s.pouredYear && beerKey(s.name, s.brewery) === to);
+    if (waiting) {
+      waiting.pouredYear = year;
+      waiting.pouredPour = after.n;
+      waiting.pouredId = after.id;
+      changed = true;
+    }
+    const kept = from === null || [now, ...others].some(b => b.pours.some(p => p.revealed && beerKey(p.name, p.brewery) === from));
+    if (!kept) {
+      const words = { name: after.name, brewery: after.brewery, style: after.style };
+      const ban = marks.banned[from], star = marks.bringBack[from];
+      if (ban) {
+        if (!marks.banned[to]) { marks.banned[to] = { ...ban, ...words }; changed = true; }
+        if (byAdmin) { delete marks.banned[from]; changed = true; }
+        // A banned beer never comes back.
+        if (marks.bringBack[to]) { delete marks.bringBack[to]; changed = true; }
+      }
+      if (star) {
+        delete marks.bringBack[from];
+        if (!marks.bringBack[to] && !beerBanHit(marks.banned, after.name, after.brewery)) marks.bringBack[to] = { ...star, ...words };
+        changed = true;
+      }
+    }
+  }
+  return changed ? { lib: { marks, stash }, changed } : { lib, changed };
+}
+
 // Text from the page: no control characters, one space at a time, cut to a length.
 export function beerText(raw, max) {
   if (typeof raw !== "string") return "";
@@ -1358,20 +1423,14 @@ export class BeerBoard {
       }
       if (out.archive || out.removed) await this.storage.put("seq", seq);
       await this.storage.put("board:" + m.year, out.board);
-      // A revealed beer that was waiting in someone's stash comes off it as poured.
-      if (op.op === "reveal" || op.op === "edit") {
-        const p = out.board.pours.find(x => x.id === op.pid);
-        const lib = await this.lib();
-        let moved = false;
-        if (p) for (const s of lib.stash) {
-          if (!s.pouredYear && beerKey(s.name, s.brewery) === beerKey(p.name, p.brewery)) {
-            s.pouredYear = m.year;
-            s.pouredPour = p.n;
-            moved = true;
-          }
-        }
-        if (moved) {
-          await this.storage.put("stash", lib.stash);
+      // The stash, the bring-back marks and the bans follow what a pour turned out to be.
+      if (op.op === "reveal" || op.op === "edit" || op.op === "remove" || op.op === "clear") {
+        const others = [];
+        for (const y of m.years) if (y !== m.year) others.push(await this.board(y));
+        const next = beerLibFollow(await this.lib(), board, out.board, op, m.year, others, fixByAdmin);
+        if (next.changed) {
+          await this.storage.put("marks", next.lib.marks);
+          await this.storage.put("stash", next.lib.stash);
           m.libRev++;
           await this.storage.put("meta", m);
         }

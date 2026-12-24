@@ -70,12 +70,17 @@ function isValidNote(n) {
 // the next put would overwrite it; it logs the key and fails the request the same way.
 class StoreUnavailable extends Error {}
 
-async function readStored(env, key) {
-  let text;
-  try { text = await env.GATED_DOCS.get(key); } catch (err) {
+// The get alone, for the pages and the author's script, which are not JSON, and for the marks,
+// where a value that does not parse reads as an empty list because nothing here writes them back.
+async function readRaw(env, key) {
+  try { return await env.GATED_DOCS.get(key); } catch (err) {
     console.error(`[gate] coiled-guardian: read of ${key} failed: ${err && err.message}`);
     throw new StoreUnavailable(key);
   }
+}
+
+async function readStored(env, key) {
+  const text = await readRaw(env, key);
   if (text === null || text === undefined) return null;
   try { return JSON.parse(text); } catch {
     console.error(`[gate] coiled-guardian: stored value at ${key} does not parse; refusing to overwrite it`);
@@ -414,7 +419,7 @@ const handlers = {
     // The author's layer: its script, and the marks and verdicts for one chapter. Each branch
     // opens only on the author's session, so for anyone else these paths are unknown ones.
     if (rest === "/api/author.js" && isAuthor(role) && request.method === "GET") {
-      const js = (await env.GATED_DOCS.get(AUTHOR_JS_KEY)) || "";
+      const js = (await readRaw(env, AUTHOR_JS_KEY)) || "";
       return html(js, 200, docHeaders({ "content-type": "text/javascript; charset=utf-8" }));
     }
     if (rest === "/api/marks" && isAuthor(role)) {
@@ -425,8 +430,9 @@ const handlers = {
         if (!MARK_BOOK.test(book) || book === "review" || !MARK_CHAPTER.test(chapter)) {
           return html('{"error":"which chapter"}', 400, jsonHeaders);
         }
+        const stored = await readRaw(env, marksKey(book, chapter));
         let marks;
-        try { marks = JSON.parse(await env.GATED_DOCS.get(marksKey(book, chapter))); } catch { marks = null; }
+        try { marks = JSON.parse(stored); } catch { marks = null; }
         if (!Array.isArray(marks)) marks = [];
         const all = (await readVerdicts(env)).verdicts;
         const mine = book + ":" + chapter + ":";
@@ -597,7 +603,7 @@ const handlers = {
       if (!key) {
         return through ? html(loginPage(BOOK), 200, loginHeaders()) : html("Not found", 404, docHeaders());
       }
-      const body = await env.GATED_DOCS.get(key);
+      const body = await readRaw(env, key);
       return body ? html(body, 200, docHeaders()) : notPublished(key);
     }
 
@@ -628,7 +634,7 @@ const handlers = {
       return html("Not found", 404, docHeaders());
     }
 
-    const body = await env.GATED_DOCS.get(key);
+    const body = await readRaw(env, key);
     if (!body) return notPublished(key);
 
     // The author's chapter page carries his layer's script tag, added here and nowhere else.

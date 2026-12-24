@@ -235,20 +235,6 @@
       color: var(--fg-2);
     }
 
-    .traffic {
-      display: flex;
-      gap: 6px;
-      margin-right: 8px;
-    }
-    .traffic span {
-      width: 11px; height: 11px;
-      border-radius: 50%;
-      display: inline-block;
-    }
-    .traffic span:nth-child(1) { background: #ff5f57; }
-    .traffic span:nth-child(2) { background: #febc2e; }
-    .traffic span:nth-child(3) { background: #28c840; }
-
     .titlebar .path {
       font-family: var(--mono);
       letter-spacing: -0.01em;
@@ -659,19 +645,6 @@
     .status.retired  { color: var(--fg-2); }
     .status.stalled  { color: var(--bad); }
 
-    .meta-link {
-      color: var(--accent);
-      text-decoration: none;
-      border-bottom: 1px dashed var(--accent-dim);
-      transition: color 160ms ease, border-color 160ms ease;
-    }
-    .meta-link:hover {
-      color: var(--accent-hot);
-      border-bottom-color: var(--accent);
-    }
-    .meta-link.cyan { color: var(--cyan); border-bottom-color: rgba(2, 164, 211, 0.4); }
-    .meta-link.cyan:hover { color: #7fd6ee; border-bottom-color: var(--cyan); }
-
     /* Project action buttons */
     .project-actions {
       display: flex;
@@ -707,17 +680,6 @@
     .btn:focus-visible {
       outline: 2px solid var(--accent);
       outline-offset: 2px;
-    }
-    .btn.cyan {
-      color: var(--cyan);
-      background: rgba(2, 164, 211, 0.06);
-      border-color: rgba(2, 164, 211, 0.4);
-    }
-    .btn.cyan:hover {
-      color: var(--ink-0);
-      background: var(--cyan);
-      border-color: var(--cyan);
-      box-shadow: 0 0 18px var(--cyan-glow);
     }
 
     /* Sparkline mini-viz (one per card, decorative) */
@@ -2345,7 +2307,9 @@
       }
 
       // ---- Mouse-tracked spotlight on the page bg ------------------------
-      if (!reduceMotion && !touchDevice) {
+      // The position is set on the one layer that reads it. On the root it restyled every element.
+      const bgSpot = document.querySelector('.bg-spot');
+      if (bgSpot && !reduceMotion && !touchDevice) {
         let rafPending = false;
         let mx = window.innerWidth * 0.5;
         let my = window.innerHeight * 0.3;
@@ -2355,8 +2319,8 @@
           if (!rafPending) {
             rafPending = true;
             requestAnimationFrame(() => {
-              document.documentElement.style.setProperty('--mouse-x', mx + 'px');
-              document.documentElement.style.setProperty('--mouse-y', my + 'px');
+              bgSpot.style.setProperty('--mouse-x', mx + 'px');
+              bgSpot.style.setProperty('--mouse-y', my + 'px');
               rafPending = false;
             });
           }

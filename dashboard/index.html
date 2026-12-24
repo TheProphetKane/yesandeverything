@@ -344,7 +344,6 @@
   }
   .lenskey { display: flex; gap: 10px; flex-wrap: wrap; font-size: 10px; color: var(--fg-3); margin-top: 6px; }
   .lenskey i { display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-right: 4px; vertical-align: -1px; font-style: normal; }
-  .lenscols { display: flex; gap: 2px; margin-top: 8px; }
   .lenscol-lab { font-size: 10px; color: var(--fg-2); writing-mode: vertical-rl; transform: rotate(180deg); white-space: nowrap; height: 132px; text-align: right; }
   .lensdomain { margin-top: 14px; }
   .lensdomain .ld-row { border-top: 1px solid var(--ink-2); padding: 6px 0; display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
@@ -470,12 +469,11 @@
      (preserveAspectRatio none) would squash circles into ovals */
   .flow .rdot {
     position: absolute; width: 10px; height: 10px; border-radius: 50%;
-    transform: translate(-50%, -50%); pointer-events: none; z-index: 2;
+    left: 0; top: 0; transform: translate(-50%, -50%); pointer-events: none; z-index: 2;
     border: 1.5px solid var(--ink-0); /* dark ring so the dot reads as sitting on top of the line */
   }
   .flow .rdot.small { width: 9px; height: 9px; }
-  .today-pulse { animation: tpulse 2.2s ease-in-out infinite; }
-  @keyframes tpulse { 0%, 100% { opacity: 0.9; } 50% { opacity: 0.35; } }
+  .flow .scan { position: absolute; left: 0; width: 1px; background: rgba(255,102,255,0.45); pointer-events: none; }
   .flow .xhair { position: absolute; top: 0; bottom: 18px; width: 1px; background: var(--fg-2); opacity: 0; pointer-events: none; }
   .flow .snap { position: absolute; width: 7px; height: 7px; border-radius: 50%; opacity: 0; pointer-events: none; transform: translate(-50%, -50%); }
   .flow .snap.si { background: var(--cyan-hot); box-shadow: 0 0 8px var(--cyan-glow); }
@@ -711,7 +709,6 @@
     .glass { padding: 16px 16px 20px; }
     .stat-grid { grid-template-columns: 1fr; }
     .bigstat .bnum { font-size: 30px; }
-    .keyrow .kextra { display: none; }
     .keyrow .kname { width: 110px; }
     .readouts { grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); }
     .gauges { gap: 16px; }
@@ -734,7 +731,7 @@
   }
 
   @media (prefers-reduced-motion: reduce) {
-    .live-dot, .ring-spin, .ring-spin2, .ticker .tk, .today-pulse,
+    .live-dot, .ring-spin, .ring-spin2, .ticker .tk,
     .spot-inner, .total::after, .overlay, .glass, .glass-body > *, .bigstat, .keyrow, .rel-row,
     .mini .msub, .ghost.swap, .total .num.bump, .spot-head .name .pdot.hot { animation: none !important; }
     .strip .mini { transition: none !important; }
@@ -1594,8 +1591,13 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
   // request is still unique and still no-store, so nothing between here and the
   // worker can answer it from a cache, and the worker still decides whether
   // anything changed rather than a timer deciding for it.
+  /* (feeds:start) */
   var ETAGS = {};
   var LAST_BODY = {};
+  // A request that never answers held every other feed back, because a refresh draws once all of
+  // them are in. Twenty seconds is long enough for a slow phone, and a stalled feed's fallback
+  // still ends inside the minute timer.
+  var FETCH_LIMIT = 20000;
 
   function fetchJson(path) {
     // Cache-bust: GitHub Pages' CDN can serve a stale data file even when the
@@ -1604,6 +1606,9 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
     var bust = (path.indexOf("?") < 0 ? "?" : "&") + "t=" + Date.now();
     var opts = { cache: "no-store" };
     if (ETAGS[path]) opts.headers = { "If-None-Match": ETAGS[path] };
+    var stop = new AbortController();
+    opts.signal = stop.signal;
+    var limit = setTimeout(function () { stop.abort(); }, FETCH_LIMIT);
     return fetch(path + bust, opts).then(function (r) {
       // Nothing changed: the worker sent no body, and the one held here is the
       // answer. A 304 with nothing held is treated as a miss rather than as an
@@ -1616,15 +1621,19 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
       return r.json().then(function (j) {
         if (tag && j != null) { ETAGS[path] = tag; LAST_BODY[path] = j; }
         return j;
-      }).catch(function () { return null; });
-    }).catch(function () { return null; });
+      });
+    }).catch(function () { return null; }).then(function (j) {
+      clearTimeout(limit); // only now, so the limit covers the body as well as the first answer
+      return j;
+    });
   }
   // Live data is served by the usage-yesandeverything Worker (KV-backed): it updates
   // in seconds on every push with no GitHub Pages build, so it never goes stale the
   // way the rate-limited Pages build did. Fall back to the static file shipped with
-  // the site if the Worker is ever unreachable.
+  // the site if the Worker is ever unreachable, and name the feed in `copies`, because that file
+  // can be hours older than what the board already holds.
   var DATA_API = "https://usage.yesandeverything.com";
-  function fetchData(name) {
+  function fetchData(name, copies) {
     return fetchJson(DATA_API + "/" + name + ".json").then(function (j) {
       // A feed can answer {"private":true}: the queue data was pulled off every public
       // surface on 2026-08-19 and the endpoint now says so rather than 404ing. That is a
@@ -1637,6 +1646,7 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
       // is gitignored on purpose, so the fallback is scoped to a local origin.
       if (j != null && j.private && location.hostname !== "localhost" && location.hostname !== "127.0.0.1" && location.protocol !== "file:") return j;
       return fetchJson("data/" + name + ".json").then(function (local) {
+        if (j == null && local != null) copies[name] = true;
         return local != null ? local : j;
       });
     });
@@ -1648,18 +1658,19 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
   // Per-project status (version, completion, milestone, queued, bar-raise) comes from the
   // Worker as one "statuses" bundle keyed by project id. Fall back to the static per-project
   // status files served by the site if the Worker is unreachable.
-  function fetchStatuses() {
+  function fetchStatuses(copies) {
     return fetchJson(DATA_API + "/statuses.json").then(function (bundle) {
       if (bundle && typeof bundle === "object" && Object.keys(bundle).length) return bundle;
       return Promise.all(PROJECTS.map(function (p) {
         return fetchJson("../status/data/" + p.id + ".json").then(function (s) { return [p.id, s]; });
       })).then(function (pairs) {
         var o = {};
-        pairs.forEach(function (kv) { if (kv[1]) o[kv[0]] = kv[1]; });
+        pairs.forEach(function (kv) { if (kv[1]) { o[kv[0]] = kv[1]; copies.statuses = true; } });
         return o;
       });
     });
   }
+  /* (feeds:end) */
   // Catmull-Rom-ish smoothing. The control points are derived from the NEIGHBOURS, so on a
   // sharp 0 -> spike -> 0 transition the curve overshoots past the data envelope. On this
   // chart the midline is a semantic boundary (tokens above it, cache dollars below), and the
@@ -2060,6 +2071,13 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
     });
     return { axes: axes, vals: vals, health: health, haveCompletion: haveCompletion, haveHealth: haveHealth };
   }
+  // Whether a value drawn at one spot in the small radar would touch the name drawn at another.
+  // Widths are reckoned at 0.6 of the type size a character, as nameSwatch does, and the name's
+  // box takes in its swatch.
+  function valueOnName(value, vx, vy, name, nx, ny) {
+    var half = String(value).length * 9 * 0.3 + 1, reach = name.length * 10 * 0.3;
+    return Math.abs(vy - ny) < 9 && vx + half > nx - reach - 9.5 && vx - half < nx + reach;
+  }
   function radarSvg(statuses, size, labelMode) {
     var rv = radarVals(statuses);
     var axes = rv.axes, vals = rv.vals;
@@ -2141,8 +2159,13 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
       dot.lastChild.textContent = p.tag + " " + (vals[i] || "?") + "% complete" + (rv.health[i] ? ", health " + rv.health[i] : "");
       svg.appendChild(dot);
       if (labelMode !== "big") {
+        // Past its point, or inside it where a high score would land on the project's name.
+        var at = R * f + 12, onName = function () {
+          return valueOnName(vals[i], CX + Math.cos(a) * at, CY + Math.sin(a) * at, p.tag, CX + Math.cos(a) * (R + 16), CY + Math.sin(a) * (R + 16));
+        };
+        if (onName()) for (at = R * f - 12; at > 12 && onName();) at -= 2;
         var vt = svgEl("text", {
-          x: CX + Math.cos(a) * (R * f + 12), y: CY + Math.sin(a) * (R * f + 12) + 3,
+          x: CX + Math.cos(a) * at, y: CY + Math.sin(a) * at + 3,
           "text-anchor": "middle", "font-size": 9, "font-family": "inherit",
           fill: "#a4aeba", opacity: 0.9
         });
@@ -2375,7 +2398,7 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
       var empty = el("div", { className: "list-meta" });
       empty.style.padding = "34px 4px";
       empty.style.textAlign = "center";
-      empty.textContent = "no health history yet for this scope. The ledger starts the first time the collector runs after 2026-08-24 and fills one row per day from there.";
+      empty.textContent = !(LAST && LAST.trend) ? "the health history did not load. The next refresh asks for it again." : "no health history yet for this scope. The ledger starts the first time the collector runs after 2026-08-24 and fills one row per day from there.";
       wrap.appendChild(empty);
       return wrap;
     }
@@ -2466,8 +2489,6 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
       if (ti + to > 0) estRatioIn = ti / (ti + to);
     })();
     var days = [], maxUp = 1, maxDown = 1, maxCost = 1, sum7 = 0, sum30 = 0, peak = { v: 0, d: null };
-    var upKey = VIEW === "cache" ? "cacheRead" : "input";
-    var dnKey = VIEW === "cache" ? "cacheWrite" : "output";
     // "in" = TOTAL input tokens: uncached input + cache reads + cache writes are all input-side.
     // Previously "in" showed only uncached input, which is tiny once prompt caching kicks in, so
     // input looked far smaller than output. The separate "cache" view still breaks cache out on its own.
@@ -2645,14 +2666,25 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
       if (VIEW === "cache") { labelUp = "cache read"; labelDn = "cache write"; }
     }
     var wrap = el("div", { className: "flow" });
-    // riders are CSS-positioned divs so they stay round
-    function place(div, vx, vy) {
-      div.style.left = (vx / W * 100) + "%";
-      div.style.top = ((vy / H) * (svg.clientHeight || 1)) + "px";
-    }
-    if (!REDUCED) {
-      var scanLine = svgEl("line", { x1: 0, y1: 4, x2: 0, y2: H - 16, stroke: "rgba(255,102,255,0.45)", "stroke-width": 1 });
-      svg.appendChild(scanLine);
+    var plot = el("div", { className: "plot" });
+    /* (scan:start) The scan line and its riders are boxes moved by transform alone, thirty times a
+       second. A step that writes left or top, or reads a size, makes the browser lay the page out
+       again, so the drawing's size is told to it by an observer. The riders are boxes and not
+       circles in the drawing, which is stretched, so they stay round. */
+    if (!REDUCED && window.ResizeObserver) {
+      var wide = 0, tall = 0; // the drawing's size in pixels
+      var sizes = new ResizeObserver(function (entries) {
+        var box = entries[entries.length - 1].contentRect;
+        wide = box.width; tall = box.height;
+      });
+      sizes.observe(svg);
+      function place(div, vx, vy) {
+        div.style.transform = "translate(" + (vx / W * wide).toFixed(2) + "px, " + (vy / H * tall).toFixed(2) + "px) translate(-50%, -50%)";
+      }
+      var scanLine = el("div", { className: "scan" });
+      scanLine.style.top = (4 / H * 100) + "%";
+      scanLine.style.height = ((H - 20) / H * 100) + "%";
+      plot.appendChild(scanLine);
       var riderO = null, riderI = null;
       if (dnPathEl) {
         riderO = el("div", { className: "rdot" });
@@ -2687,7 +2719,8 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
         return arr[arr.length - 1][1];
       }
       function loop(now) {
-        if (!svg.isConnected) return false;
+        if (!svg.isConnected) { sizes.disconnect(); return false; }
+        if (!wide) return;
         if (!samples) {
           try {
             samples = {
@@ -2697,7 +2730,7 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
           } catch (e) { samples = null; }
         }
         var x = ((now % SCAN_MS) / SCAN_MS) * W;
-        scanLine.setAttribute("x1", x); scanLine.setAttribute("x2", x);
+        scanLine.style.transform = "translateX(" + (x / W * wide).toFixed(2) + "px) translateX(-50%)";
         if (samples) {
           if (riderO && samples.o) place(riderO, x, yAt(samples.o, x));
           if (riderI && samples.i) place(riderI, x, yAt(samples.i, x));
@@ -2705,7 +2738,7 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
       }
       idleEach(loop);
     }
-    var plot = el("div", { className: "plot" });
+    /* (scan:end) */
     if (labelUp) plot.appendChild(el("span", { className: "side-label in", text: labelUp, title: VIEW === "cost" ? "estimated dollars per day" : VIEW === "cache" ? "context re-read from cache" : "prompt + context tokens in" }));
     if (labelDn) plot.appendChild(el("span", { className: "side-label out", text: labelDn, title: VIEW === "cache" ? "context written to cache" : "generated tokens out" }));
     if (isFlow && ceStart >= 0) {
@@ -4483,10 +4516,11 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
   // underlying data actually changed, so the auto-refresh never blinks.
   var DATA_SIG = null;
   /* (data-sig:start) The Central day leads, so the card and the strip stop calling yesterday's
-     figure today at the first refresh after midnight. A probe chip going out of date counts too. */
+     figure today at the first refresh after midnight. A probe chip going out of date counts too,
+     and so do the health history and the backfill, either of which can miss the first load. */
   function dataSig() {
     var s = dayKey(0) + "|" + ((LAST.usage && LAST.usage.generatedAt) || "");
-    s += "|" + ((LAST.constellation && LAST.constellation.generatedAt) || "");
+    [LAST.constellation, LAST.trend, LAST.backfill].forEach(function (feed) { s += "|" + ((feed && feed.generatedAt) || ""); });
     PROJECTS.forEach(function (p) {
       var st = LAST.statuses[p.id];
       s += "|" + (st ? (st.version || "") + (st.lastReleaseAt || "") + String(st.workTreeClean) +
@@ -4518,8 +4552,12 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
   /* ---------- One refresh of every feed (refresh:start) ----------
      A request that fails answers null, never an error, so a refused refresh used to draw the whole
      board as zeros under a fresh time. A feed that did not arrive now keeps the answer before it,
-     and a refresh without usage or statuses says so in the banner and leaves the time alone. */
-  function keepLast(prev, next) {
+     and a refresh without usage or statuses says so in the banner and leaves the time alone.
+     An answer from the static files is a stand-in: held usage that is later stays, and a project
+     the files miss keeps its held status. An answer from the Worker is taken as it is, so a project
+     the Worker withdraws goes. */
+  function madeAt(feed) { return new Date((feed && feed.generatedAt) || 0).getTime() || 0; }
+  function keepLast(prev, next, copies) {
     var data = {}, missed = [];
     Object.keys(next).forEach(function (k) {
       var gone = next[k] == null || (k === "statuses" && !Object.keys(next[k]).length);
@@ -4527,7 +4565,19 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
       data[k] = gone && prev ? prev[k] : next[k];
     });
     data.statuses = data.statuses || {};
+    if (prev && copies.usage && madeAt(prev.usage) > madeAt(data.usage)) data.usage = prev.usage;
+    if (prev && copies.statuses) data.statuses = Object.assign({}, prev.statuses, data.statuses);
     return { data: data, missed: missed };
+  }
+  // What the banner says of a refresh that was not whole, or nothing. It gives the time the figures
+  // were made and not their age, which would change the words, and read them out, every minute.
+  function shortfall(kept, copies) {
+    var why = [], from = [], made = madeAt(kept.data.usage);
+    if (copies.usage) from.push(made ? "usage is as of " + new Date(made).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "usage comes from the site's own copy");
+    if (copies.statuses) from.push("project statuses come from the site's own copy");
+    if (from.length) why.push("the live feed did not answer, so " + from.join(" and "));
+    if (kept.missed.length) why.push(kept.missed.join(" and ") + " did not arrive, so the board keeps the last figures it has");
+    return why.join("; ");
   }
   // The banner is an alert, read out each time it is written, so one outage writes it once. It
   // stays up while the next refresh runs, and answers whether it was written.
@@ -4572,7 +4622,8 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
     refreshBusy = true;
     btn.setAttribute("aria-disabled", "true");
     btn.textContent = "syncing...";
-    var jobs = [fetchData("usage"), fetchJson("data/backfill.json"), fetchData("queue"), fetchStatuses(), fetchConstellation(), fetchJson("data/health-trend.json")];
+    var copies = {}; // the feeds this refresh had to take from the static files
+    var jobs = [fetchData("usage", copies), fetchJson("data/backfill.json"), fetchData("queue", copies), fetchStatuses(copies), fetchConstellation(), fetchJson("data/health-trend.json")];
     return Promise.all(jobs).then(function (results) {
       var usage = results[0];
       var backfill = results[1];
@@ -4599,7 +4650,7 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
         });
       }
       var kept = keepLast(LAST, { usage: usage, statuses: results[3], backfill: backfill, queue: queueLive,
-                                  constellation: results[4], trend: results[5] });
+                                  constellation: results[4], trend: results[5] }, copies);
       LAST = kept.data;
       renderAll();
       // Publish for the enrichment IIFE below, which used to fetch the SAME
@@ -4614,8 +4665,9 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
         window.__YAE_RETIRED__ = PROJECTS.filter(function (p) { return p.retired; }).map(function (p) { return p.id; });
         window.dispatchEvent(new CustomEvent("yae:usage"));
       } catch (e) {}
-      if (kept.missed.length) {
-        refreshDone(refreshFailed(kept.missed.join(" and ") + " did not arrive, so the board keeps the last figures it has") ? "" : "refresh failed again");
+      var why = shortfall(kept, copies);
+      if (why) {
+        refreshDone(refreshFailed(why) ? "" : "refresh failed again");
       } else {
         refreshWorked();
         $("last-refreshed").textContent = "refreshed " + new Date().toLocaleTimeString();
@@ -4894,7 +4946,6 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
 
   /* ---------- Derived figures and the titles they go in (enrich:start) ---------- */
   function fUSD(n) { n = +n || 0; return "$" + (n >= 100 ? Math.round(n).toLocaleString() : n.toFixed(2)); }
-  function fTok(n) { n = +n || 0; if (n >= 1e6) return (n / 1e6).toFixed(2) + "M"; if (n >= 1e3) return (n / 1e3).toFixed(1) + "k"; return String(Math.round(n)); }
   // Isolated from the main render IIFE (see file header), so this module needs its own copy
   // of the "total tokens includes cache" helper -- see the main script's totalIn/totalTok
   // for why input+output alone undercounts real usage by ~20x under prompt caching.

@@ -4,7 +4,8 @@
 //
 // Copies the script into a temp tree with one status card. A damaged health-trend.json once read
 // as an empty series, and the run then wrote a single day over ninety. A finding's age is pinned
-// too: it once read one day too high on a row written after noon.
+// too: it once read one day too high on a row written after noon. A card that could not be read once
+// dropped its project from the day's row without a word.
 
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, copyFileSync, rmSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -56,6 +57,43 @@ for (const [what, seed] of [
     const g = trend(seed, ...args);
     ok(g.status === 1 && g.text === seed && /git restore/.test(g.out),
       `${what} stops the ${args.length ? "backfill" : "run"}, is left as it was, and the message says how to restore it`, `exit ${g.status}: ${g.out}`);
+  }
+}
+
+// An unreadable card: the same day's entry is kept, the row is saved, and the run fails by name.
+{
+  const tree = mkdtempSync(join(tmpdir(), "yae-health-trend-"));
+  try {
+    for (const d of ["scripts", "status/data", "dashboard/data"]) mkdirSync(join(tree, d), { recursive: true });
+    copyFileSync(join(HERE, "health-trend.py"), join(tree, "scripts", "health-trend.py"));
+    const out = join(tree, "dashboard/data/health-trend.json");
+    const card = (id, health) => writeFileSync(join(tree, "status/data", id + ".json"), JSON.stringify({ barRaise: { health } }));
+    const run = () => {
+      const r = spawnSync("python", [join(tree, "scripts", "health-trend.py")], { encoding: "utf8" });
+      const rows = JSON.parse(readFileSync(out, "utf8")).rows;
+      return { status: r.status, out: (r.stdout + r.stderr).trim(), rows, last: rows[rows.length - 1] };
+    };
+    writeFileSync(out, JSON.stringify({ rows: [{ d: "2026-01-01", projects: { Alpha: { health: 10 }, Beta: { health: 20 }, Gamma: { health: 30 } } }] }));
+    card("Alpha", 81);
+    card("Beta", 62);
+    const good = run();
+    ok(good.status === 0 && good.last.projects.Beta.health === 62, "two good cards write two entries and exit clean", `exit ${good.status}: ${good.out}`);
+
+    card("Alpha", 82);
+    for (const [what, text] of [["cut", '{"barRaise": {"hea'], ["bare-list", "[]"]]) {
+      writeFileSync(join(tree, "status/data/Beta.json"), text);
+      const bad = run();
+      ok(bad.last.projects.Beta && bad.last.projects.Beta.health === 62, `a ${what} card keeps the entry the day already had`, bad.out);
+      ok(bad.last.projects.Alpha.health === 82 && bad.rows.length === 2, `the good card beside a ${what} one is still saved`, bad.out);
+      ok(bad.status === 1 && /Beta\.json could not be read/.test(bad.out) && !/Alpha/.test(bad.out), `the run fails and names the ${what} card alone`, `exit ${bad.status}: ${bad.out}`);
+    }
+
+    // Gamma has an entry on an older day only, and that number must not be dated today.
+    writeFileSync(join(tree, "status/data/Gamma.json"), "");
+    const none = run();
+    ok(none.status === 1 && !("Gamma" in none.last.projects) && /Gamma\.json could not be read/.test(none.out), "an entry from an earlier day is never carried into today", `exit ${none.status}: ${none.out}`);
+  } finally {
+    rmSync(tree, { recursive: true, force: true });
   }
 }
 

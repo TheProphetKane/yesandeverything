@@ -6,7 +6,7 @@
 <meta name="robots" content="noindex, nofollow">
 <meta name="color-scheme" content="dark">
 <meta name="theme-color" content="#070b17">
-<meta name="gg-build" content="2026-12-23-2230">
+<meta name="gg-build" content="2026-12-23-2345">
 <meta name="description" content="Golden&rsquo;s Guzzlers, the family's annual blind beer tasting: thumbs votes, reveals, standings and awards.">
 <title>Golden&rsquo;s Guzzlers · Beer Tasting Night</title>
 <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
@@ -18,7 +18,8 @@
 <meta name="apple-mobile-web-app-title" content="Guzzlers">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Alfa+Slab+One&family=Atkinson+Hyperlegible:ital,wght@0,400;0,700;1,400&family=IBM+Plex+Mono:wght@500;600&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Alfa+Slab+One&family=Atkinson+Hyperlegible:ital,wght@0,400;0,700;1,400&family=IBM+Plex+Mono:wght@500;600&display=swap" media="print" onload="this.media='all'">
+<noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Alfa+Slab+One&family=Atkinson+Hyperlegible:ital,wght@0,400;0,700;1,400&family=IBM+Plex+Mono:wght@500;600&display=swap"></noscript>
 <style>
 /* Golden's Guzzlers, the family's annual blind beer tasting. Midnight navy under bright metallic gold,
    white foam, hop green and raspberry for the votes. Gold is the family's ask for this page. Tints stay
@@ -135,7 +136,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
   background-repeat: no-repeat;
   background-position: 160% 0, 0 0;
   filter: drop-shadow(0 3px 0 rgba(4, 7, 18, .85)) drop-shadow(0 0 26px rgba(255, 204, 51, .35));
-  animation: shine 7s ease-in-out infinite;
+  animation: shine 7s ease-in-out 2;
 }
 @keyframes shine { 0%, 55% { background-position: 160% 0, 0 0; } 100% { background-position: -60% 0, 0 0; } }
 .stamp {
@@ -2279,7 +2280,7 @@ Not quite beer|Hard Kombucha|kombucha
         const pointShare = nightPoints ? Math.round(100 * mineTonight.reduce((s, h) => s + beerPoints(h.t), 0) / nightPoints) : 0;
         const ups = brought.reduce((s, h) => s + h.t.u, 0), sides = brought.reduce((s, h) => s + h.t.s, 0), downs = brought.reduce((s, h) => s + h.t.d, 0);
         beers = `<p class="taster-line">${brought.length} ${brought.length === 1 ? 'beer' : 'beers'}, <b>${ptsText(total)} points</b> in all, <b>${ptsText(total / brought.length)} of 6</b> a beer. ${top10} in the top ten.</p>
-          <p class="taster-line">${beerShare}% of tonight's beers earned <b>${pointShare}%</b> of tonight's points${pointShare > beerShare ? ', more than their share' : pointShare < beerShare ? ', less than their share' : ', right at their share'}. Their beers drew ${ups} thumbs up, ${sides} sideways and ${downs} thumbs down.</p>
+          <p class="taster-line">${nightRows.length ? `${beerShare}% of tonight's beers earned <b>${pointShare}%</b> of tonight's points${pointShare > beerShare ? ', more than their share' : pointShare < beerShare ? ', less than their share' : ', right at their share'}. ` : ''}Their beers drew ${ups} thumbs up, ${sides} sideways and ${downs} thumbs down.</p>
           <details class="more" data-keep="beers:${esc(n)}"${KEEP.has('beers:' + n) ? ' open' : ''}><summary>Every beer they brought <b>${brought.length}</b></summary><table class="taster-beers"><thead><tr><th>Place</th><th>Beer</th><th>Points</th><th>Up, side, down</th></tr></thead><tbody>${brought.map(h => `<tr><td class="n">${h.tie ? 'T' : ''}${h.rank}</td><td>${esc(h.p.name)}${h.p.style ? `<i>${esc(h.p.style)}</i>` : ''}</td><td class="n">${ptsText(beerPoints(h.t))}</td><td class="n">${h.t.u}, ${h.t.s}, ${h.t.d}</td></tr>`).join('')}</tbody></table></details>`;
       }
 
@@ -3017,14 +3018,16 @@ Not quite beer|Hard Kombucha|kombucha
 
   /* ---------- a newer page ---------- */
   // An open page never changes by itself, so it checks the site for a newer one and offers it. The
-  // gg-build stamp in the head changes with every release of the page.
+  // gg-build stamp in the head is the release's date and time, year first, so two stamps compare as
+  // text. Only a later one is offered, because the copy read here can be ten minutes old. The request
+  // keeps one address, so the site can answer that nothing changed without sending the page.
   const BUILD = (document.querySelector('meta[name="gg-build"]') || {}).content || '';
   async function checkBuild() {
     if (!BUILD || document.hidden || $('#update-bar')) return;
     try {
-      const res = await fetch('./index.html?build=' + Date.now(), { cache: 'no-store' });
+      const res = await fetch('./index.html', { cache: 'no-cache' });
       const m = (await res.text()).match(/<meta name="gg-build" content="([^"]+)"/);
-      if (m && m[1] !== BUILD) document.body.insertAdjacentHTML('beforeend', '<button type="button" class="update-bar" id="update-bar" data-act="reload-page">A newer version of the board is ready. Tap to load it.</button>');
+      if (m && m[1] > BUILD) document.body.insertAdjacentHTML('beforeend', '<button type="button" class="update-bar" id="update-bar" data-act="reload-page">A newer version of the board is ready. Tap to load it.</button>');
     } catch (e) { /* checked again in two minutes */ }
   }
   // Loading it by a fresh address skips the copy the browser kept.

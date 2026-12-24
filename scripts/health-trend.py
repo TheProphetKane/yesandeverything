@@ -22,6 +22,10 @@ week-over-week maths.
 
 An absent file starts a fresh series. A file that is there and cannot be read stops the run and
 is left as it was: writing over it would drop every earlier day, which only git history holds.
+
+A status card that cannot be read does not lose its project from today's row. The entry an earlier
+run wrote today is kept, the row is saved, and the run then exits non-zero naming the card. An
+entry is never carried over from another day, because that would date an old number today.
 """
 import argparse
 import json
@@ -132,8 +136,10 @@ def save(rows, old_rows):
 
 
 def today_row():
+    """Today's row, and the names of the cards that could not be read."""
     now = datetime.now(CENTRAL)
     projects = {}
+    unreadable = []
     folder = os.path.join(REPO, *STATUS.split("/"))
     for name in sorted(os.listdir(folder)):
         pid, ext = os.path.splitext(name)
@@ -143,9 +149,30 @@ def today_row():
             with open(os.path.join(folder, name), encoding="utf-8") as f:
                 st = json.load(f)
         except (OSError, ValueError):
+            st = None
+        if not isinstance(st, dict):
+            unreadable.append(pid)
             continue
         projects[pid] = entry(st, now)
-    return {"d": now.strftime("%Y-%m-%d"), "projects": projects}
+    return {"d": now.strftime("%Y-%m-%d"), "projects": projects}, unreadable
+
+
+def keep_unread(row, unreadable, rows):
+    """Fill the unread cards from the same day's existing row, and say what happened to each."""
+    before = {}
+    for r in rows:
+        if r["d"] == row["d"]:
+            before = r.get("projects") or {}
+    said = []
+    for pid in unreadable:
+        if pid in before:
+            row["projects"][pid] = before[pid]
+            what = "kept the entry already in the row for %s" % row["d"]
+        else:
+            what = "no entry for %s to keep, so the row goes without it" % row["d"]
+        said.append("%s/%s.json could not be read; %s" % (STATUS, pid, what))
+    row["projects"] = dict(sorted(row["projects"].items()))
+    return said
 
 
 def git(*args):
@@ -212,16 +239,20 @@ def main():
     args = ap.parse_args()
     old = load()
     rows = [dict(r) for r in old]
+    said = []
     if args.backfill:
         if not rows:
             sys.exit("backfill needs an existing series to know which projects it shows")
         rows = backfill(rows)
     else:
-        row = today_row()
+        row, unreadable = today_row()
         if not row["projects"]:
-            sys.exit("no status cards found under status/data; leaving the series untouched")
+            sys.exit("no readable status cards under status/data; leaving the series untouched")
+        said = keep_unread(row, unreadable, rows)
         rows = [r for r in rows if r["d"] != row["d"]] + [row]
     save(rows, old)
+    if said:
+        sys.exit("\n".join(said))
 
 
 if __name__ == "__main__":

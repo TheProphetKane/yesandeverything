@@ -8,6 +8,7 @@
 //   a viewer cannot become an editor by editing the cookie
 //   the viewer and the editor phrase each open the document, stamped with their own access mode
 //   a wrong phrase opens nothing, and a gate with no session secret lets nobody in
+//   a document read that fails answers a page saying so, and never throws
 //   the plain http address serves nothing and compares no phrase
 //   the form ties its message to the field, and marks the field wrong only for a refused phrase
 
@@ -121,6 +122,25 @@ is((await get("/hordes/logout", viewer.cookie)).headers.get("set-cookie").includ
   console.error = () => {};
   is((await get("/hordes/", viewer.cookie, bare)).status, 503, "a signed-in reader is told when nothing is published");
   console.error = quiet;
+}
+
+console.log("a store that fails");
+{
+  const down = makeEnv();
+  down.GATED_DOCS.get = async () => { throw new Error("kv down"); };
+  const logged = [];
+  const quiet = console.error;
+  console.error = (m) => logged.push(String(m));
+  const r = await get("/hordes/", viewer.cookie, down).catch(() => null);
+  console.error = quiet;
+  is(r && r.status, 503, "a signed-in reader gets an answer when the document read throws");
+  is(!!r && r.body.includes("could not be read just now"), true, "which says the document could not be read");
+  is(!!r && /not published/i.test(r.body), false, "and never that nothing is published");
+  is(r && r.headers.get("retry-after"), "5", "with a time to try again");
+  is(!!r && r.headers.get("cache-control").includes("no-store"), true, "kept out of every cache");
+  is(!!r && r.headers.get("x-robots-tag").includes("noindex"), true, "and out of search");
+  is(logged.some((m) => m.includes("hordes") && m.includes("kv down")), true, "and a log line names the key and the fault");
+  is(isForm(await get("/hordes/", null, down)), true, "a stranger still gets the form and hears nothing of it");
 }
 
 console.log("the plain http address");

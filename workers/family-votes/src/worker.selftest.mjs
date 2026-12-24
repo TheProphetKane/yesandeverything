@@ -845,6 +845,102 @@ check("the house marks never reach the Thanksgiving vote", !("17-savoy-dr" in j.
   check("a stash entry keeps a name", x.status === 400);
 }
 
+// The stash and the marks follow a pour: marked once on its reveal, put back when the pour turns out
+// to be another beer or leaves the board, with the star and the ban moving to the corrected name.
+{
+  let env10, n10 = 0;
+  const b10 = "https://yesandeverything.com" + BEER_ROUTE;
+  const post = body => worker.fetch(new Request(b10, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ opId: "follow0" + String(++n10).padStart(8, "0"), ...body }) }), env10).then(async r => ({ status: r.status, j: await r.json() }));
+  const library = () => worker.fetch(new Request(b10 + "?view=library"), env10).then(r => r.json());
+  const slot = () => env10._beer.get("goldens-guzzlers").storage;
+  const fresh = async () => { env10 = makeEnv(new FakeKV()); return (await post({ op: "admin-login", password: TEST_ADMIN_PASSWORD })).j.admin; };
+  const pour = async (pid, name, brewery) => { await post({ op: "pour", pid }); return post({ op: "reveal", pid, name, brewery, style: "Lager", provider: "" }); };
+  const stash = (sid, name, brewery) => post({ op: "stash-add", sid, name, brewery });
+  const poured = l => l.stash.filter(s => s.pouredYear).map(s => s.id).join(",");
+  const star = (name, brewery) => post({ op: "bringback", name, brewery, on: true });
+
+  let k = await fresh();
+  await stash("follow01", "Lake Fog", "Test Brewing");
+  await stash("follow02", "Lake Fog", "Test");
+  await stash("follow03", "Hop Goblin", "Bramblewood");
+  let rev = (await library()).libRev;
+  await pour("followp1", "Lake Fog", "Test");
+  let l = await library();
+  check("one reveal takes only the oldest match off the stash, with the pour's id on it", poured(l) === "follow01" && l.stash[0].pouredId === "followp1" && l.libRev === rev + 1);
+  let x = await post({ op: "edit", pid: "followp1", name: "Lake Fog", brewery: "Test Brewing Co.", style: "Pilsner" });
+  l = await library();
+  check("an edit that leaves the beer the same leaves the stash alone", x.status === 200 && poured(l) === "follow01" && l.libRev === rev + 1);
+  await post({ op: "edit", pid: "followp1", name: "Hop Goblin", brewery: "Bramblewood" });
+  l = await library();
+  check("a corrected name puts the wrong beer back and takes the right one, in one change", poured(l) === "follow03" && l.stash[0].pouredPour === undefined && l.stash[0].pouredId === undefined && l.libRev === rev + 2);
+  await post({ op: "remove", pid: "followp1", admin: k, confirm: "DELETE" });
+  l = await library();
+  check("removing a pour puts its beer back in the stash", poured(l) === "" && l.stash.length === 3 && l.libRev === rev + 3);
+  await pour("followp2", "Hop Goblin", "Bramblewood");
+  await pour("followp3", "Lake Fog", "Test");
+  rev = (await library()).libRev;
+  await post({ op: "clear", admin: k, confirm: "DELETE" });
+  l = await library();
+  check("clearing the board puts every beer back, in one change", poured(l) === "" && l.libRev === rev + 1);
+
+  // Entries marked before the pour's id was kept.
+  await pour("followp4", "Hop Goblin", "Bramblewood");
+  const marks4 = [
+    { id: "legacy01", name: "Hop Goblin", brewery: "Bramblewood Brewing", style: "", who: "", at: 1, pouredYear: 2026, pouredPour: 1 },
+    { id: "legacy02", name: "Other Beer", brewery: "", style: "", who: "", at: 2, pouredYear: 2026, pouredPour: 1 },
+    { id: "legacy03", name: "Hop Goblin", brewery: "Bramblewood", style: "", who: "", at: 3, pouredYear: 2025, pouredPour: 1 },
+  ];
+  await slot().put("stash", marks4);
+  await post({ op: "remove", pid: "followp4", admin: k, confirm: "DELETE" });
+  check("an entry marked without a pour id is put back by its year, number and beer", poured(await library()) === "legacy02,legacy03");
+
+  // The star.
+  const typo = beerKey("Bomb", "Prairie"), right = beerKey("Bomb!", "Prairie Artisan"), third = beerKey("Bomb Three", "Prairie");
+  k = await fresh();
+  await pour("followp5", "Bomb", "Prairie");
+  await pour("followp6", "Bomb", "Prairie");
+  await star("Bomb", "Prairie");
+  rev = (await library()).libRev;
+  await post({ op: "edit", pid: "followp5", name: "Bomb!", brewery: "Prairie Artisan" });
+  l = await library();
+  check("a star stays while another revealed pour is still that beer", !!l.marks.bringBack[typo] && !l.marks.bringBack[right] && l.libRev === rev);
+  await stash("follow04", "Bomb!", "Prairie Artisan");
+  rev = (await library()).libRev;
+  await post({ op: "edit", pid: "followp6", name: "Bomb!", brewery: "Prairie Artisan", style: "Stout" });
+  l = await library();
+  check("a corrected beer takes its star along, with the new words", !l.marks.bringBack[typo] && l.marks.bringBack[right].name === "Bomb!" && l.marks.bringBack[right].brewery === "Prairie Artisan" && l.marks.bringBack[right].style === "Stout");
+  check("the star and the stash moving together are one change to the lists", poured(l) === "follow04" && l.libRev === rev + 1);
+  await post({ op: "ban", name: "Bomb Three", brewery: "Prairie", on: true, admin: k });
+  await post({ op: "remove", pid: "followp5", admin: k, confirm: "DELETE" });
+  await post({ op: "edit", pid: "followp6", name: "Bomb Three", brewery: "Prairie" });
+  l = await library();
+  check("a star is dropped when the corrected beer is banned", !l.marks.bringBack[typo] && !l.marks.bringBack[right] && !l.marks.bringBack[third] && !!l.marks.banned[third]);
+
+  // A pour of an earlier year still counts as that beer.
+  k = await fresh();
+  await pour("followp7", "Bomb", "Prairie");
+  await star("Bomb", "Prairie");
+  await post({ op: "final", on: true, admin: k });
+  await post({ op: "newyear", year: 2027, confirm: "new year", admin: k });
+  await pour("followp8", "Bomb", "Prairie");
+  await post({ op: "edit", pid: "followp8", name: "Bomb!", brewery: "Prairie Artisan" });
+  l = await library();
+  check("a star stays while an earlier year's pour is still that beer", !!l.marks.bringBack[typo] && !l.marks.bringBack[right]);
+
+  // The ban.
+  k = await fresh();
+  await pour("followp9", "Bomb", "Prairie");
+  await post({ op: "ban", name: "Bomb", brewery: "Prairie", on: true, admin: k });
+  await post({ op: "edit", pid: "followp9", name: "Bomb!", brewery: "Prairie Artisan", admin: "not a key" });
+  l = await library();
+  check("an edit without the admin's key copies a ban and never lifts one", !!l.marks.banned[typo] && l.marks.banned[right]?.name === "Bomb!");
+  x = await stash("follow05", "Bomb!", "Prairie Artisan");
+  check("a ban still refuses the corrected beer", x.status === 400 && /banned/.test(x.j.error));
+  await post({ op: "edit", pid: "followp9", name: "Bomb Three", brewery: "Prairie", admin: k });
+  l = await library();
+  check("the admin's own edit moves the ban to the new name", !l.marks.banned[right] && !!l.marks.banned[third] && !!l.marks.banned[typo]);
+}
+
 // The two reads the pages poll, and the refusal that builds its own headers.
 {
   const envH = makeEnv(new FakeKV());

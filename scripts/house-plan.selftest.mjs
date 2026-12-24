@@ -11,6 +11,9 @@
 // keyboard focus. Every row of the closed work had a button named only More. And no source file's
 // name may hold a digit, since the repository is public.
 //
+// Later checks cover the list of recent changes, the wording for a count of one, the font sheet, which
+// stylesheet parts each page carries, and the labels on two drawings.
+//
 // The script is cut out of the built page and run against a small fake document, with its job
 // cards read from the page, so the test runs the code that ships.
 
@@ -41,6 +44,15 @@ const element = () => {
     addEventListener: (type, fn) => { (on[type] ||= []).push(fn); },
     fire: type => (on[type] || []).forEach(fn => fn({})),
   };
+};
+// The list of recent changes: setting its text empties it, as in a browser.
+const listElement = () => {
+  const el = element();
+  let lines = [];
+  el.appendChild = li => lines.push(li);
+  el.lines = () => lines.map(li => li.textContent);
+  Object.defineProperty(el, "textContent", { get: () => el.lines().join(""), set: () => { lines = []; } });
+  return el;
 };
 
 // A small copy of the plan's list: the rows the built page holds, in a body that counts its moves
@@ -86,10 +98,10 @@ const open = ({ storedName = "Jane", withList = false } = {}) => {
     switches[card.dataset.job] = parts["button.switch"];
     cards.push(card);
   }
-  const note = element(), progress = element(), controls = element(), doc = element(), win = element();
+  const note = element(), progress = element(), log = listElement(), controls = element(), doc = element(), win = element();
   const document = Object.assign(doc, {
     visibilityState: "visible",
-    getElementById: id => ({ "plan-note": note, "plan-progress": progress })[id] || null,
+    getElementById: id => ({ "plan-note": note, "plan-progress": progress, "plan-log": log })[id] || null,
     querySelectorAll: sel => (sel.startsWith("article.job") ? cards : sel.startsWith(".controls") ? [controls]
       : table && sel === "tr[data-job]" ? table.rows.filter(r => r.dataset.job)
       : table && sel === "tr[data-group]" ? table.rows.filter(r => r.dataset.group) : []),
@@ -107,7 +119,7 @@ const open = ({ storedName = "Jane", withList = false } = {}) => {
     })),
   });
   return {
-    asked, boxes, switches, note, progress, controls, table, document,
+    asked, boxes, switches, note, progress, log, controls, table, document,
     tick: async (id, want) => { boxes[id].checked = want; boxes[id].fire("change"); await settle(); },
     flip: async id => { switches[id].fire("click"); await settle(); },
     show: async () => { document.visibilityState = "visible"; document.fire("visibilitychange"); await settle(); },
@@ -316,6 +328,59 @@ const [A, B] = marked.map(c => c.id);
   const names = readdirSync(join(root, "docs")).filter(n => /^HOUSE-PLAN-.*\.md$/i.test(n));
   check(names.length > 0, "the house plan's sources are in docs");
   check(names.every(n => !/\d/.test(n)), "no house plan source has a digit in its name");
+}
+
+// 7. A change to a job that has left the page is no line in Recent changes, since it has no name to show.
+{
+  const gone = { job: "job-no-longer-here", field: "done", to: true, name: "Jane", at: 1 };
+  const kept = { ...gone, job: A };
+  const name = (/data-name="([^"]*)"/.exec(cardTags.find(t => t.includes(`data-job="${A}"`))) || [])[1];
+  const p = open();
+  await p.asked[0].answer(plan({}, { log: [gone] }));
+  check(p.log.lines().join("|") === "Nothing has been changed yet.", "a log holding only a job that left the page reads as empty");
+  await p.online();
+  await p.asked[1].answer(plan({}, { log: [gone, kept] }));
+  check(p.log.lines().length === 1 && p.log.lines()[0].startsWith(`Jane marked ${name} done, `), "the log shows the known job alone");
+}
+
+// 8. One job that waits for the old one to fail is spoken of as one.
+check(!/the one replacements|The (?:1|one) jobs/.test(page), "the budget note and the section note use the singular for one");
+
+// 9. What every page loads. A font sheet that blocks the first paint leaves the page blank while a slow
+// font server answers, so it loads as a print sheet and switches itself on. The plan's rules and the closed
+// work's rules ship only on the page that has that content, each with its own narrow-screen rules.
+{
+  const PLAN = /^ *(?:\.job|\.tile|\.glance|\.price|\.plan-card|\.tag|\.controls|table\.t-total|table\.t-summary)\b/m;
+  const CLOSED = /^ *(?:\.cards )?(?:table\.t-close|tr\.close-|\.close-)/m;
+  for (const name of ["", "floors", "basement", "bins", "dnd-room", "done"]) {
+    const html = readFileSync(join(root, "house-plan", name, "index.html"), "utf8").replace(/\r\n/g, "\n");
+    const at = `house-plan/${name}`;
+    const live = html.replace(/<noscript>[\s\S]*?<\/noscript>/g, "");
+    const fonts = [...live.matchAll(/<link [^>]*fonts\.googleapis\.com\/css[^>]*>/g)].map(m => m[0]);
+    check(fonts.length === 1 && fonts.every(l => / media="print"/.test(l) && / onload="this\.media='all'"/.test(l)), `${at}: the font sheet does not hold back the first paint`);
+    check(/<noscript><link rel="stylesheet" href="https:\/\/fonts\.googleapis\.com\/css[^>]*><\/noscript>/.test(html), `${at}: the font sheet loads without scripts`);
+
+    const style = html.slice(html.indexOf("<style>") + 7, html.indexOf("</style>"));
+    const body = html.slice(html.indexOf("<body>"), html.lastIndexOf("<script>"));
+    const hasPlan = /class="(?:job|tag|tile|plan-card)[ "]/.test(body), hasClosed = body.includes('class="t-close"');
+    check(PLAN.test(style) === hasPlan, `${at}: the plan's rules are there exactly when its markup is`);
+    check(CLOSED.test(style) === hasClosed, `${at}: the closed work's rules are there exactly when its table is`);
+    check(hasPlan === (name === "") && hasClosed === (name === "done"), `${at}: the plan and the closed work are each on one page`);
+    // After a narrow-screen block, the next part may add its base rules, and the last block closes the sheet.
+    const narrow = style.split("@media (max-width: 860px) {").slice(1);
+    check(narrow.length === (hasPlan || hasClosed ? 2 : 1), `${at}: every stylesheet part has its narrow-screen rules`);
+    check(/\n\}\s*$/.test(narrow.at(-1)) && narrow.at(-1).trim().split("\n}").length === 2, `${at}: the last part's narrow-screen rules come last`);
+    if (hasPlan) check(/^ {2}\.prices \{/m.test(narrow[1]) && /^ {2}table\.t-total/m.test(narrow[1]), `${at}: the plan's narrow-screen rules follow its base rules`);
+    if (hasClosed) check(/^ {2}\.cards table\.t-close/m.test(narrow[1]) && /^ {2}\.close-dl/m.test(narrow[1]), `${at}: the closed work's narrow-screen rules follow its base rules`);
+  }
+}
+
+// 10. The drawings name the boards and the insulation their pages buy.
+{
+  const drawing = (...p) => readFileSync(join(root, "house-plan", ...p), "utf8");
+  const shelf = drawing("bins", "box-shelf.svg"), room = drawing("dnd-room", "dnd-room.svg");
+  check(shelf.includes("1/2 in OSB") && shelf.includes("73-1/2 in tall") && shelf.includes(">19 in clear") && !shelf.includes("23/32"), "the box shelf drawing is for 1/2-inch boards");
+  check(room.includes("R-13 fiberglass") && !room.includes("mineral wool"), "the D&D room drawing names the fiberglass");
 }
 
 if (failed) { console.log(`house-plan self-test: ${failed} of ${ran} checks failed`); process.exit(1); }

@@ -114,6 +114,44 @@ for (const [name, body] of [["the menu", menu && menu[1]], ["the back to top but
 if (!slash || !/getElementById\('gate'\)\.hidden/.test(slash[0])) fail("index.html", "the slash key takes the keyboard out of the open notice");
 if (/behavior:\s*['"]smooth['"]/.test(home)) fail("index.html", "a scroll animates without asking whether reduced motion is on");
 
+// The light behind the page follows the mouse. Its position belongs on the one layer that reads
+// it: set on the root element, it restyled every element in the page on every frame.
+const mouse = /\/\/ -+ Mouse-tracked spotlight on the page bg -+\n([\s\S]*?)\n\n      \/\/ -{4}/.exec(home);
+const trackMouse = (layerFound) => {
+  const element = () => ({ set: {}, style: { setProperty(k, v) { this.owner.set[k] = v; } } });
+  const spot = element(), rootEl = element(), moves = [];
+  spot.style.owner = spot;
+  rootEl.style.owner = rootEl;
+  const win = { innerWidth: 1000, innerHeight: 800, addEventListener: (type, fn) => { if (type === "pointermove") moves.push(fn); } };
+  const doc = { documentElement: rootEl, querySelector: (q) => (q === ".bg-spot" && layerFound ? spot : null) };
+  new Function("window", "document", "requestAnimationFrame", "reduceMotion", "touchDevice", mouse[1])(win, doc, (fn) => fn(), false, false);
+  for (const fn of moves) fn({ clientX: 120, clientY: 45 });
+  return { spot: spot.set, rootEl: rootEl.set, listeners: moves.length };
+};
+if (!mouse) fail("index.html", "the code that moves the light behind the page was not found");
+else {
+  const moved = trackMouse(true);
+  if (Object.keys(moved.rootEl).length) fail("index.html", "a mouse move sets " + Object.keys(moved.rootEl).join(" and ") + " on the root element, which restyles the whole page");
+  if (moved.spot["--mouse-x"] !== "120px" || moved.spot["--mouse-y"] !== "45px") fail("index.html", "a mouse move does not place the light on .bg-spot");
+  if (trackMouse(false).listeners) fail("index.html", "the mouse is followed with no .bg-spot in the page to move");
+}
+
+// Rules that matched nothing were cut on 2026-12-23. One may come back with the markup it styles.
+const projectSlugs = ["apothecary", "brackish-rising", "cattery", "chains", "gnosis", "here-be-hordes"];
+const unused = [
+  ["index.html", ".traffic"], ["index.html", ".meta-link"], ["index.html", ".btn.cyan"],
+  ...projectSlugs.map((slug) => [`projects/${slug}/index.html`, "ul.feat"]),
+  ...[...projectSlugs, "budget"].map((slug) => [`projects/${slug}/design.html`, ".note"]),
+];
+for (const [page, selector] of unused) {
+  const html = read(page);
+  const styles = [...html.matchAll(/<style[^>]*>([\s\S]*?)<\/style>/g)].map((m) => m[1]).join("\n");
+  const names = selector.split(".").slice(1);
+  const worn = [...html.matchAll(/\sclass="([^"]*)"/g)].some((m) => names.every((n) => m[1].split(/\s+/).includes(n)));
+  const styled = new RegExp(selector.replace(/\./g, "\\.") + "(?![\\w-])").test(styles);
+  if (styled && !worn) fail(page, `the stylesheet has rules for ${selector} and nothing in the page uses it`);
+}
+
 const terms = read("terms/index.html");
 const effective = /<p[^>]*>\s*Effective date:/.exec(terms);
 if (!effective || /opacity/.test(effective[0])) fail("terms/index.html", "the effective date is missing or faded");

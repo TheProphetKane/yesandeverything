@@ -365,6 +365,11 @@
   var USAGE = null;  // dashboard/data/usage.json, refreshed by the usage collector
   var FAILED = { failed: true };  // a file that did not arrive, as against null for one that does not exist
   var LAST = [];  // the last good answer per file, in the order refresh() asks for them
+  var FILE_LIMIT = 20000;  // how long one file may take before it counts as not arrived
+  var RETURN_GAP = 60000;  // a return to the tab this soon after a complete refresh asks for nothing
+  var asked = 0, drawn = 0;  // the number of the newest refresh started, and of the newest one drawn
+  var completeAt = null;  // when the last refresh finished, or null when it missed a file
+  var refreshTimer = null;
   var OPEN_SCORES = {};  // project id to whether its lens score list is open
 
   function $(id) { return document.getElementById(id); }
@@ -726,23 +731,32 @@
 
   // null means the file does not exist. Every other failure, a body that does not parse
   // included, is FAILED, so a dropped network never reads as an empty portfolio.
+  // A file that stalls is cut off, and the limit runs until the body is read. no-cache still asks
+  // the server every time, and a file held since the last deploy costs an empty answer.
   function fetchJson(path) {
-    return fetch(path, { cache: "no-store" }).then(function (r) {
+    var cut = new AbortController();
+    var limit = setTimeout(function () { cut.abort(); }, FILE_LIMIT);
+    return fetch(path, { cache: "no-cache", signal: cut.signal }).then(function (r) {
       if (r.status === 404) return null;
       if (!r.ok) throw new Error(r.status + " " + r.statusText);
       return r.json().then(function (d) { return d == null ? FAILED : d; });
     }).catch(function (e) {
       console.warn("fetch failed for " + path + ":", e);
       return FAILED;
+    }).then(function (answer) {
+      clearTimeout(limit);
+      return answer;
     });
   }
 
   function refresh() {
+    var turn = ++asked;
+    var leanMissed = false;
     $("error-banner").style.display = "none";
     var grid = $("grid");
 
-    // The lean file first. The full usage.json is 590 KB and growing, fetched with
-    // caching off on every load, and the only thing read from it is today total per
+    // The lean file first. The full usage.json is 590 KB and growing, sent
+    // whole after every deploy, and the only thing read from it is today total per
     // project, which is all the lean one carries. The fallback keeps the page working
     // before the collector next runs and on a checkout without the file; a fallback that
     // silently costs 590 KB is worth having when the alternative is a blank dashboard.
@@ -754,12 +768,16 @@
     var leanToday = CENTRAL_DAY.format(new Date());
     var jobs = [fetchJson("data/constellation.json"),
       fetchJson("../dashboard/data/usage-today.json").then(function (lean) {
+        leanMissed = lean === FAILED;
         return (lean && lean.day === leanToday) ? lean : fetchJson("../dashboard/data/usage.json");
       })].concat(
       PROJECTS.map(function (p) { return fetchJson("data/" + p.id + ".json"); })
     );
 
     return Promise.all(jobs).then(function (answers) {
+      // A refresh held up by a stalled file does not draw over a newer one that finished first.
+      if (turn < drawn) return;
+      drawn = turn;
       var names = ["constellation.json", "usage.json"].concat(PROJECTS.map(function (p) { return p.id + ".json"; }));
       var missed = names.filter(function (n, i) { return answers[i] === FAILED; });
       var results = answers.map(function (a, i) {
@@ -802,6 +820,7 @@
       } else {
         $("last-refreshed").textContent = "refreshed " + new Date().toLocaleTimeString();
       }
+      completeAt = missed.length || leanMissed ? null : Date.now();
     }).catch(function (e) {
       var banner = $("error-banner");
       banner.textContent = "Refresh failed: " + e.message;
@@ -811,14 +830,19 @@
 
   $("refresh-btn").addEventListener("click", refresh);
   refresh();
-  // auto-refresh every 5 minutes; pause while the tab is hidden
-  var refreshTimer = setInterval(refresh, 300000);
+  // auto-refresh every 5 minutes; no timer while the tab is hidden, a tab opened hidden included
+  function startRefresh() {
+    if (refreshTimer) clearInterval(refreshTimer);
+    refreshTimer = setInterval(refresh, 300000);
+  }
+  if (!document.hidden) startRefresh();
   document.addEventListener("visibilitychange", function () {
     if (document.hidden) {
       if (refreshTimer) { clearInterval(refreshTimer); refreshTimer = null; }
     } else {
-      refresh();
-      refreshTimer = setInterval(refresh, 300000);
+      var age = completeAt === null ? -1 : Date.now() - completeAt;
+      if (age < 0 || age >= RETURN_GAP) refresh();
+      startRefresh();
     }
   });
 })();

@@ -77,6 +77,9 @@ const HASHED = /GATE_SHA\s*=\s*"([a-f0-9]{64})"/;
 const pages = [];
 for (const file of htmlFiles(ROOT)) {
   const src = readFileSync(file, "utf8");
+  // Only a page with the gate form is a gate. The beer board compares v === 'up' for a vote,
+  // and without this test --harden and --set rewrote that line and broke its script.
+  if (!src.includes("gateForm")) continue;
   const lit = src.match(LITERAL);
   const hashed = src.match(HASHED);
   if (!lit && !hashed) continue;

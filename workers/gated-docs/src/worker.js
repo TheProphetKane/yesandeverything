@@ -152,7 +152,19 @@ export default {
     if (request.method !== "GET") return html("Method Not Allowed", 405, loginHeaders());
 
     // --- the document ---
-    const body = await env.GATED_DOCS.get(doc.key);
+    // A read that throws is a store outage, not a missing document, so it gets its own answer:
+    // the page below about publishing would send somebody to fix a publish that is fine.
+    let body;
+    try { body = await env.GATED_DOCS.get(doc.key); } catch (err) {
+      console.error(`[gate] ${doc.prefix}: read of ${doc.key} failed: ${err && err.message}`);
+      return html(
+        `<!doctype html><meta charset="utf-8"><title>Temporarily unavailable</title>` +
+        `<body style="font:16px/1.6 system-ui;padding:48px;max-width:60ch">` +
+        `<h1>Temporarily unavailable</h1><p>You are signed in, but the document could not be ` +
+        `read just now. Reload in a few seconds.</p></body>`,
+        503, docHeaders({ "retry-after": "5" })
+      );
+    }
     if (!body) {
       // Authenticated and there is nothing to serve: the publish step has not run, or it wrote
       // under a different key. Said plainly rather than as a 404, because a 404 here would read

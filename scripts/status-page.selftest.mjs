@@ -12,7 +12,11 @@
 // milestone in the home page's words, a hash without a v, why a card is stale, and the roll-up
 // actions still waiting on somebody.
 //
-// The page's own script runs here whole, against a fake page and a fake network.
+// A third pass that day pinned the requests: one timer and none while hidden, no second download
+// on a quick return, and a file that never answers cut off after twenty seconds.
+//
+// The page's own script runs here whole, against a fake page, a fake network, and a clock that
+// moves only when a check moves it.
 
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -48,8 +52,8 @@ class Node {
 }
 const ids = ["Agents", "Apothecary", "Budget", "Cattery", "Chains", "Everything", "Gnosis", "Hordes", "Rising"];
 const card = (id) => ({ project: id, displayName: "Card " + id, version: "1.0.0", lastReleaseAt: "2026-12-22T12:00:00Z", barRaise: { verdict: "working", lensScores: { architecture: 90, security: 41 } } });
-const makePage = async (change) => {
-  const p = { now: Date.parse("2026-12-23T18:00:00Z"), nodes: {}, files: {} };
+const makePage = async (change, hidden = false) => {
+  const p = { now: Date.parse("2026-12-23T18:00:00Z"), nodes: {}, files: {}, asks: [], timers: new Map() };
   p.files["usage-today"] = { day: "2026-12-23", projects: { Gnosis: { input: 1000, output: 500 } } };
   p.files.usage = { projects: {} };
   p.files.constellation = { portfolioVerdict: "working", generatedAt: "2026-12-22", summary: "held summary" };
@@ -60,7 +64,7 @@ const makePage = async (change) => {
     static now() { return p.now; }
   }
   const doc = {
-    activeElement: null, hidden: false, addEventListener() {},
+    activeElement: null, hidden, on: {}, addEventListener(ev, fn) { (this.on[ev] ||= []).push(fn); },
     getElementById: (id) => p.nodes.grid?.all((n) => n.attrs.id === id)[0] || (id.startsWith("lens-") ? null : (p.nodes[id] ||= new Node("div"))),
     createElement: (tag) => { const n = new Node(tag); n.page = doc; return n; },
     createTextNode: (s) => new Node("#text", s),
@@ -68,17 +72,41 @@ const makePage = async (change) => {
   p.doc = doc;
   for (const id of ["last-refreshed", "error-banner"]) doc.getElementById(id);
   // A file here is its answer, a number is a status to answer with, "torn" is a body that does not
-  // parse, and "down" is no network.
-  const fetch = async (path) => {
-    const f = p.files[/([\w-]+)\.json$/.exec(path)[1]];
+  // parse, and "down" is no network. "stalled" never answers and "half" never ends its body, so
+  // only the page's own abort signal ends either.
+  const fetch = async (path, opts = {}) => {
+    const name = /([\w-]+)\.json$/.exec(path)[1], f = p.files[name];
+    p.asks.push({ name, cache: opts.cache });
+    const never = () => new Promise((_, no) => opts.signal?.addEventListener("abort", () => no(new Error("aborted"))));
+    if (f === "stalled") return never();
+    if (f === "half") return { ok: true, status: 200, json: never };
     if (f === "down") throw new TypeError("Failed to fetch");
     if (typeof f === "number") return { ok: false, status: f, statusText: "refused" };
     return { ok: true, status: 200, json: async () => JSON.parse(f === "torn" ? '{"a":' : JSON.stringify(f)) };
   };
-  vm.runInNewContext(code, { Date: FakeDate, Intl, console: { warn() {} }, document: doc, fetch, setInterval: () => 1, clearInterval() {} });
+  let last = 0;
+  const arm = (every) => (fn, ms) => { p.timers.set(++last, { fn, ms, at: p.now + ms, every }); return last; };
+  const disarm = (id) => { p.timers.delete(id); };
+  vm.runInNewContext(code, { Date: FakeDate, Intl, console: { warn() {} }, document: doc, fetch, AbortController, setTimeout: arm(false), clearTimeout: disarm, setInterval: arm(true), clearInterval: disarm });
   const settle = async () => { for (let i = 0; i < 12; i++) await new Promise((r) => setImmediate(r)); };
   await settle();
   p.refresh = async () => { p.nodes["refresh-btn"].on.click[0](); await settle(); };
+  p.tick = async (ms) => {
+    const end = p.now + ms;
+    for (;;) {
+      const next = [...p.timers].filter(([, t]) => t.at <= end).sort((a, b) => a[1].at - b[1].at)[0];
+      if (!next) break;
+      const [id, t] = next;
+      p.now = Math.max(p.now, t.at);
+      if (t.every) t.at += t.ms; else p.timers.delete(id);
+      t.fn();
+      await settle();
+    }
+    p.now = end;
+  };
+  p.show = async (on) => { doc.hidden = !on; for (const fn of doc.on.visibilitychange) fn(); await settle(); };
+  p.repeating = () => [...p.timers.values()].filter((t) => t.every).length;
+  p.limits = () => p.timers.size - p.repeating();
   p.down = () => { for (const k in p.files) p.files[k] = "down"; };
   p.text = (id) => p.nodes[id].textContent;
   p.banner = () => (p.nodes["error-banner"].style.display === "none" ? "" : p.text("error-banner"));
@@ -252,6 +280,78 @@ await group("roll-up actions", async () => {
   });
   const shown = p.nodes["cn-top-actions"].all((n) => n.tag === "li").map((n) => n.textContent.split("  ").pop().replace(/^.*?\/ \S+ /, ""));
   check(shown.join("|") === "waits on a ruling|still listed|project has open work|belongs to no project", "a deferred or listed finding stays, a closed one and one with no id go (" + shown.join("|") + ")");
+});
+
+await group("one refresh timer, and none while hidden", async () => {
+  let p = await makePage(null, true);
+  check(p.cards().length === 9, "a tab opened hidden still loads once");
+  check(p.repeating() === 0, "a tab opened hidden has no timer (" + p.repeating() + ")");
+  await p.show(true);
+  check(p.repeating() === 1, "shown, it has one (" + p.repeating() + ")");
+  await p.show(true);
+  check(p.repeating() === 1, "a second show leaves one (" + p.repeating() + ")");
+  await p.show(false);
+  check(p.repeating() === 0, "hidden again, it has none (" + p.repeating() + ")");
+  p = await makePage();
+  check(p.repeating() === 1, "a tab opened in view has one timer");
+  const was = p.asks.length;
+  await p.tick(300000);
+  check(p.asks.length === was * 2, "the timer refreshes after five minutes");
+});
+
+await group("a quick return asks for nothing", async () => {
+  const p = await makePage();
+  const each = p.asks.length;
+  const added = async (fn) => { const was = p.asks.length; await fn(); return p.asks.length - was; };
+  const back = () => added(async () => { await p.show(false); await p.show(true); });
+  check(each === 11 && p.asks.every((a) => a.cache === "no-cache"), "each of the 11 requests asks the server first (" + each + ", " + p.asks[0].cache + ")");
+  let n = 0;
+  for (let i = 0; i < 3; i++) { p.now += 5000; n += await back(); }
+  check(n === 0, "three quick returns after a complete load add no requests (" + n + ")");
+  check(await added(p.refresh) === each, "the button asks at any time");
+  p.now += 59999;
+  check(await back() === 0, "a return just under a minute later asks for nothing");
+  p.now += 1;
+  check(await back() === each, "a return a minute later asks again");
+  p.now -= 3600000;
+  check(await back() === each, "a computer clock set back does not hold the refresh");
+  for (const [name, answer] of [["Gnosis", 503], ["usage-today", "down"]]) {
+    p.files[name] = answer;
+    // Seconds after a good one, whose minute must not cover for the miss.
+    p.now += 5000;
+    await p.refresh();
+    check(await back() > 0, "a return right after a refresh that missed " + name + " asks again");
+    p.files[name] = name === "Gnosis" ? card(name) : { day: "2026-12-23", projects: {} };
+    await p.refresh();
+    check(await back() === 0, "a good refresh after it holds the next return");
+  }
+});
+
+for (const how of ["stalled", "half"]) {
+  await group("a file " + how, async () => {
+    const p = await makePage((files) => { files.Budget = how; });
+    check(p.limits() === 1, how + ": only the unanswered file keeps its limit (" + p.limits() + ")");
+    await p.tick(19999);
+    check(!p.nodes.grid || p.cards().length === 0, how + ": a slow file is not cut off before twenty seconds");
+    await p.tick(1);
+    check(p.nodes.grid && p.cards().length === 9 && /Card Gnosis/.test(p.card("Gnosis").textContent), how + ": the other cards draw at twenty seconds");
+    check(/Budget\.json/.test(p.banner()) && !/Gnosis/.test(p.banner()), how + ": the banner names that file alone (" + p.banner() + ")");
+    check(p.limits() === 0, how + ": no limit is left running");
+    const was = p.asks.length;
+    await p.show(false); await p.show(true);
+    check(p.asks.length - was === 11, how + ": it does not count as a complete refresh");
+  });
+}
+
+await group("a stalled refresh ends after a newer good one", async () => {
+  const p = await makePage((files) => { files.Budget = "stalled"; });
+  await p.tick(10000);
+  p.files.Budget = card("Budget"); p.files.Rising = { ...card("Rising"), displayName: "Newer Rising" };
+  await p.refresh();
+  const time = p.text("last-refreshed");
+  check(/Newer Rising/.test(p.text("grid")) && p.banner() === "", "the button draws the page while the first load waits");
+  await p.tick(10000);
+  check(/Newer Rising/.test(p.text("grid")) && p.banner() === "" && p.text("last-refreshed") === time, "the late one changes nothing (" + p.banner() + ")");
 });
 
 await group("layout rules", async () => {

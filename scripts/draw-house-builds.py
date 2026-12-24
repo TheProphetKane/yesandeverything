@@ -94,7 +94,7 @@ def dnd_room():
         f'<rect x="80" y="390" width="28" height="9" fill="{SOUND}"/>',
         text(118, 399, "Hall and center walls: 2x4 studs, sound batts, 5/8 in drywall both faces", fill=INK),
         f'<rect x="80" y="412" width="28" height="9" fill="{EDGE}" fill-opacity="0.55"/>',
-        text(118, 421, "Foundation wall: the sellers' 2x4 wall, foam board between its studs, R-15 mineral wool", fill=INK),
+        text(118, 421, "Foundation wall: the sellers' 2x4 wall, foam board between its studs, R-13 fiberglass", fill=INK),
         f'<rect x="80" y="434" width="28" height="9" fill="{CLOSET}" fill-opacity="0.16"/>',
         f'<line x1="80" y1="438.5" x2="108" y2="438.5" stroke="{CLOSET}" stroke-width="2" stroke-dasharray="6 4"/>',
         text(118, 443, "Closet, 24 in deep; the dashed front is the sliding doors", fill=INK),
@@ -178,16 +178,16 @@ def tote_shelf():
 
 def box_shelf():
     """The shelf for cardboard boxes on the bin room's garage wall: 90 inches long, boards 24 deep, six legs
-    outside four 2x4 frames, 23/32 OSB boards on the frames, the frame tops at 4, 27, 50 and 73 inches."""
+    outside four 2x4 frames, 1/2-inch OSB boards on the frames, the frame tops at 4, 27, 50 and 73 inches."""
     k = 4.6
-    length, deep, leg_h, leg_w, leg_t, rail_h, board = 90.0, 24.0, 73.0, 3.5, 1.5, 3.5, 0.75
+    length, deep, leg_h, leg_w, leg_t, rail_h, board = 90.0, 24.0, 73.0, 3.5, 1.5, 3.5, 0.5
     tops = (4.0, 27.0, 50.0, 73.0)
     legs = (0.0, (length - leg_w) / 2, length - leg_w)
     fx, base = 70, 440
     Y = lambda inch: base - inch * k
     out = [
         text(24, 30, "The box shelf: four shelves of cardboard boxes on the garage wall", 15, INK, weight="700"),
-        text(24, 50, "2x4 frames and legs, 23/32 in OSB boards. Measure the tallest box before setting the frames."),
+        text(24, 50, "2x4 frames and legs, 1/2 in OSB boards. Measure the tallest box before setting the frames."),
         text(fx + length * k / 2, 78, "Front", 13, INK, "middle", "700"),
     ]
     for t in tops:  # each frame's front rail, the board on top of it
@@ -208,7 +208,7 @@ def box_shelf():
     out.append(text(fx + length * k / 2, dim_y + 15, "90 in long, legs at both ends and the middle", fill=INK, anchor="middle"))
     hx = fx - 14
     out.append(f'<line x1="{hx}" y1="{Y(0):.1f}" x2="{hx}" y2="{Y(leg_h + board):.1f}" stroke="{QUIET}" stroke-width="1"/>')
-    out.append(text(hx - 6, Y((leg_h + board) / 2), "73-3/4 in tall with the top board", 11, INK, "middle", rotate=-90))
+    out.append(text(hx - 6, Y((leg_h + board) / 2), "73-1/2 in tall with the top board", 11, INK, "middle", rotate=-90))
 
     # the side view: the front and back legs, each frame seen from its end, the frame tops called out
     sx = fx + length * k + 70
@@ -225,7 +225,7 @@ def box_shelf():
                    f'fill="{WOOD}" stroke="{EDGE}" stroke-width="1"/>')
     out.append(f'<line x1="{sx:.1f}" y1="{dim_y}" x2="{sx + full * k:.1f}" y2="{dim_y}" stroke="{QUIET}" stroke-width="1"/>')
     out.append(text(sx + full * k / 2, dim_y + 15, "27 in deep, boards 24", fill=INK, anchor="middle"))
-    out.append(text(sx, dim_y + 38, "18-3/4 in clear between shelves.", 11))
+    out.append(text(sx, dim_y + 38, "19 in clear between shelves.", 11))
     return svg(sx + full * k + 150, base + 66, "The cardboard box shelf, front and side", out)
 
 

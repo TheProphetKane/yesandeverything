@@ -17,6 +17,7 @@
 //   the author's layer, its script, its marks and his verdicts, reaches the author's session
 //     and no other: a reader's chapter page is the stored page byte for byte, and the layer's
 //     two paths answer a reader exactly as a path that was never there (Kane, 2026-10-06)
+//   a page, script or marks read that fails answers 503 and never throws or reads as empty
 //   the form ties its message to the field, and marks the field wrong only for a refused phrase
 
 import worker from "./worker.js";
@@ -539,6 +540,49 @@ console.log("a store that cannot be read, or holds something unreadable");
   is(fresh.status, 200, "an absent key is still a fresh store");
   is(JSON.parse(store.get("cg:verdicts")).v, 1, "and is written at version 1");
   store.set("cg:verdicts", keep);
+}
+
+console.log("a page, the script or the marks when the store fails");
+{
+  const realGet = env.GATED_DOCS.get;
+  const realError = console.error;
+  const logged = [];
+  console.error = (m) => logged.push(String(m));
+  const failing = async (key, path, cookie, what) => {
+    env.GATED_DOCS.get = async (k) => { if (k === key) throw new Error("kv down"); return realGet(k); };
+    logged.length = 0;
+    const r = await raw(path, cookie).catch(() => null);
+    env.GATED_DOCS.get = realGet;
+    is(r && r.status, 503, what + " answers 503 when its read throws");
+    is(r && r.headers.get("retry-after"), "5", "with a time to try again");
+    is(!!r && r.headers.get("cache-control").includes("no-store")
+       && r.headers.get("x-robots-tag").includes("noindex"), true, "kept out of caches and search");
+    is(logged.some((m) => m.includes(key) && m.includes("kv down")), true, "and a log line names the key");
+  };
+  await failing("cg:ch-1", "/book-a/ch-1", author, "the author's chapter page");
+  await failing("cg:ch-1", "/book-a/ch-1", link, "a reader's chapter page");
+  await failing("cg:author-js", "/api/author.js", author, "the author's script");
+  await failing("cg:marks-ch-2", "/api/marks?b=one&c=2", author, "a chapter's marks");
+  const table = store.get("cg:books");
+  store.delete("cg:books");
+  await failing("cg:ch-1", "/ch-1", author, "a page with no address table");
+  store.set("cg:books", table);
+
+  // What is missing or misshapen, as against unreadable, answers as it always has.
+  const marks = store.get("cg:marks-ch-2");
+  store.set("cg:marks-ch-2", "{not json");
+  const odd = await raw("/api/marks?b=one&c=2", author);
+  is(odd.status, 200, "marks that do not parse still answer");
+  is(JSON.parse(await odd.text()).marks.length, 0, "as an empty list");
+  store.set("cg:marks-ch-2", marks);
+  const script = store.get("cg:author-js");
+  store.delete("cg:author-js");
+  const none = await raw("/api/author.js", author);
+  is(none.status === 200 && (await none.text()) === "", true, "a script never published is still an empty one");
+  store.set("cg:author-js", script);
+  is((await (await raw("/book-a/ch-77", author)).text()).includes("Not published yet"), true,
+     "a chapter never published still says so");
+  console.error = realError;
 }
 
 console.log("a dropped link");

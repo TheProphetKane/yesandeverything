@@ -133,6 +133,14 @@ PAGES = [
     },
 ]
 
+# The page loads this sheet as a print sheet, then switches it on, so a slow font server cannot hold back
+# the first paint.
+FONTS = ("https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,700;12..96,800"
+         "&family=Atkinson+Hyperlegible:ital,wght@0,400;0,700;1,400&family=IBM+Plex+Mono:wght@500;700&display=swap")
+
+# The stylesheet comes in three parts, in this order. Every page takes STYLE; the plan adds PLAN_STYLE and
+# the closed work adds CLOSED_STYLE. The narrow-screen rules win by coming last, so each part keeps its own
+# after its base rules. The switch button is in STYLE because both of those pages have one.
 STYLE = """
 :root {
   color-scheme: dark;
@@ -162,6 +170,42 @@ header { display: grid; gap: 0.55rem; }
 .site-nav a[aria-current="page"] { background: var(--sea-soft); border-color: var(--sea); color: var(--sea); }
 .crumb, .eyebrow { font-family: var(--font-data); font-size: 0.82rem; }
 .eyebrow { letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+figure.layout { background: #fff; border-radius: 12px; overflow: hidden; border: 1px solid var(--line); }
+figure.layout a.shot { display: block; cursor: zoom-in; line-height: 0; }
+figure.layout img { width: 100%; max-width: 980px; height: auto; display: block; margin: 0 auto; }
+figure.layout figcaption { background: var(--surface); padding: 0.5rem 0.9rem; font-family: var(--font-data); font-size: 0.82rem; }
+.table-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
+table { width: 100%; border-collapse: collapse; font-size: 0.95rem; }
+th { text-align: left; font-family: var(--font-data); font-size: 0.76rem; letter-spacing: 0.05em; text-transform: uppercase; color: var(--muted); background: var(--raise); padding: 0.6rem 0.75rem; border-bottom: 1px solid var(--line); vertical-align: bottom; }
+td { padding: 0.6rem 0.75rem; border-bottom: 1px solid var(--line); vertical-align: top; }
+tr:last-child td { border-bottom: 0; }
+tbody tr:nth-child(even) td { background: rgba(255, 255, 255, 0.025); }
+td.c-item { font-weight: 700; }
+td.c-source { color: var(--muted); font-size: 0.88rem; min-width: 12rem; }
+table.t-facts td.c-fact { min-width: 24rem; }
+ul { margin: 0; padding-left: 1.2rem; max-width: 80ch; display: grid; gap: 0.35rem; }
+button.switch { font: inherit; font-family: var(--font-data); font-size: 0.78rem; background: var(--raise); color: var(--ink); border: 1px solid var(--line); border-radius: 8px; padding: 0.3rem 0.7rem; cursor: pointer; }
+button.switch:hover { border-color: var(--sea); }
+dialog { border: 0; padding: 0; background: var(--surface); color: var(--ink); border-radius: 12px; width: min(96vw, 1800px); max-height: 94vh; }
+dialog::backdrop { background: rgba(3, 8, 14, 0.82); }
+dialog .bar { display: flex; justify-content: space-between; align-items: center; gap: 1rem; padding: 0.6rem 0.9rem; border-bottom: 1px solid var(--line); font-family: var(--font-data); font-size: 0.85rem; }
+dialog .bar button { font: inherit; background: var(--raise); color: var(--ink); border: 1px solid var(--line); border-radius: 8px; padding: 0.35rem 0.8rem; cursor: pointer; }
+dialog .pic { overflow: auto; max-height: calc(94vh - 3.2rem); background: #fff; }
+dialog .pic img { display: block; width: 100%; height: auto; }
+dialog .pic.zoom img { width: auto; max-width: none; }
+@media (max-width: 860px) {
+  .table-wrap.cards { border: 0; background: none; overflow: visible; }
+  .cards table, .cards tbody, .cards tr, .cards td { display: block; width: 100%; }
+  .cards thead { display: none; }
+  .cards tbody tr { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; margin-bottom: 0.8rem; padding: 0.35rem 0; }
+  .cards tbody tr:nth-child(even) td { background: none; }
+  .cards td { display: grid; grid-template-columns: 5.8rem 1fr; gap: 0.6rem; border-bottom: 0; padding: 0.35rem 0.9rem; min-width: 0 !important; white-space: normal !important; }
+  .cards td::before { content: attr(data-label); font-family: var(--font-data); font-size: 0.7rem; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); padding-top: 0.2rem; }
+  .cards td:empty { display: none; }
+}
+"""
+
+PLAN_STYLE = """
 .status { background: var(--pass-soft); border-left: 6px solid var(--pass); border-radius: 0 12px 12px 0; padding: 0.8rem 1.1rem; max-width: none; }
 .gallery { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap: 1rem; }
 .plan-card { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; overflow: hidden; display: grid; }
@@ -171,27 +215,13 @@ header { display: grid; gap: 0.55rem; }
 .plan-card b { font-family: var(--font-display); font-size: 1.05rem; }
 .plan-card small { color: var(--muted); font-size: 0.9rem; }
 .plan-card .links { display: flex; flex-wrap: wrap; gap: 0.4rem 1rem; font-family: var(--font-data); font-size: 0.82rem; }
-figure.layout { background: #fff; border-radius: 12px; overflow: hidden; border: 1px solid var(--line); }
-figure.layout a.shot { display: block; cursor: zoom-in; line-height: 0; }
-figure.layout img { width: 100%; max-width: 980px; height: auto; display: block; margin: 0 auto; }
-figure.layout figcaption { background: var(--surface); padding: 0.5rem 0.9rem; font-family: var(--font-data); font-size: 0.82rem; }
 .plan-card a.page-link { display: block; background: #fff; line-height: 0; }
-.table-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
-table { width: 100%; border-collapse: collapse; font-size: 0.95rem; }
-th { text-align: left; font-family: var(--font-data); font-size: 0.76rem; letter-spacing: 0.05em; text-transform: uppercase; color: var(--muted); background: var(--raise); padding: 0.6rem 0.75rem; border-bottom: 1px solid var(--line); vertical-align: bottom; }
-td { padding: 0.6rem 0.75rem; border-bottom: 1px solid var(--line); vertical-align: top; }
-tr:last-child td { border-bottom: 0; }
-tbody tr:nth-child(even) td { background: rgba(255, 255, 255, 0.025); }
 tr.total td { background: var(--raise) !important; border-top: 2px solid var(--sea); font-weight: 700; }
-td.c-item { font-weight: 700; }
-td.c-source { color: var(--muted); font-size: 0.88rem; min-width: 12rem; }
-table.t-facts td.c-fact { min-width: 24rem; }
 .tag { display: inline-block; font-family: var(--font-data); font-size: 0.7rem; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; border-radius: 999px; padding: 0.05rem 0.55rem; margin-right: 0.45rem; vertical-align: 0.15em; white-space: nowrap; }
 .tag.need { background: var(--rose-soft); color: var(--rose); }
 .tag.want { background: var(--violet-soft); color: var(--violet); }
 .tag.fail { background: var(--raise); color: var(--muted); border: 1px solid var(--line); }
 .tag.all { background: var(--sea-soft); color: var(--sea); }
-ul { margin: 0; padding-left: 1.2rem; max-width: 80ch; display: grid; gap: 0.35rem; }
 ul.notes { color: var(--muted); }
 .glance { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr)); gap: 0.8rem; }
 .tile { background: var(--surface); border: 1px solid var(--line); border-top: 5px solid var(--line); border-radius: 12px; padding: 0.8rem 1rem 0.9rem; display: grid; gap: 0.3rem; }
@@ -239,21 +269,23 @@ tr.done td { color: var(--muted) !important; }
 .done-label { display: inline-flex; align-items: center; gap: 0.4rem; font-family: var(--font-data); font-size: 0.82rem; cursor: pointer; }
 input.done-box { width: 1.15rem; height: 1.15rem; accent-color: var(--pass); cursor: pointer; margin: 0; }
 .list-done { display: inline-flex; vertical-align: -0.2em; margin-right: 0.5rem; }
-button.switch { font: inherit; font-family: var(--font-data); font-size: 0.78rem; background: var(--raise); color: var(--ink); border: 1px solid var(--line); border-radius: 8px; padding: 0.3rem 0.7rem; cursor: pointer; }
-button.switch:hover { border-color: var(--sea); }
 .who-bar { color: var(--muted); font-size: 0.9rem; }
 button.linkish { font: inherit; background: none; border: 0; padding: 0; color: var(--sea); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
 .plan-note { position: fixed; left: 50%; bottom: 1rem; transform: translateX(-50%); width: min(92vw, 640px); background: var(--rose-soft); color: var(--ink); border: 1px solid var(--rose); border-radius: 10px; padding: 0.6rem 0.9rem; z-index: 5; max-width: none; }
 details.changes { color: var(--muted); }
 details.changes summary { cursor: pointer; color: var(--ink); }
 details.changes ol { margin: 0.6rem 0 0; padding-left: 1.2rem; display: grid; gap: 0.25rem; font-size: 0.9rem; }
-dialog { border: 0; padding: 0; background: var(--surface); color: var(--ink); border-radius: 12px; width: min(96vw, 1800px); max-height: 94vh; }
-dialog::backdrop { background: rgba(3, 8, 14, 0.82); }
-dialog .bar { display: flex; justify-content: space-between; align-items: center; gap: 1rem; padding: 0.6rem 0.9rem; border-bottom: 1px solid var(--line); font-family: var(--font-data); font-size: 0.85rem; }
-dialog .bar button { font: inherit; background: var(--raise); color: var(--ink); border: 1px solid var(--line); border-radius: 8px; padding: 0.35rem 0.8rem; cursor: pointer; }
-dialog .pic { overflow: auto; max-height: calc(94vh - 3.2rem); background: #fff; }
-dialog .pic img { display: block; width: 100%; height: auto; }
-dialog .pic.zoom img { width: auto; max-width: none; }
+@media (max-width: 860px) {
+  table.t-total, table.t-summary { font-size: 0.86rem; }
+  table.t-total td, table.t-total th, table.t-summary td, table.t-summary th { padding: 0.5rem 0.5rem; }
+  table.t-total td:not(:first-child), table.t-summary td:not(:first-child) { white-space: normal; }
+  .price { min-width: 0; flex: 1 1 8rem; }
+  .prices { width: 100%; }
+  .plan-card img { height: 200px; }
+}
+"""
+
+CLOSED_STYLE = """
 table.t-close td.c-num { color: var(--muted); font-family: var(--font-data); font-size: 0.82rem; white-space: nowrap; }
 table.t-close tr.close-row { cursor: pointer; }
 table.t-close tr.close-row:hover td { background: var(--raise) !important; }
@@ -278,17 +310,6 @@ tr.close-detail[hidden] { display: none !important; }
 .close-bar { display: flex; justify-content: flex-end; margin: 0 0 0.5rem; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 @media (max-width: 860px) {
-  .table-wrap.cards { border: 0; background: none; overflow: visible; }
-  .cards table, .cards tbody, .cards tr, .cards td { display: block; width: 100%; }
-  .cards thead { display: none; }
-  .cards tbody tr { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; margin-bottom: 0.8rem; padding: 0.35rem 0; }
-  .cards tbody tr:nth-child(even) td { background: none; }
-  .cards td { display: grid; grid-template-columns: 5.8rem 1fr; gap: 0.6rem; border-bottom: 0; padding: 0.35rem 0.9rem; min-width: 0 !important; white-space: normal !important; }
-  .cards td::before { content: attr(data-label); font-family: var(--font-data); font-size: 0.7rem; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); padding-top: 0.2rem; }
-  .cards td:empty { display: none; }
-  table.t-total, table.t-summary { font-size: 0.86rem; }
-  table.t-total td, table.t-total th, table.t-summary td, table.t-summary th { padding: 0.5rem 0.5rem; }
-  table.t-total td:not(:first-child), table.t-summary td:not(:first-child) { white-space: normal; }
   .cards table.t-close tr.close-detail { margin-top: -0.9rem; border-top: 0; border-radius: 0 0 12px 12px; padding-top: 0; }
   .cards table.t-close td.c-more, .cards table.t-close tr.close-detail td { grid-template-columns: 1fr; }
   .cards table.t-close td.c-more::before, .cards table.t-close tr.close-detail td::before { display: none; }
@@ -298,9 +319,6 @@ tr.close-detail[hidden] { display: none !important; }
   .cards table.t-close tr.close-group th .sum { float: none; display: block; }
   .cards table.t-close td { white-space: normal !important; }
   .close-dl div { grid-template-columns: 1fr; gap: 0.1rem; }
-  .price { min-width: 0; flex: 1 1 8rem; }
-  .prices { width: 100%; }
-  .plan-card img { height: 200px; }
 }
 """
 
@@ -459,7 +477,7 @@ PLAN_SCRIPT = r"""
   }
   function sentence(e) {
     const who = e.name || 'Someone';
-    const what = byId[e.job] ? byId[e.job].dataset.name : e.job;
+    const what = byId[e.job].dataset.name;
     const did = e.field === 'done'
       ? (e.to ? 'marked ' + what + ' done' : 'took the done mark off ' + what)
       : 'moved ' + what + ' to ' + (e.to === 'need' ? 'Needed' : 'Wanted');
@@ -468,7 +486,9 @@ PLAN_SCRIPT = r"""
   function showLog() {
     if (!logEl) return;
     logEl.textContent = '';
-    (log.length ? log : [null]).forEach(e => {
+    // A change to a job that has since left the page has no name to show, so its line is left out.
+    const known = log.filter(e => byId[e.job]);
+    (known.length ? known : [null]).forEach(e => {
       const li = document.createElement('li');
       li.textContent = e ? sentence(e) : 'Nothing has been changed yet.';
       logEl.appendChild(li);
@@ -627,8 +647,9 @@ def close_table(table, heads):
                          for i in range(show, len(heads)) if cells[i])
         out.append(f'<tr class="close-detail" id="close-d-{n}" hidden><td colspan="{show + 1}">'
                    f'<dl class="close-dl">{detail}</dl></td></tr>')
-    bar = '<p class="close-bar"><button type="button" class="switch" data-close-all="open">Open every row</button></p>'
-    return (f'{bar}<div class="table-wrap cards"><noscript><style>tr.close-detail[hidden]{{display:table-row!important}}</style></noscript>'
+    bar = ('<p class="close-bar"><noscript><style>tr.close-detail[hidden]{display:table-row!important}</style></noscript>'
+           '<button type="button" class="switch" data-close-all="open">Open every row</button></p>')
+    return (f'{bar}<div class="table-wrap cards">'
             f'<table class="t-close"><thead><tr>{head_html}</tr></thead><tbody>{"".join(out)}</tbody></table></div>')
 
 
@@ -975,8 +996,8 @@ def section_block(jobs, sec):
         ("both", "Needed and wanted", span(both[0], both[1]), True),
     ], sec)
     fails = sum(1 for j in jobs if j["tag"] == "fail")
-    note = (f'<p class="section-note">The {fails} jobs marked When it fails are left out of these totals.</p>'
-            if fails else "")
+    which = "one job marked When it fails is" if fails == 1 else f"{fails} jobs marked When it fails are"
+    note = f'<p class="section-note">The {which} left out of these totals.</p>' if fails else ""
     return f'<div class="jobs">{"".join(job_card(j, sec) for j in jobs)}</div>{table}{note}', need, want
 
 
@@ -989,6 +1010,11 @@ def up(value):
 
 def glance(need, want, fails):
     both = [a + b for a, b in zip(need, want)]
+    if fails:
+        waits = "replacement that waits" if fails == 1 else "replacements that wait"
+        outside = f", and the {WORDS.get(fails, fails)} {waits} for the old one to fail, sit"
+    else:
+        outside = " sits"
 
     def tile(cls, label, t):
         return (f'<div class="tile {cls}"><span><span class="tag {cls}">{label}</span></span>'
@@ -997,8 +1023,7 @@ def glance(need, want, fails):
             f'{tile("want", "Wanted", want)}{tile("all", "Everything", both)}</section>'
             f'<p class="glance-note">The family does every job, so every price is materials, tools and fees. With a '
             f'{CUSHION * 100:.0f} percent cushion on the high end, plan on up to {up(both[1])}. Anything needed only if a '
-            f'check calls for it, and the {WORDS.get(fails, fails)} replacements that wait for the old one to fail, sit '
-            f'outside these totals. <a href="#everything-on-one-list">Every job on one list</a> is at the bottom.</p>'
+            f'check calls for it{outside} outside these totals. <a href="#everything-on-one-list">Every job on one list</a> is at the bottom.</p>'
             f'<p class="glance-note" id="plan-progress" hidden></p>'
             f'<p class="who-bar" id="who-bar" hidden>Every job has a Done box and a switch between Needed and Wanted. '
             f'A change saves for everyone who opens the page.</p>'
@@ -1102,6 +1127,11 @@ def build(page):
         sys.exit(f"{page['src'].name} holds a marker the builder does not know")
     if page["status_first"]:
         body = body.replace("<p>", '<p class="status">', 1)
+    style = STYLE
+    if "{{summary}}" in text or 'class="tag ' in body:
+        style += PLAN_STYLE
+    if 'class="t-close"' in body:
+        style += CLOSED_STYLE
     here = "/" + page["out"].parent.relative_to(ROOT).as_posix() + "/"
     nav = "".join(f'<a href="{href}"{" aria-current=" + chr(34) + "page" + chr(34) if href == here else ""}>'
                   f'{html.escape(label)}</a>' for href, label in NAV)
@@ -1116,8 +1146,9 @@ def build(page):
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2306080b'/%3E%3Ctext x='16' y='22' text-anchor='middle' font-family='monospace' font-size='18' font-weight='600' fill='%23ff00ff'%3E%26%3C/text%3E%3C/svg%3E" />
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,700;12..96,800&family=Atkinson+Hyperlegible:ital,wght@0,400;0,700;1,400&family=IBM+Plex+Mono:wght@500;700&display=swap">
-<style>{STYLE}</style>
+<link rel="stylesheet" href="{FONTS}" media="print" onload="this.media='all'">
+<noscript><link rel="stylesheet" href="{FONTS}"></noscript>
+<style>{style}</style>
 </head>
 <body>
 <main class="wrap">

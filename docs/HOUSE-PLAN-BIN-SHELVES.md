@@ -22,7 +22,7 @@ Lowe's adds a warning worth keeping: the shelf is meant for sorted storage, and 
 
 The bin room is the corner beside the utilities in [the basement layout](../basement/). Coming in from the lounge, the 4 by 4 stands to the right, on the rear wall. It runs from the sump closet toward the door. It is 95-1/2 inches wide, so the bin room's east wall gets framed at least 96 inches past the sump closet. Tape it first. The 3 by 4, 72 inches wide, stands on the craft room wall between the box shelf and the utility room. To make room, the utility door moves up its wall, to the north end. It swings out into the bin room, above the tote shelf.
 
-The box shelf runs 7-1/2 feet along the garage wall, from just past the sump closet's door to the line where the 3 by 4 starts. Past that line its front would face the end of the tote shelf, so the corner behind it stays open, a spot about 2 feet by 2-1/2 for anything tall that fits neither a tote nor a box, like a step ladder or the vacuum. Each tote unit is 31-3/4 inches deep and 74-1/4 tall; the box shelf is 27 deep and 73-3/4 tall. Each tote needs about 3 feet of clear floor to slide out. Keep it clear.
+The box shelf runs 7-1/2 feet along the garage wall, from just past the sump closet's door to the line where the 3 by 4 starts. Past that line its front would face the end of the tote shelf, so the corner behind it stays open, a spot about 2 feet by 2-1/2 for anything tall that fits neither a tote nor a box, like a step ladder or the vacuum. Each tote unit is 31-3/4 inches deep and 74-1/4 tall; the box shelf is 27 deep and 73-1/2 tall. Each tote needs about 3 feet of clear floor to slide out. Keep it clear.
 
 ## Cut lists for the tote shelves
 
@@ -50,7 +50,7 @@ Mark both posts of every ladder at 15, 31-1/2, 48 and 64-1/2 inches from the bot
 
 {{box-shelf}}
 
-It is a plain 2x4 shelf with OSB boards: 90 inches long, the boards 24 deep, four shelves. Six legs, front and back at both ends and the middle, carry four 2x4 frames. The frame tops sit at 4, 27, 50 and 73 inches, which leaves 18-3/4 inches between a board and the frame above it. That clears small and medium moving boxes. Taller ones ride on top. If most of the boxes run taller, measure the tallest one. Space the frames 5 inches more than that, then build three shelves instead of four.
+It is a plain 2x4 shelf with OSB boards: 90 inches long, the boards 24 deep, four shelves. Six legs, front and back at both ends and the middle, carry four 2x4 frames. The frame tops sit at 4, 27, 50 and 73 inches, which leaves 19 inches between a board and the frame above it. That clears small and medium moving boxes. Taller ones ride on top. If most of the boxes run taller, measure the tallest one. Space the frames 5 inches more than that, then build three shelves instead of four.
 
 | Piece | Cut | Count | From |
 |---|---|---|---|
