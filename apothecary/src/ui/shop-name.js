@@ -26,7 +26,9 @@ export function mountShopName(root, state) {
 
   function finishEdit() {
     const next = input.value.trim() || state.get().shopName;
-    state.set({ shopName: next });
+    // A name left as it was is no edit, so it neither saves nor clears an
+    // offer on the status line.
+    if (next !== state.get().shopName) state.set({ shopName: next });
     display.textContent = next;
     input.hidden = true;
     display.hidden = false;

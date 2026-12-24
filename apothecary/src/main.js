@@ -84,7 +84,7 @@ const { mountShopName } = shopMod;
 const { mountSavedLabels } = savedMod;
 const { listSaved, saveLabel, loadLabel, deleteLabel, duplicateLabel, renameLabel, configure: configureSavedLabels } = savedLabelsMod;
 const { makeLookup } = lookupMod;
-const { loadState, saveState, clearState, createAutosave, notifyStorageError, otherTabChange } = persistMod;
+const { loadState, saveState, clearState, createAutosave, notifyStorageError, otherTabChange, sameLabel, autosaveWanted } = persistMod;
 const { exportPng } = exportPngMod;
 const { normalizeState } = migrateMod;
 const { SYMBOL_LABELS, SYMBOL_ALIASES } = symbolsMod;
@@ -241,6 +241,9 @@ async function main() {
     // stays and the other tab's can only add to it, so a preset saved in this
     // tab is not lost with the label it replaces. Returns false when the
     // stored entry is gone or unreadable.
+    // The offers on the status line (Undo, Load that version) last until the
+    // label changes. Folding a preview panel changes nothing on it.
+    sameLabel,
     onLoadOtherTab: () => {
       const stored = loadState();
       if (!stored) return false;
@@ -254,7 +257,12 @@ async function main() {
   // Another tab saving a different label fires a storage event here. The
   // status line says so once, and again only after this tab is edited.
   let otherTabNoticed = false;
-  state.subscribe(() => { otherTabNoticed = false; });
+  let noticedAgainst = state.get();
+  state.subscribe((s) => {
+    if (sameLabel(noticedAgainst, s)) return;
+    noticedAgainst = s;
+    otherTabNoticed = false;
+  });
   window.addEventListener('storage', (e) => {
     if (otherTabNoticed || !otherTabChange(e, state.get())) return;
     otherTabNoticed = true;
@@ -348,7 +356,15 @@ async function main() {
     if (kept) flashSaveIndicator();
     return kept;
   });
-  state.subscribe(autosave.queue);
+  // Only a change that owes storage a write queues one (persist.js
+  // autosaveWanted), so folding a panel in a tab holding an older label
+  // leaves the newer label another tab saved in place.
+  let autosavedFrom = state.get();
+  state.subscribe((s) => {
+    const prev = autosavedFrom;
+    autosavedFrom = s;
+    if (autosaveWanted(prev, s)) autosave.queue(s);
+  });
 
   document.addEventListener('pointerdown', (e) => {
     const btn = e.target.closest('.btn-primary, .btn-secondary, .btn-ghost');

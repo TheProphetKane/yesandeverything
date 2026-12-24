@@ -434,6 +434,9 @@ export function mountEditor(root, ctx) {
     statusMsg.textContent = 'The preview failed to update. Your edits are still saved; try again or reload.';
     statusMsg.className = 'status-msg warn';
   });
+  // Whether a state change left the label as it was (a folded preview panel).
+  // Without the helper every change counts as an edit, the old behaviour.
+  const labelUnchanged = (a, b) => typeof ctx.sameLabel === 'function' && ctx.sameLabel(a, b);
   // Another tab saved a different label. The next edit here saves over it,
   // so the line says that and offers the other tab's version until then.
   document.addEventListener('yaa:other-tab', () => {
@@ -446,8 +449,11 @@ export function mountEditor(root, ctx) {
     load.textContent = 'Load that version';
     statusMsg.append(' ', load);
     // An edit here has replaced the other version, so the whole sentence goes,
-    // unless another message already took its place.
-    const unsubscribe = state.subscribe(() => {
+    // unless another message already took its place. Folding a preview panel
+    // is no edit, so the offer stays.
+    const offeredOver = state.get();
+    const unsubscribe = state.subscribe((s) => {
+      if (typeof ctx.sameLabel === 'function' && ctx.sameLabel(offeredOver, s)) return;
       unsubscribe();
       if (!load.isConnected) return;
       statusMsg.textContent = '';
@@ -833,7 +839,11 @@ export function mountEditor(root, ctx) {
       statusMsg.className = 'status-msg ok';
       resetBtn.focus();
     });
-    unsubscribe = state.subscribe(() => { if (dropUndo) dropUndo(); });
+    const resetTo = state.get();
+    unsubscribe = state.subscribe((s) => {
+      if (labelUnchanged(resetTo, s)) return;
+      if (dropUndo) dropUndo();
+    });
   });
 
   syncFromState();

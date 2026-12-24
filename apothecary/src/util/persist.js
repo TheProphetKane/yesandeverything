@@ -109,6 +109,32 @@ function labelJson({ previewCollapse, ...label }) {
   return JSON.stringify(label);
 }
 
+// True when two states hold the same label, folded panels aside.
+export function sameLabel(a, b) {
+  return labelJson(a || {}) === labelJson(b || {});
+}
+
+// Whether a state change owes storage a write. A change to the label does. A
+// change that left both the label and the folded panels alone (a shop name
+// confirmed unchanged) does not. Folding a panel alone writes only when the
+// stored label is this tab's own, or when nothing readable is stored: in a tab
+// holding an older label, a write would put that label back over the newer one
+// another tab saved, with nothing on it edited here.
+export function autosaveWanted(prev, next) {
+  if (!sameLabel(prev, next)) return true;
+  const fold = s => JSON.stringify((s && s.previewCollapse) ?? null);
+  if (fold(prev) === fold(next)) return false;
+  let stored = null;
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    stored = raw ? JSON.parse(raw) : null;
+  } catch {
+    stored = null;
+  }
+  if (!stored || typeof stored !== 'object' || Array.isArray(stored)) return true;
+  return sameLabel(stored, next);
+}
+
 // True when a storage event says another tab wrote a label to the autosave
 // key that differs from the one open here. Two open tabs each autosave over
 // the same key, so the last one typed in wins; the editor uses this to say so
