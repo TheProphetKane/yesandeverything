@@ -29,6 +29,9 @@ const blocks = (path) => blocked.find((rule) => path.startsWith(rule));
 for (const name of FAMILY) if (robots.toLowerCase().includes(name)) fail("robots.txt", `it publishes the address of /${name}/`);
 for (const path of ["/dashboard/data/usage.json", "/status/data/Everything.json"]) if (!blocks(path)) fail("robots.txt", path + " is open to crawlers, and a data file carries no noindex mark");
 if (blocks("/") || blocks("/projects/")) fail("robots.txt", "it blocks the public pages");
+// A page's shared state is served under <page>/api/ by a Worker. One wildcard line keeps a crawler off
+// all of it without naming a page, whichever version of that Worker is deployed.
+if (!/^[ \t]*Disallow:[ \t]*\/\*\/api\/[ \t]*$/im.test(robots)) fail("robots.txt", "the line Disallow: /*/api/ is gone, so the shared state behind the pages is open to crawlers");
 
 // The two gates answer with a noindex header, which a crawler has to be let in to read.
 for (const path of ["/hordes/", "/brackish-rising/"]) if (blocks(path)) fail("robots.txt", path + " is blocked, so its noindex header is never read");
