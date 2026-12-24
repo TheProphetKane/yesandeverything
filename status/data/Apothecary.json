@@ -44,13 +44,77 @@
     }
   },
   "barRaise": {
-    "latestReportPath": "docs/BAR_RAISE-2026-12-16.md",
-    "latestReportAt": "2026-12-17T00:45:00Z",
+    "latestReportPath": "docs/BAR_RAISE-2026-12-23.md",
+    "latestReportAt": "2026-12-24T00:40:13Z",
     "verdict": "working",
-    "topFinding": "Apothecary is working at health 90, level with 2026-12-09. Both open findings from that run closed: the hidden print stage now builds only at print or export (src/render.js:746-755, shipped v1.6.0), and herb sourcing went demand-driven on 2026-12-10 (BACKLOG.md:39). Eleven releases followed (v1.5.4 to v1.6.9, seven on 2026-12-11), then ten test-only commits from 2026-12-12 to 2026-12-16 with no release. The new lead finding is legal exposure that is documented but invisible to a rights holder: the 75 botanical illustrations are scraped retailer art with no license grant (data/illustrations/SOURCES.md:10-29), and the footer credits only the symbol set (index.html:111). The one thing waiting on Kane is still B20: no sheet, Avery stock or A4 page has ever been printed on a real printer.",
-    "actionsOpen": 0,
+    "topFinding": "Apothecary is working at health 89, against 90 on 2026-12-16. The three findings opened that day are closed, and ten releases followed (v1.6.10 to v1.7.1). The two-tab protection added in v1.6.13 and v1.6.14 has a hole: folding a preview panel in a stale tab counts as an edit, so it saves that tab's old label over the newer one and takes away the button that would have recovered it (src/render.js:799-812, src/main.js:291-293 and 351). Three more medium findings sit in the same save and undo area. The Latin name also reads below the project's own contrast bar on 14 of 16 parchments, the default included. B20 still waits on Kane: no sheet has been printed on a real printer.",
+    "actionsOpen": 9,
     "actionsClosed": 82,
-    "actions": [],
+    "actions": [
+      {
+        "id": "data-integrity-04",
+        "severity": "MED",
+        "title": "Queue the autosave, and clear the Load and Undo offers, only when the label itself changed (compare without previewCollapse and skip an unchanged shop name).",
+        "lens": "data-integrity",
+        "priority": 15
+      },
+      {
+        "id": "data-integrity-05",
+        "severity": "MED",
+        "title": "Give Load the same Undo on the status line that Reset has.",
+        "lens": "data-integrity",
+        "priority": 15
+      },
+      {
+        "id": "solo-tool-ux-03",
+        "severity": "MED",
+        "title": "Add visibility:hidden to a closed .ed-section-body and visibility:visible to an open one, with visibility in the transition.",
+        "lens": "solo-tool-ux",
+        "priority": 15
+      },
+      {
+        "id": "observability-04",
+        "severity": "MED",
+        "title": "Set the header indicator to Not saved whenever saveState returns false, and restore Saved on the next good write.",
+        "lens": "observability",
+        "priority": 15
+      },
+      {
+        "id": "generative-art-palette-discipline-03",
+        "severity": "MED",
+        "title": "Darken latinColor until the worst parchment reads 4.5 to 1, or give dark slots their own ink, and check text colours against every parchment's mean colour in test-data-integrity.mjs.",
+        "lens": "generative-art-palette-discipline",
+        "priority": 15
+      },
+      {
+        "id": "solo-tool-ux-04",
+        "severity": "MED",
+        "title": "Move the status line out of the sections to a spot that stays in view from every section.",
+        "lens": "solo-tool-ux",
+        "priority": 12
+      },
+      {
+        "id": "performance-04",
+        "severity": "MED",
+        "title": "Fetch the full-size texture when a print or export looks likely (pointer or focus on those buttons, the Output section opening, the print shortcut), keep a print from the browser menu showing its texture, and correct PROJECT_SPEC.md:210.",
+        "lens": "performance",
+        "priority": 10
+      },
+      {
+        "id": "maintainability-06",
+        "severity": "MED",
+        "title": "Set the README count and list to eleven, and point the annex row and spec line 432 at editor-sync.js and herb-autocomplete.js.",
+        "lens": "maintainability",
+        "priority": 10
+      },
+      {
+        "id": "maintainability-07",
+        "severity": "MED",
+        "title": "Correct the three hazards lines and set backlog_path to BACKLOG.md.",
+        "lens": "maintainability",
+        "priority": 10
+      }
+    ],
     "deferred": [
       {
         "id": "generative-art-print-fidelity-01",
@@ -67,33 +131,97 @@
         "reason": "the visitor count needs a read of the Cloudflare web analytics dashboard, an account portal"
       }
     ],
-    "health": 90,
+    "health": 89,
     "lensScores": {
-      "architecture": 90,
-      "reliability": 93,
-      "security": 95,
-      "performance": 88,
-      "data-integrity": 91,
+      "architecture": 93,
+      "reliability": 84,
+      "security": 96,
+      "performance": 82,
+      "data-integrity": 86,
       "maintainability": 86,
-      "solo-tool-ux": 88,
-      "cost-economics": 92,
-      "dependency": 92,
-      "observability": 91,
-      "strategic-kill-this": 68,
-      "compliance-data-steward": 76,
+      "solo-tool-ux": 80,
+      "cost-economics": 87,
+      "dependency": 96,
+      "observability": 86,
+      "strategic-kill-this": 78,
+      "compliance-data-steward": 91,
       "generative-art-schema-driven-correctness": 93,
-      "generative-art-print-fidelity": 88,
-      "generative-art-palette-discipline": 94,
+      "generative-art-print-fidelity": 84,
+      "generative-art-palette-discipline": 85,
       "release-pipeline-per-project-ps1-stack": 94,
-      "release-pipeline-discord-notify-wiring": 93,
-      "release-pipeline-version-pill-drift": 96,
+      "release-pipeline-discord-notify-wiring": 91,
+      "release-pipeline-version-pill-drift": 97,
       "release-pipeline-gate-page-publish": 96
     },
-    "openFindings": [],
+    "openFindings": [
+      {
+        "id": "data-integrity-04",
+        "severity": "MED",
+        "priority": 15,
+        "runsOpen": 1,
+        "firstSeen": "2026-12-23"
+      },
+      {
+        "id": "data-integrity-05",
+        "severity": "MED",
+        "priority": 15,
+        "runsOpen": 1,
+        "firstSeen": "2026-12-23"
+      },
+      {
+        "id": "solo-tool-ux-03",
+        "severity": "MED",
+        "priority": 15,
+        "runsOpen": 1,
+        "firstSeen": "2026-12-23"
+      },
+      {
+        "id": "observability-04",
+        "severity": "MED",
+        "priority": 15,
+        "runsOpen": 1,
+        "firstSeen": "2026-12-23"
+      },
+      {
+        "id": "generative-art-palette-discipline-03",
+        "severity": "MED",
+        "priority": 15,
+        "runsOpen": 1,
+        "firstSeen": "2026-12-23"
+      },
+      {
+        "id": "solo-tool-ux-04",
+        "severity": "MED",
+        "priority": 12,
+        "runsOpen": 1,
+        "firstSeen": "2026-12-23"
+      },
+      {
+        "id": "performance-04",
+        "severity": "MED",
+        "priority": 10,
+        "runsOpen": 1,
+        "firstSeen": "2026-12-23"
+      },
+      {
+        "id": "maintainability-06",
+        "severity": "MED",
+        "priority": 10,
+        "runsOpen": 1,
+        "firstSeen": "2026-12-23"
+      },
+      {
+        "id": "maintainability-07",
+        "severity": "MED",
+        "priority": 10,
+        "runsOpen": 1,
+        "firstSeen": "2026-12-23"
+      }
+    ],
     "tensionsOpen": [
       {
         "lenses": [
-          "strategic-kill-this",
+          "performance",
           "maintainability"
         ],
         "runsSeen": 5
@@ -103,73 +231,73 @@
           "strategic-kill-this",
           "reliability"
         ],
-        "runsSeen": 1
-      },
-      {
-        "lenses": [
-          "compliance-data-steward",
-          "solo-tool-ux"
-        ],
         "runsSeen": 2
       },
       {
         "lenses": [
-          "maintainability",
+          "strategic-kill-this",
+          "data-integrity"
+        ],
+        "runsSeen": 1
+      },
+      {
+        "lenses": [
+          "cost-economics",
           "reliability"
         ],
         "runsSeen": 1
       },
       {
         "lenses": [
-          "architecture",
+          "performance",
+          "reliability"
+        ],
+        "runsSeen": 1
+      },
+      {
+        "lenses": [
+          "reliability",
+          "solo-tool-ux"
+        ],
+        "runsSeen": 1
+      },
+      {
+        "lenses": [
+          "data-integrity",
+          "solo-tool-ux"
+        ],
+        "runsSeen": 1
+      },
+      {
+        "lenses": [
+          "data-integrity",
           "maintainability"
         ],
-        "runsSeen": 3
-      },
-      {
-        "lenses": [
-          "dependency",
-          "performance"
-        ],
-        "runsSeen": 3
-      },
-      {
-        "lenses": [
-          "dependency",
-          "security"
-        ],
         "runsSeen": 1
       },
       {
         "lenses": [
-          "observability",
-          "strategic-kill-this"
+          "maintainability",
+          "reliability"
         ],
-        "runsSeen": 1
+        "runsSeen": 2
       },
       {
         "lenses": [
           "observability",
           "compliance-data-steward"
         ],
-        "runsSeen": 1
-      },
-      {
-        "lenses": [
-          "performance",
-          "maintainability"
-        ],
-        "runsSeen": 4
-      },
-      {
-        "lenses": [
-          "cost-economics",
-          "maintainability"
-        ],
         "runsSeen": 2
+      },
+      {
+        "lenses": [
+          "generative-art-print-fidelity",
+          "maintainability"
+        ],
+        "runsSeen": 1
       }
     ],
-    "reconcileNote": "2026-12-16: closed both 2026-12-09 findings after reading the code. performance-01: src/render.js:746-755 calls markPrintStageDirty and flushPrintStage builds the stage only at print, export and beforeprint; queue row completed (v1.6.0, 80f67ca). compliance-01: BACKLOG.md:39 records B31 as demand-driven since 2026-12-10, so the four-a-night rate it measured is gone; its queue row was folded into strategic-kill-this-01, completed. The live queue held no Apothecary row before this run.",
+    "reconcileNote": "2026-12-23: the previous run left no open finding. Its three queue rows were completed on 2026-12-16 to 2026-12-18 and each was read back in the repository: the footer credits at index.html:109-111, the stop at BACKLOG.md:7, and the split files src/ui/herb-autocomplete.js and src/ui/editor-sync.js. The live queue held no Apothecary row before this run.",
     "closedLog": [
       {
         "date": "2026-09-02",
