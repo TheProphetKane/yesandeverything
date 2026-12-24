@@ -12,7 +12,8 @@
 //      shipped nothing;
 //   5. a run behind the origin committed first and was rejected after;
 //   6. a folder removed with git rm could not go through -Path;
-//   7. a push of status copies alone took a release's subject.
+//   7. a push of status copies alone took a release's subject;
+//   8. so did a push of status copies with files the release rewrote, the prose floor among them.
 
 import { spawnSync } from "node:child_process";
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -209,7 +210,7 @@ try {
     check(r.staged() === "other.txt" && r.served("other.txt").status !== 0, "another writer's staged file stays staged", out);
   }
 
-  // ---- 8. the subject of a push that carries only status copies ----------------------------
+  // ---- 8. the subject of a push that carries only status copies and a release's own files ---
   {
     const r = makeRepo("status-subject");
     const skip = JSON.parse(readFileSync(join(here, "everything-version-skip.json"), "utf8")).skipSubjectsStartingWith;
@@ -221,6 +222,29 @@ try {
     r.write("index.html", "<html>\nchanged\n</html>\n");
     out = r.push();
     check(out.status === 0 && r.subject() === "yae: update 2 files", `a status copy with a page keeps the release subject, got "${r.subject()}"`, out);
+
+    // The files a release rewrites itself. The floor counts without being named, because one an
+    // aborted run lowered was already changed when the next run started.
+    r.write("projects/a/index.html", "<html>\none\n</html>\n");
+    r.git("add", "projects");
+    r.git("commit", "-qm", "a page");
+    const passed = (what, want, o) => check(o.status === 0 && r.remote() === r.head() && r.subject() === want && skip.some((s) => want.startsWith(s)), `${what}, got "${r.subject()}"`, o);
+    r.write("status/data/Everything.json", "{  }\n");
+    r.write(".prose-ratchet.json", "{}\n");
+    passed("a status copy with the prose floor takes the status subject and names the copy", "status: public copies published from canonical (Everything)", r.push());
+    r.write(".prose-ratchet.json", "{ }\n");
+    passed("the prose floor alone takes the status subject", "status: public copies published from canonical (bookkeeping only)", r.push("-Path", ".prose-ratchet.json"));
+    r.write("status/data/Everything.json", "{   }\n");
+    r.write("projects/a/index.html", "<html>\nstamped\n</html>\n");
+    passed("a status copy with a page the release stamped takes the status subject", "status: public copies published from canonical (Everything)", r.push("-OwnWrite", "projects/a/index.html"));
+    r.write("status/data/Everything.json", "{    }\n");
+    r.write("projects/a/index.html", "<html>\nstamped again\n</html>\n");
+    r.write("index.html", "<html>\nedited by hand\n</html>\n");
+    out = r.push("-OwnWrite", "projects/a/index.html");
+    check(out.status === 0 && r.subject() === "yae: update projects/a" && r.git("status", "--porcelain").stdout === "", `a page edited by hand keeps the release subject beside a stamped one, got "${r.subject()}"`, out);
+    r.write("projects/a/index.html", "<html>\nedited by hand\n</html>\n");
+    out = r.push();
+    check(out.status === 0 && r.subject() === "yae: update projects/a", `a project page nobody named as stamped keeps the release subject, got "${r.subject()}"`, out);
   }
 } finally {
   rmSync(scratch, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });

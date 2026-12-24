@@ -27,7 +27,7 @@ const start = html.lastIndexOf("<script>") + "<script>".length;
 const script = html.slice(start, html.indexOf("</script>", start)).trimEnd();
 if (!script.endsWith("})();")) throw new Error("the board's script no longer ends the way this test expects");
 const SCRIPT = script.slice(0, -"})();".length) + `
-  globalThis.gg = { UI, LOG, ROSTER, adopt, doVote, newPour, startEdit, saveEdit, saveLogEdit, loadLibrary, poll, renderLog, toggleBringBack, send,
+  globalThis.gg = { UI, LOG, ROSTER, adopt, doVote, newPour, startEdit, saveEdit, saveLogEdit, loadLibrary, poll, renderLog, toggleBringBack, send, setFocus,
     get S() { return S; }, get outbox() { return outbox; } };
 })();`;
 
@@ -68,7 +68,7 @@ const element = () => {
 };
 
 // One open copy of the page. Two copies on one phone share a storage.
-const openPage = async (server, { storage = new Map(), search = "", online = true } = {}) => {
+const openPage = async (server, { storage = new Map(), search = "", online = true, tree = null } = {}) => {
   const els = new Map(), events = {}, toasts = [];
   const page = { online, toasts, storage, events, active: null };
   const on = (type, fn) => { (events[type] = events[type] || []).push(fn); };
@@ -77,13 +77,16 @@ const openPage = async (server, { storage = new Map(), search = "", online = tru
   Object.defineProperty(toastEl, "textContent", { get: () => toasts[toasts.length - 1] || "", set: v => toasts.push(v) });
   els.set("#log-body", logBody);
   els.set("#toast", toastEl);
+  els.set("body", element());
   const document = {
-    hidden: false, title: "", body: element(), documentElement: element(), fullscreenElement: null,
+    hidden: false, title: "", body: els.get("body"), documentElement: element(), fullscreenElement: null,
     get activeElement() { return page.active; },
     addEventListener: on,
     getElementById: () => null, querySelectorAll: () => [],
     createElement: () => ({ ...element(), content: { firstElementChild: element() } }),
     querySelector(sel) {
+      const found = page.find && page.find(sel);
+      if (found !== undefined) return found;
       if (sel.includes(".log-edit") || sel.includes(".stash-form")) {
         return /class="(log-edit|stash-form)"/.test(logBody.innerHTML) ? element() : null;
       }
@@ -92,6 +95,7 @@ const openPage = async (server, { storage = new Map(), search = "", online = tru
       return els.get(sel);
     },
   };
+  if (tree) tree(page, els);
   const store = map => ({ getItem: k => (map.has(k) ? map.get(k) : null), setItem: (k, v) => map.set(k, String(v)), removeItem: k => map.delete(k) });
   class Clock extends Date {
     constructor(...a) { if (a.length) super(...a); else super(server.now); }
@@ -327,6 +331,192 @@ for (const [search, want] of [["", 2027], ["?board=test", 2026]]) {
   page.gg.adopt(night([beer("aaaa", 1)], { rev: 90 }));
   await settle();
   check(page.gg.S.year === want, `year: the ${search ? "test" : "real"} board shows ${page.gg.S.year} after an answer from 2026`);
+}
+
+// Keyboard focus. These checks need a page whose buttons are really replaced by a redraw, so this one
+// keeps a small tree: a section's body reads its controls out of the markup the page writes, and a
+// control in focus that a redraw takes away drops focus to the body, as a browser does.
+const TAGS = /<(button|input|select|textarea|summary|form|a)\b([^>]*)>/g;
+const node = (tag, more = {}, kids = []) => {
+  const n = { ...element(), tagName: tag.toUpperCase(), id: "", name: "", type: "", className: "", isConnected: true, parentElement: null, children: kids, attrs: {}, ...more };
+  n.setAttribute = (k, v) => { n.attrs[k] = v; };
+  n.contains = o => { for (; o; o = o.parentElement) if (o === n) return true; return false; };
+  n.closest = sel => {
+    for (let e = n; e; e = e.parentElement) {
+      if (sel === "[hidden], [inert]") { if (e.hidden || e.inert) return e; }
+      else if (sel.startsWith("section") && ["SECTION", "HEADER", "FOOTER"].includes(e.tagName)) return e;
+      else if (sel[0] === "#" && e.id === sel.slice(1)) return e;
+      else if (sel === "[data-act]" && e.dataset.act) return e;
+      else if (sel === ".editor" && e.className === "editor") return e;
+      else if ([".voter", ".votes", "form"].includes(sel)) return element();
+    }
+    return null;
+  };
+  kids.forEach(k => { k.parentElement = n; });
+  return n;
+};
+const treePage = async (server, opts) => {
+  const page = await openPage(server, { ...opts, tree(page, els) {
+    const body = els.get("body");
+    const focusable = n => { n.focus = () => { if (n.isConnected && !n.closest("[hidden], [inert]")) page.active = n; }; return n; };
+    // A node whose controls come from its markup.
+    const drawn = id => {
+      const n = node("div", { id });
+      let markup = "", controls = [];
+      Object.defineProperty(n, "innerHTML", { get: () => markup, set(v) {
+        controls.forEach(c => { c.isConnected = false; });
+        if (controls.includes(page.active)) page.active = body;
+        markup = v; controls = []; let form = null;
+        for (const [, tag, rest] of v.replace(/<\/form>/g, "<a data-end>").matchAll(TAGS)) {
+          if (rest === " data-end") { form = null; continue; }
+          const at = {};
+          for (const [, k, val] of rest.matchAll(/([\w-]+)="([^"]*)"/g)) at[k] = val;
+          const c = focusable(node(tag, { id: at.id || "", name: at.name || "", type: at.type || "", value: at.value || "", className: at.class || "", parentElement: form || n }));
+          for (const k in at) if (k.startsWith("data-")) c.dataset[k.slice(5)] = at[k];
+          if (tag === "form") { form = c; c.within = []; c.querySelector = () => c.within[0] || null; } else if (form) form.within.push(c);
+          controls.push(c);
+        }
+      } });
+      n.controls = () => controls;
+      els.set("#" + id, n);
+      return n;
+    };
+    const section = (name, bodyId, extra = []) => {
+      const h = focusable(node("h2", { id: name + "-h" })), b = drawn(bodyId);
+      els.set("#" + h.id, h);
+      const sec = node("section", { id: name }, [h, ...extra, b]);
+      sec.querySelectorAll = () => [...extra, ...b.controls()];
+      sec.querySelector = () => h;
+      els.set("#" + name, sec);
+      return sec;
+    };
+    const focusBtn = focusable(node("button", { id: "focus-btn" }));
+    focusBtn.dataset = { act: "focus" };
+    els.set("#focus-btn", focusBtn);
+    const now = section("now", "now-body", [focusBtn]), board = section("board", "board-list"), awards = section("awards", "awards-body");
+    const grid = node("div", { id: "main-grid" }, [now, board]);
+    const header = node("header"), footer = node("footer"), log = section("log", "log-body");
+    const main = node("main", {}, [header, grid, awards, log, footer]);
+    const ribbon = node("div", { id: "ribbon" }), toast = els.get("#toast");
+    node("body", {}, [ribbon, main]);
+    els.set("main", main);
+    els.set("body > .ribbon", ribbon);
+    Object.assign(page, { header, footer, now, board, log, main, ribbon, toastEl: toast, grid });
+    page.find = sel => {
+      const m = /^#([\w-]+) (?:\.([\w-]+)|((?:\[data-[\w-]+="[^"]*"\])+))$/.exec(sel);
+      if (!m) return undefined;
+      const host = { now: "now-body", "board-list": "board-list", "log-body": "log-body" }[m[1]];
+      if (!host) return null;
+      const want = [...(m[3] || "").matchAll(/data-([\w-]+)="([^"]*)"/g)];
+      return els.get("#" + host).controls().find(c => (m[2] ? c.className === m[2] : want.every(([, k, v]) => c.dataset[k] === v))) || null;
+    };
+    page.active = body;
+  } });
+  // Enter on a button that has the focus.
+  page.press = async sel => {
+    const b = page.find(sel);
+    if (!b) throw new Error("no button " + sel);
+    b.focus();
+    page.events.click.forEach(fn => fn({ target: b }));
+    await settle();
+  };
+  page.at = () => { const a = page.active; return a === page.el("body") || !a ? "BODY" : a.dataset.act || a.name || a.id || a.className; };
+  return page;
+};
+
+// The pour view covers the page, so nothing behind it takes the focus.
+{
+  const server = makeBoard(night([pour("aaaa", 1)]));
+  const page = await treePage(server, { search: "?board=test" });
+  const behind = () => [page.header, page.board, page.log, page.footer, page.ribbon].map(n => n.inert);
+  page.gg.setFocus(true);
+  check(behind().every(Boolean), "pour view: part of the page behind it can still take the focus: " + behind());
+  check(!page.main.inert && !page.grid.inert && !page.now.inert && !page.toastEl.inert, "pour view: the card itself, or the message line, was put out of reach");
+  page.gg.setFocus(true);
+  page.gg.setFocus(false);
+  check(!behind().some(Boolean), "pour view: closing it left part of the page out of reach: " + behind());
+  // A section something else put out of reach stays that way.
+  page.log.inert = true;
+  page.gg.setFocus(true);
+  page.gg.setFocus(false);
+  check(page.log.inert && !page.board.inert, "pour view: closing it opened a section it had not covered");
+  page.log.inert = false;
+  // Another phone calls the night final.
+  page.gg.setFocus(true);
+  page.find('#now [data-act="vote"]').focus();
+  server.board.pours = [beer("aaaa", 1)];
+  server.board.final = server.now;
+  server.board.rev += 1;
+  await page.gg.poll();
+  check(page.gg.S.final && !behind().some(Boolean), "pour view: a final night closed it and left the page out of reach");
+  check(page.at() === "now-h", "focus: a final night from another phone dropped the focus, now on " + page.at());
+}
+
+// A press that redraws its own section keeps the focus in it.
+{
+  const server = makeBoard(night([beer("aaaa", 1)]));
+  const page = await treePage(server);
+  const steps = [
+    ['#log-body [data-act="tab"][data-tab="stash"]', "tab"],
+    ['#log-body [data-act="stash-open"]', "snap"],
+    ['#log-body [data-act="stash-close"]', "stash-open"],
+    ['#board-list [data-act="toggle-row"]', "toggle-row"],
+    ['#board-list [data-act="edit"]', "vote"],
+    ['#board-list [data-act="cancel-edit"]', "edit"],
+    ['#now [data-act="cycle-puller"]', "cycle-puller"],
+    ['#now [data-act="new-pour"]', "now-h"],
+    ['#now [data-act="open-reveal"]', "snap"],
+    ['#now [data-act="close-reveal"]', "open-reveal"],
+  ];
+  for (const [sel, want] of steps) {
+    await page.press(sel);
+    check(page.at() === want, `focus: ${sel} left it on ${page.at()}, not ${want}`);
+  }
+  // The vote that opens every ballot draws the whole card again.
+  for (const n of ["Mike", "Bill", "Brennan", "Nick", "AJ", "Gannan"]) {
+    await page.press(`#now [data-act="vote"][data-name="${n}"][data-v="up"]`);
+    check(page.at() === "vote" && page.active.dataset.name === n && page.active.dataset.v === "up", `focus: ${n}'s vote left it on ${page.at()}`);
+  }
+  // Putting the beer on the board takes the form away.
+  await page.press('#now [data-act="open-reveal"]');
+  const form = page.find("#now .reveal-form");
+  form.fields = { name: "Newcomer", brewery: "", style: "", provider: "" };
+  form.matches = sel => sel === ".reveal-form";
+  page.events.submit.forEach(fn => fn({ target: form, preventDefault() {} }));
+  await settle();
+  check(page.at() === "now-h", "focus: putting a beer on the board left it on " + page.at());
+}
+
+// Another phone's change keeps the focus where it was, and never takes it when nothing had it.
+{
+  const server = makeBoard(night([pour("aaaa", 1)]));
+  const page = await treePage(server);
+  page.find('#now [data-act="vote"][data-name="AJ"][data-v="side"]').focus();
+  const was = page.active;
+  server.apply({ op: "vote", pid: "aaaa", name: "Bill", v: "down" });
+  await page.gg.poll();
+  check(page.active !== was && page.at() === "vote" && page.active.dataset.name === "AJ" && page.active.dataset.v === "side", "focus: another phone's vote moved it to " + page.at());
+  page.active = page.el("body");
+  server.apply({ op: "vote", pid: "aaaa", name: "Mike", v: "up" });
+  await page.gg.poll();
+  check(page.gg.S.pours[0].votes.Mike === "up" && page.at() === "BODY", "focus: another phone's vote took it with nothing in focus, now on " + page.at());
+}
+
+// Picking the biggest surprise draws its list again. The focus goes to the heading, never back into the list,
+// because the awards wait on another phone's change while a list in them has the focus.
+{
+  const server = makeBoard(night([beer("aaaa", 1), beer("bbbb", 2)]));
+  const page = await treePage(server);
+  const list = page.el("#awards-body").controls().find(c => c.tagName === "SELECT");
+  list.matches = sel => sel === 'select[data-act="surprise"]';
+  list.value = "aaaa";
+  list.focus();
+  page.events.change.forEach(fn => fn({ target: list }));
+  await settle();
+  check(page.gg.S.surprise === "aaaa" && page.at() === "awards-h", "focus: picking the biggest surprise left it on " + page.at());
+  server.apply({ op: "surprise", pid: "bbbb" });
+  await page.gg.poll();
+  check(/<p class="win">Beer 2<\/p>/.test(page.el("#awards-body").innerHTML), "awards: a pick on this phone held back the pick another phone made");
 }
 
 // The offline worker.

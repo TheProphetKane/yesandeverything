@@ -61,6 +61,59 @@ const palette = /\(function cmdk\(\) \{([\s\S]*?)\n      \}\)\(\);/.exec(home);
 for (const word of ["combobox", "listbox", "'option'", "aria-selected", "aria-activedescendant"])
   if (!palette || !palette[1].includes(word)) fail("index.html", "the command palette sets no " + word);
 
+// The menu covers the top of the window, so a jump lands below it. The room is set once, on html:
+// a scroll margin on the sections adds to it and shows the end of the section before.
+if (!/html\s*\{[^}]*scroll-padding-top:\s*\d+px/.test(home)) fail("index.html", "html sets no scroll-padding-top, so a jump lands under the menu");
+if (/scroll-margin(-top)?:/.test(home)) fail("index.html", "a scroll-margin-top adds to the scroll padding, so a jump stops short of its section");
+
+// Narrow-screen rules. A later rule of the same weight wins, so where each one sits matters.
+const narrow = [...home.matchAll(/^    @media \(max-width: (\d+)px\) \{([\s\S]*?)\n    \}/gm)]
+  .map((m) => ({ width: Number(m[1]), body: m[2], at: m.index }));
+const widthOf = (re) => (narrow.find((m) => re.test(m.body)) || { width: 0 }).width;
+const title = narrow.find((m) => m.width >= 376 && m.width < 390 && /\.hero h1\s*\{/.test(m.body));
+const smallest = title && /\.hero h1\s*\{[^}]*font-size:\s*clamp\((\d+)px/.exec(title.body);
+if (!smallest || Number(smallest[1]) >= 36) fail("index.html", "no smaller .hero h1 on a narrow phone, so the end of the site's name is cut off");
+if (title && title.at < home.indexOf("\n    .hero h1 {")) fail("index.html", "the narrow .hero h1 comes before the rule it has to win over");
+
+const headAt = home.indexOf("\n    .project-head { flex-wrap: nowrap; }");
+const cardRules = narrow.find((m) => m.width === 480 && /\.project-meta\s*\{/.test(m.body));
+if (!cardRules || !/\.project-meta\s*\{[^}]*flex-wrap:\s*wrap/.test(cardRules.body)
+  || !/\.project-meta > span:last-child\s*\{[^}]*white-space:\s*normal/.test(cardRules.body))
+  fail("index.html", "a project card cuts the milestone short on a phone");
+if (!cardRules || !/\.project-head \.badge\s*\{[^}]*white-space:\s*normal/.test(cardRules.body)) fail("index.html", "a project card cuts the tag short on a phone");
+if (headAt < 0 || (cardRules && cardRules.at < headAt)) fail("index.html", "the phone card rules come before the ones they have to win over");
+if (widthOf(/\.project-head\s*\{[^}]*flex-wrap:\s*wrap/) < 320) fail("index.html", "the tag has no line of its own on the narrowest phones");
+
+// The outline a screen reader steps through: the page, its three sections, and the cards.
+const mainHtml = home.slice(home.indexOf('<main id="main"'), home.indexOf("</main>"));
+const outline = [...mainHtml.matchAll(/<h([1-6])[^>]*>([\s\S]*?)<\/h\1>/g)]
+  .map((m) => m[1] + " " + m[2].replace(/<[^>]+>/g, "").replace(/&amp;/g, "&").replace(/\s+/g, " ").trim());
+const cardNames = [...mainHtml.matchAll(/class="project-name">([^<]*)</g)].map((m) => "3 " + m[1].replace(/&amp;/g, "&"));
+const wanted = ["1 &yesandeverything", "2 about", "2 projects", ...cardNames, "2 notice"];
+if (cardNames.length !== (home.match(/<article class="project"/g) || []).length) fail("index.html", "a project card has no name");
+if (outline.join("|") !== wanted.join("|")) fail("index.html", "the headings read " + outline.join(", ") + " and not " + wanted.join(", "));
+if (!/\.about \.section-label\s*\{[^}]*font-family:\s*var\(--sans\)/.test(home)) fail("index.html", "the About heading has lost the face it had as a paragraph");
+
+// The menu comes first in the page, and a jump takes the keyboard with it.
+const menu = /\(function topnav\(\) \{([\s\S]*?)\n      \}\)\(\);/.exec(home);
+if (!menu || /body\.appendChild\(nav\)/.test(menu[1]) || !/querySelector\('\.skip'\)\.after\(nav\)/.test(menu[1]))
+  fail("index.html", "the menu is not placed straight after the skip link, so the keyboard reaches it last");
+const dismissed = /function dismiss\(\) \{([\s\S]*?)\n        \}\n/.exec(home);
+if (!dismissed || !/if \(previousFocus === body\) \{[\s\S]*?body\.focus\(/.test(dismissed[1]))
+  fail("index.html", "accepting the notice leaves the keyboard below the menu, so a first visit reaches the menu last");
+const layer = (re) => Number((re.exec(home) || [])[1]);
+if (!(layer(/\.skip:focus \{[^}]*z-index:\s*(\d+)/) > layer(/\.topnav \{[^}]*z-index:\s*(\d+)/))) fail("index.html", "the focused skip link sits under the menu");
+const jump = /function jumpTo\(el\) \{([\s\S]*?)\n      \}/.exec(home);
+if (!jump || !/reduceMotion \? 'auto' : 'smooth'/.test(jump[1]) || !/tabindex', '-1'/.test(jump[1]) || !/\.focus\(\{ preventScroll: true \}\)/.test(jump[1]))
+  fail("index.html", "jumpTo does not scroll by the motion setting and move focus to the target");
+const top = /\(function totop\(\) \{([\s\S]*?)\n      \}\)\(\);/.exec(home);
+const go = palette && /function go\(t\) \{([\s\S]*?)\n        \}/.exec(palette[1]);
+const slash = /if \(e\.key === '\/'[\s\S]*?\n      \}\);/.exec(home);
+for (const [name, body] of [["the menu", menu && menu[1]], ["the back to top button", top && top[1]], ["the command palette", go && go[1]], ["the slash key", slash && slash[0]]])
+  if (!body || !body.includes("jumpTo(")) fail("index.html", name + " scrolls and leaves keyboard focus behind");
+if (!slash || !/getElementById\('gate'\)\.hidden/.test(slash[0])) fail("index.html", "the slash key takes the keyboard out of the open notice");
+if (/behavior:\s*['"]smooth['"]/.test(home)) fail("index.html", "a scroll animates without asking whether reduced motion is on");
+
 const terms = read("terms/index.html");
 const effective = /<p[^>]*>\s*Effective date:/.exec(terms);
 if (!effective || /opacity/.test(effective[0])) fail("terms/index.html", "the effective date is missing or faded");

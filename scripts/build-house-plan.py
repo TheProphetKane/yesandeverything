@@ -3,7 +3,7 @@
     python scripts/build-house-plan.py          writes every page in PAGES below, all under house-plan/
     python scripts/build-house-plan.py --check  exits 1 when any page on disk differs from a fresh build
 
-Each page's source is a markdown file in docs/ that the prose gate measures: docs/HOUSE-PLAN-45-AUTUMN-CREST.md
+Each page's source is a markdown file in docs/ that the prose gate measures: docs/HOUSE-PLAN-MAIN.md
 for the plan, docs/HOUSE-PLAN-FLOORS.md for the floors, docs/HOUSE-PLAN-BASEMENT-LAYOUTS.md for the basement,
 docs/HOUSE-PLAN-DND-ROOM.md for the D&D room build, docs/HOUSE-PLAN-BIN-SHELVES.md for the bin shelves and
 docs/HOUSE-PLAN-DONE.md for the closed work. Edit the source, build, ship; never edit a page by hand. Every
@@ -90,7 +90,7 @@ PLAN_GALLERY = [
 
 PAGES = [
     {
-        "src": ROOT / "docs" / "HOUSE-PLAN-45-AUTUMN-CREST.md",
+        "src": ROOT / "docs" / "HOUSE-PLAN-MAIN.md",
         "out": ROOT / "house-plan" / "index.html",
         "eyebrow": "The new house: what is left to do",
         "description": "The family's plan for the new house: every job still to do, priced as the family does it.",
@@ -328,7 +328,9 @@ CLOSE_SCRIPT = """
     if (!d) return;
     d.hidden = !open;
     btn.setAttribute('aria-expanded', String(open));
-    btn.textContent = open ? 'Less' : 'More';
+    const word = open ? 'Less' : 'More';
+    btn.textContent = word;
+    btn.setAttribute('aria-label', btn.getAttribute('aria-label').replace(/^(More|Less)/, word));
     btn.closest('tr').classList.toggle('open', open);
   };
   document.querySelectorAll('table.t-close button.more').forEach(b =>
@@ -431,10 +433,16 @@ PLAN_SCRIPT = r"""
     });
     if (tbody && totalRow) {
       const sorted = rows.slice().sort((a, b) => a.dataset.idx - b.dataset.idx);
-      ['need', 'want'].forEach(g => {
-        if (groups[g]) tbody.insertBefore(groups[g], totalRow);
-        sorted.filter(r => markOf(r.dataset.job) === g).forEach(r => tbody.insertBefore(r, totalRow));
+      const wanted = ['need', 'want'].flatMap(g =>
+        [groups[g], ...sorted.filter(r => markOf(r.dataset.job) === g)]).filter(Boolean);
+      // Moving a row drops keyboard focus from the box in it, so a row already in its place stays put.
+      const held = document.activeElement;
+      let next = totalRow;
+      wanted.reverse().forEach(r => {
+        if (r.nextElementSibling !== next) tbody.insertBefore(r, next);
+        next = r;
       });
+      if (held && held !== document.activeElement && tbody.contains(held)) held.focus({ preventScroll: true });
       rows.forEach(r => {
         const d = doneOf(r.dataset.job);
         r.classList.toggle('done', d);
@@ -611,8 +619,10 @@ def close_table(table, heads):
         tds = "".join(f'<td class="{classes[i]}" data-label="{html.escape(heads[i], quote=True)}">{cells[i]}</td>'
                       for i in range(show))
         alt = " alt" if n % 2 == 0 else ""
+        name = html.escape(f"More: {text_of(cells[1])}", quote=True)
         out.append(f'<tr class="close-row{alt}" data-detail="close-d-{n}">{tds}<td class="c-more" data-label="">'
-                   f'<button type="button" class="more" aria-expanded="false" aria-controls="close-d-{n}">More</button></td></tr>')
+                   f'<button type="button" class="more" aria-expanded="false" aria-controls="close-d-{n}" '
+                   f'aria-label="{name}">More</button></td></tr>')
         detail = "".join(f"<div><dt>{html.escape(heads[i])}</dt><dd>{cells[i]}</dd></div>"
                          for i in range(show, len(heads)) if cells[i])
         out.append(f'<tr class="close-detail" id="close-d-{n}" hidden><td colspan="{show + 1}">'

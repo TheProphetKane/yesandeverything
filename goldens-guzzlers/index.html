@@ -6,7 +6,7 @@
 <meta name="robots" content="noindex, nofollow">
 <meta name="color-scheme" content="dark">
 <meta name="theme-color" content="#070b17">
-<meta name="gg-build" content="2026-12-23-1712">
+<meta name="gg-build" content="2026-12-23-2230">
 <meta name="description" content="Golden&rsquo;s Guzzlers, the family's annual blind beer tasting: thumbs votes, reveals, standings and awards.">
 <title>Golden&rsquo;s Guzzlers · Beer Tasting Night</title>
 <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
@@ -386,6 +386,8 @@ input::placeholder { color: #6f7ca3; }
 .chip span { display: inline-block; padding: 8px 14px; border-radius: 999px; font-weight: 700; border: 1.5px solid rgba(255, 214, 90, .38); background: rgba(8, 13, 30, .65); }
 .chip input:checked + span { color: var(--navy); border-color: transparent; background: linear-gradient(180deg, #fff3c4, #ffd84d 45%, #f2b705); box-shadow: 0 4px 14px rgba(255, 190, 20, .35); }
 .chip input:focus-visible + span { outline: 3px solid var(--gold-2); outline-offset: 2px; }
+/* the file input inside these is out of sight, so the button around it shows the focus */
+.snap-btn:has(input:focus-visible), .photo-btn:has(input:focus-visible) { outline: 3px solid var(--gold-2); outline-offset: 2px; }
 .actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 4px; }
 
 /* style search. A card holding the open list sits above the next card, so the list is never covered. */
@@ -1402,8 +1404,7 @@ Not quite beer|Hard Kombucha|kombucha
       // A new year started: show its night, and the year before joins the log.
       VIEW = null;
       resetUI();
-      renderBrand();
-      renderAll();
+      keepFocus(() => { renderBrand(); renderAll(); });
       loadLibrary();
       return;
     }
@@ -1416,8 +1417,59 @@ Not quite beer|Hard Kombucha|kombucha
     if (typeof body.libRev === 'number' && body.libRev !== META.libRev) { META.libRev = body.libRev; libStale = true; }
     if (body.board) serverBoard = body.board;
   }
+
+  /* ---------- keyboard focus ---------- */
+  // A redraw replaces the control in focus, and the browser then drops focus to the top of the page.
+  // holdFocus notes that control before the redraw. The function it returns puts focus back only if it
+  // was lost: on the control `to` names (the first control of a form), on the same control drawn again,
+  // or on the section's heading. With nothing in focus it does nothing, so another phone's change never
+  // moves anyone.
+  const CONTROLS = 'button, a[href], input, select, textarea, summary';
+  const outOfReach = el => !el || el === document.body || el.isConnected === false || !!el.closest('[hidden], [inert]');
+  function controlKey(el) {
+    const box = el.tagName === 'SUMMARY' ? el.parentElement : null;
+    return JSON.stringify([el.tagName, el.id || '', el.name || '', el.type === 'radio' ? el.value : '', { ...el.dataset }, box ? [box.className, { ...box.dataset }] : 0]);
+  }
+  function holdFocus() {
+    const a = document.activeElement;
+    if (outOfReach(a)) return () => {};
+    const sec = a.closest('section, header, footer');
+    const key = controlKey(a);
+    const like = () => (sec ? [...sec.querySelectorAll(CONTROLS)].filter(el => controlKey(el) === key) : []);
+    const nth = like().indexOf(a);
+    return to => {
+      const lost = () => outOfReach(document.activeElement);
+      const put = el => {
+        if (lost() && !outOfReach(el)) el.focus({ preventScroll: true });
+      };
+      if (!lost()) return;
+      put(a);
+      const t = to ? $(to) : null;
+      put(t && t.tagName === 'FORM' ? t.querySelector(CONTROLS) : t);
+      if (!lost()) return;
+      // A list drawn again is left alone: a touch screen can open its picker, and the awards wait on another
+      // phone's change while a list in them has the focus.
+      const same = a.tagName === 'SELECT' ? [] : like();
+      put(same[nth] || same[0]);
+      const h = sec && lost() ? sec.querySelector('h1, h2') : null;
+      if (h) h.setAttribute('tabindex', '-1');
+      put(h);
+      if (sec && lost()) put([...sec.querySelectorAll(CONTROLS)].find(el => !outOfReach(el)));
+    };
+  }
+  // Runs a redraw and puts focus back after it. Inside another one the outer call does the work.
+  let holding = false;
+  function keepFocus(redraw, to) {
+    if (holding) { redraw(); return; }
+    const back = holdFocus();
+    holding = true;
+    try { redraw(); } finally { holding = false; }
+    back(to);
+  }
+
   // Draw what another phone changed without wiping a form someone is filling in.
-  function renderLive() {
+  function renderLive() { keepFocus(drawLive); }
+  function drawLive() {
     const list = ranked();
     renderStats();
     if (!busyIn('#awards')) renderAwards(list);
@@ -1945,7 +1997,8 @@ Not quite beer|Hard Kombucha|kombucha
       </div>
       <div class="table-scroll"><table class="who-brought"><thead><tr><th>Taster</th><th>Own beers</th><th>Up</th><th>Sideways</th><th>Down</th></tr></thead><tbody>${ownRows}</tbody></table></div>`;
   }
-  function renderAll() {
+  function renderAll() { keepFocus(drawAll); }
+  function drawAll() {
     const list = ranked();
     renderStats();
     renderNow();
@@ -2296,6 +2349,7 @@ Not quite beer|Hard Kombucha|kombucha
     send({ op: 'pour', pid: p.id }, { n });
     setFocus(true);
   }
+  const covered = [];
   // The pour view: the Now pouring card covers the page while a beer is poured, voted and revealed,
   // and each step starts at its top. It stays open until Back to the board.
   function setFocus(on) {
@@ -2308,6 +2362,15 @@ Not quite beer|Hard Kombucha|kombucha
     b.dataset.act = on ? 'unfocus' : 'focus';
     b.hidden = !!VIEW;
     if (on) card.scrollTop = 0;
+    // The page behind the card is out of reach while it is covered: everything beside the card on the
+    // way up to main, and the test ribbon. Main itself holds the card, and the dialogs switch it.
+    covered.splice(0).forEach(el => { el.inert = false; });
+    if (!on) return;
+    const cover = el => { if (el && !el.inert) { el.inert = true; covered.push(el); } };
+    for (let el = card, main = $('main'); el !== main && el.parentElement; el = el.parentElement) {
+      [...el.parentElement.children].forEach(sib => { if (sib !== el) cover(sib); });
+    }
+    cover($('body > .ribbon'));
   }
   const focusTop = () => { if (UI.focus) $('#now').scrollTop = 0; };
   function openReveal() {
@@ -2457,10 +2520,12 @@ Not quite beer|Hard Kombucha|kombucha
       if (Array.isArray(body.years)) META.years = body.years;
       if (typeof body.libRev === 'number') META.libRev = body.libRev;
       writeJSON(LIB_KEY, LIB);
-      renderYears();
-      if (!logBusy()) renderLog();
-      renderProfiles();
-      if (!UI.editing) renderBoard(ranked());
+      keepFocus(() => {
+        renderYears();
+        if (!logBusy()) renderLog();
+        renderProfiles();
+        if (!UI.editing) renderBoard(ranked());
+      });
     } catch (e) {
       libStale = true;
     }
@@ -2713,7 +2778,7 @@ Not quite beer|Hard Kombucha|kombucha
     lib.stash = lib.stash.filter(x => x.id !== sid);
     writeJSON(LIB_KEY, LIB);
     send({ op: 'stash-remove', sid, confirm: 'DELETE' });
-    renderLog();
+    keepFocus(renderLog);
     toast(`${s.name} is out of the stash.`);
   }
   function renderBrand() {
@@ -2733,7 +2798,7 @@ Not quite beer|Hard Kombucha|kombucha
     el.innerHTML = ys.map(y => `<button type="button" class="year-chip${y === shown ? ' on' : ''}" data-act="view-year" data-year="${y}" aria-pressed="${y === shown}">${y}${y === S.year ? ' · this year' : ''}</button>`).join('');
   }
   async function viewYear(y) {
-    if (!y || y === S.year) { VIEW = null; resetUI(); renderBrand(); renderAll(); return; }
+    if (!y || y === S.year) { VIEW = null; resetUI(); keepFocus(() => { renderBrand(); renderAll(); }); return; }
     let board = LIB && LIB.boards && LIB.boards[y];
     if (!board) {
       try {
@@ -2745,8 +2810,7 @@ Not quite beer|Hard Kombucha|kombucha
     if (!board) { toast('That year could not be loaded.'); return; }
     VIEW = { year: y, board };
     resetUI();
-    renderBrand();
-    renderAll();
+    keepFocus(() => { renderBrand(); renderAll(); });
   }
   function booksHTML(v) {
     const list = rankedOf(v.board);
@@ -2821,7 +2885,7 @@ Not quite beer|Hard Kombucha|kombucha
   // A small dialog asking for one line. check(value) answers the problem to show, or nothing to close.
   function askText(o) {
     return new Promise(resolve => {
-      const back = document.activeElement;
+      const back = holdFocus();
       const main = $('main'), wasInert = main.inert;
       const el = document.createElement('div');
       el.className = 'gate';
@@ -2838,7 +2902,7 @@ Not quite beer|Hard Kombucha|kombucha
       document.body.appendChild(el);
       main.inert = true;
       const form = el.querySelector('form'), input = form.querySelector('input'), err = form.querySelector('.dlg-err'), okBtn = form.querySelector('[type="submit"]');
-      const close = ok => { input.value = ''; el.remove(); main.inert = wasInert; if (back && back.focus) back.focus(); resolve(ok); };
+      const close = ok => { input.value = ''; el.remove(); main.inert = wasInert; back(); resolve(ok); };
       form.addEventListener('submit', async e => {
         e.preventDefault();
         e.stopPropagation();
@@ -2870,15 +2934,13 @@ Not quite beer|Hard Kombucha|kombucha
       }
     });
     if (!ok) return;
-    renderAdmin();
-    renderAll();
+    keepFocus(() => { renderAdmin(); renderAll(); });
     toast('Admin unlocked on this phone.');
   }
   function dropAdmin() {
     ADMIN = '';
     try { localStorage.removeItem(ADMIN_KEY); } catch (e) { /* nothing kept */ }
-    renderAdmin();
-    renderAll();
+    keepFocus(() => { renderAdmin(); renderAll(); });
   }
   function renderAdmin() {
     const on = isAdmin();
@@ -3396,6 +3458,24 @@ Not quite beer|Hard Kombucha|kombucha
     }
     const b = e.target.closest('[data-act]');
     if (!b || b.tagName === 'SELECT') return;
+    keepFocus(() => press(b), focusAfter(b));
+  });
+  // Where focus goes when a press takes its own button away: the form it opened, or the button that
+  // opened the form it closed. Any other press leaves it to the redrawn button or the heading.
+  function focusAfter(b) {
+    switch (b.dataset.act) {
+      case 'open-reveal': return '#now .reveal-form';
+      case 'close-reveal': return '#now [data-act="open-reveal"]';
+      case 'edit': return '#board-list .editor';
+      case 'cancel-edit': return '#board-list [data-act="edit"]';
+      case 'stash-open': return '#log-body .stash-form';
+      case 'stash-close': return '#log-body [data-act="stash-open"]';
+      case 'log-edit-cancel': return `#log-body [data-act="log-edit"][data-id="${LOG.editing}"]`;
+      case 'who': return '#whoami [data-act="switch-who"]';
+      default: return '';
+    }
+  }
+  function press(b) {
     switch (b.dataset.act) {
       case 'vote': doVote(b); break;
       case 'new-pour': newPour(); break;
@@ -3466,7 +3546,7 @@ Not quite beer|Hard Kombucha|kombucha
       case 'recap': openRecap(); break;
       case 'tv-full': toggleFull(); break;
     }
-  });
+  }
   // Keeps the style input focused while a suggestion is clicked.
   document.addEventListener('mousedown', e => { if (e.target.closest('.sugs')) e.preventDefault(); });
   document.addEventListener('input', e => {
@@ -3502,16 +3582,16 @@ Not quite beer|Hard Kombucha|kombucha
       t.value = '';
     } else if (t.matches('select[data-act="surprise"]')) {
       S.surprise = t.value || null;
-      renderAwards(ranked());
+      keepFocus(() => renderAwards(ranked()));
       send({ op: 'surprise', pid: S.surprise });
     }
   });
   document.addEventListener('submit', e => {
     const f = e.target;
     if (f.matches('.reveal-form')) { e.preventDefault(); submitReveal(f); }
-    else if (f.matches('.editor')) { e.preventDefault(); saveEdit(f); }
-    else if (f.matches('.stash-form')) { e.preventDefault(); addToStash(f); }
-    else if (f.matches('.log-edit')) { e.preventDefault(); saveLogEdit(f); }
+    else if (f.matches('.editor')) { e.preventDefault(); keepFocus(() => saveEdit(f), '#board-list [data-act="edit"]'); }
+    else if (f.matches('.stash-form')) { e.preventDefault(); keepFocus(() => addToStash(f), '#log-body [data-act="stash-open"]'); }
+    else if (f.matches('.log-edit')) { e.preventDefault(); keepFocus(() => saveLogEdit(f), `#log-body [data-act="log-edit"][data-id="${f.dataset.pid || f.dataset.sid}"]`); }
   });
   document.addEventListener('toggle', e => {
     const d = e.target;

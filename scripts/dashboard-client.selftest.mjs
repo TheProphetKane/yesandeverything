@@ -301,6 +301,15 @@ await group("ticker", () => {
   p.run("renderTicker(s)");
   check((track.textContent.match(/\(1d ago\)/g) || []).length === 2, "both copies of the age move on (" + track.textContent + ")");
   check(track.kids.length === kids.length && track.kids.every((n, i) => n === kids[i]), "the track keeps its nodes, so the scroll does not restart");
+  // a message over 110 characters ends on a whole word and three dots
+  const shown = (msg) => { p.world.s = { Rising: { version: "1.2", lastReleaseAt: "2026-12-23T16:00:00Z", lastReleaseMessage: msg } }; p.run("TICKER_SIG = null; renderTicker(s)"); return /^Rising v1\.2 (.*?) \(/.exec(track.textContent)[1]; };
+  const words = "abcdefghi ".repeat(12), cutAt = (n) => words.slice(0, n) + "z".repeat(140 - n);
+  check(shown(cutAt(100)) === words.slice(0, 99) + "...", "a long message drops the word it would have been cut in (" + shown(cutAt(100)) + ")");
+  const fits = "a".repeat(99) + " " + "b".repeat(7);
+  check(shown(fits + " and more words") === fits + "...", "a word that ends at the limit is kept");
+  check(shown("x".repeat(140)) === "x".repeat(107) + "...", "one long word is still held to 110 characters");
+  const exact = words.slice(0, 100) + "y".repeat(10);
+  check(exact.length === 110 && shown(exact) === exact, "a message of 110 characters prints whole");
 });
 
 // 9. The strip keeps registry order where it is a grid.
@@ -688,6 +697,92 @@ await group("version text", () => {
   for (const [v, want] of [["1.7.1", "v1.7.1"], ["0.3.1183", "v0.3.1183"], ["096cfc4b", "096cfc4b"], ["12345678", "12345678"]])
     check(p.run("verText('" + v + "')") === want, v + " prints as " + want + " (" + p.run("verText('" + v + "')") + ")");
   check(!/text: "v" \+/.test(html) && (html.match(/text: verText\(/g) || []).length === 3, "the ticker, the pushes list, and the card use it");
+});
+
+// 27. A review opens as its findings. The report files are not published, so a link to one is dead.
+await group("review links", () => {
+  check(!html.includes("latestReportPath"), "the page builds no address from a report's path");
+  check(!/click for the review report/.test(html) && (html.match(/openFindings, "click for the findings"/g) || []).length === 2, "the health and verdict gauges open the findings and say so");
+  const p = makeWorld("2026-12-23T18:00:00Z", { auditOf: () => null, oldestOpenOf: () => null, fmtAgo: () => "9d ago", findingAges: () => ({}), sevColor: () => "",
+    PROJECTS: [{ id: "Gnosis", tag: "Gnosis" }, { id: "Bare", tag: "Bare" }], FILTER: "ALL", metaFor: (id) => ({ tag: id }), openOverlay: (t, node) => { p.world.shown = node; },
+    LAST: { statuses: { Gnosis: { barRaise: { actionsOpen: 0, actionsClosed: 107, health: 91, verdict: "working", latestReportAt: "2026-12-13T00:45:00Z", topFinding: "REDACTED: withheld" } }, Bare: {} } } });
+  p.world.listRowHead = (m, count) => new Node("div", m.tag + " " + count);
+  p.run(fnText("buildListRow")); p.run(fnText("openLists"));
+  p.run("openLists('found', 'Gnosis')");
+  const own = p.world.shown.textContent;
+  check(/Gnosis 0 open \/ 107 closed/.test(own) && /health 91 · reviewed 9d ago/.test(own) && !/nothing here/.test(own), "a reviewed project with no findings still has a row in its own view (" + own + ")");
+  check(!/REDACTED/.test(own), "and a withheld summary is not printed");
+  p.world.LAST.statuses.Gnosis.barRaise.topFinding = "Healthy";
+  p.run("openLists('found', 'Gnosis')");
+  check(/Healthy/.test(p.world.shown.textContent), "while a plain one is");
+  p.run("openLists('found', 'Bare')");
+  check(/nothing here for Bare/.test(p.world.shown.textContent), "one never reviewed says nothing is here");
+  p.run("openLists('found', 'ALL')");
+  check(!/107 closed/.test(p.world.shown.textContent), "the list of every project leaves out the ones with no findings");
+});
+
+// 28. The enlarged views print a status file's words and never read them as markup.
+await group("key rows", () => {
+  const p = makeWorld("2026-12-23T18:00:00Z", { requestAnimationFrame() {} });
+  p.run(fnText("keyRow"));
+  const label = "Load <name>.tres <img src=x onerror=alert(1)>", verdict = "<img src=x onerror=alert(2)>";
+  p.world.bits = [label, p.world.el("b", { text: verdict }), "today 5"];
+  const line = p.run("keyRow('#fff', 'Gnosis', 0.5, '5', bits)").querySelector(".ksub");
+  check(line.textContent === label + " · " + verdict + " · today 5", "every part prints whole (" + line.textContent + ")");
+  check(line.title === line.textContent, "and its title holds the same words");
+  check(line.querySelectorAll("img").length === 0 && line.querySelectorAll("b").length === 1, "no tag in a label or a verdict becomes a node");
+  check(p.run("keyRow('#fff', 'Gnosis', 0.5, '5', [])").querySelector(".ksub") === null, "a row with no parts has no line for them");
+  check(!/innerHTML/.test(fnText("keyRow")) && [fnText("openCoreBig"), fnText("openRadarBig")].every((f) => /keyRow\(/.test(f) && !/bits\.join|"<b>"/.test(f)), "both enlarged views hand over their parts and no markup");
+});
+
+// 29. The band's list of first actions sits in the wide column, not under the 150 pixel verdict.
+await group("the band's columns", () => {
+  for (const px of [901, 1024, 1100]) check(winner([".band-right"], "grid-column", px) === "2" && winner([".band-right"], "grid-row", px) === "1", "the actions take the second column at " + px + " pixels");
+  check(winner([".band-right"], "grid-column", 900) === "auto" && winner([".band-right"], "grid-row", 900) === "auto", "they go back in the one column at 900 pixels");
+  check(winner([".band-right"], "grid-column", 1101) === null, "and are left alone above 1100");
+});
+
+// 30. A chart's side labels are placed from the drawing, so a totals row of two lines cannot meet them.
+await group("chart labels", () => {
+  for (const name of ["buildHealth", "buildFlow"]) {
+    const f = fnText(name);
+    check(/plot\.appendChild\(svg\)/.test(f) && /wrap\.appendChild\(plot\)/.test(f) && /wrap\.appendChild\(axis\)/.test(f), name + " holds its drawing apart from its totals");
+    check(/className: "side-label/.test(f) && !/wrap\.appendChild\((?:el\("span", \{ className: "side-label|lbl)/.test(f), name + " puts no side label straight in the chart box");
+  }
+  check(/wrap\.appendChild\(xhair\); wrap\.appendChild\(tip\); wrap\.appendChild\(snapI\); wrap\.appendChild\(snapO\)/.test(fnText("buildFlow")), "the pointer line, the tip, and the dots stay in the chart box they are measured from");
+  check(winner([".flow .plot"], "position", 390) === "relative", "the labels take their place from the drawing");
+});
+
+// 31. Focus moving backwards stops clear of the stuck header.
+await group("header room", () => {
+  const header = { offsetHeight: 138 }, page = { style: {} };
+  let resized, watched;
+  const p = makeWorld("2026-12-23T18:00:00Z", { position: "sticky" });
+  p.world.document.querySelector = (q) => (q === "header.page" ? header : null);
+  p.world.document.documentElement = page;
+  p.world.getComputedStyle = () => ({ position: p.world.position });
+  p.world.ResizeObserver = p.world.window.ResizeObserver = class { constructor(fn) { resized = fn; } observe(n) { watched = n; } };
+  p.run(cut("header-room"));
+  check(watched === header, "the header's size is watched");
+  resized();
+  check(page.style.scrollPaddingTop === "146px", "a header of 138 pixels keeps 146 clear (" + page.style.scrollPaddingTop + ")");
+  header.offsetHeight = 182; resized();
+  check(page.style.scrollPaddingTop === "190px", "a header that wraps to 182 keeps 190 clear");
+  p.world.position = "static"; resized();
+  check(page.style.scrollPaddingTop === "0px", "a header that scrolls away keeps none");
+});
+
+// 32. The enlarged lens grid fits a small phone, and no domain score is cut off.
+await group("the enlarged lens grid", () => {
+  check(winner([".chip", ".lensdomain .chip"], "white-space", 320) === "normal", "a domain chip wraps, so its score shows");
+  const lenses = /var CORE_LENSES = (\[[\s\S]*?\n  \]);/.exec(html), count = vm.runInNewContext(lenses[1]).length;
+  const columns = (px) => winner([".lensgrid", ".lensgrid.big"], "grid-template-columns", px);
+  check(columns(401) === "132px repeat(" + count + ", 1fr)" && winner([".lensgrid", ".lensgrid.big"], "gap", 401) === "3px", "the wide grid has a column for each lens (" + columns(401) + ")");
+  check(columns(400) === "88px repeat(" + count + ", minmax(0, 1fr))" && winner([".lensgrid", ".lensgrid.big"], "gap", 400) === "2px", "the narrow one can shrink its columns (" + columns(400) + ")");
+  const shows = (name, px) => winner([".lensgrid ." + name], "display", px) !== "none";
+  check(shows("lg-full", 401) && !shows("lg-tag", 401) && !shows("lg-full", 400) && shows("lg-tag", 400), "the short name takes the full one's place in the narrow column");
+  const f = fnText("openLensBig");
+  check(/className: "lensgrid big"/.test(f) && !/grid\.style/.test(f) && /className: "lg-lab", title: p\.displayName/.test(f), "the grid is laid out by the stylesheet and each row's title is its full name");
 });
 
 if (failed) { console.log(failed + " failed"); process.exit(1); }

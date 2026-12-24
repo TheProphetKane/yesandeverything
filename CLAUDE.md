@@ -133,10 +133,10 @@ webhook exists on the Discord side AND a script in that repo reads its file (202
 ## Things that will bite you
 
 - **GitHub Pages caches aggressively.** If a change doesn't appear, hard-refresh first; only debug after that.
-- **`CNAME` must contain `yesandeverything.com` exactly.** GitHub regenerates it from the Pages settings; if you `git push` an empty CNAME, the custom domain breaks.
+- **`CNAME` must contain `yesandeverything.com` exactly.** The live domain is held in the repository's Pages settings, but the push and deploy guards compare this file and stop on a mismatch.
 - **Robots.txt does not name the gated documents or the unlisted family pages**, because a crawler that is blocked never reads the noindex mark. The Worker gate protects the documents, and the noindex tag or header keeps the pages out of search.
 - **The design documents are fetched from key-value storage after authentication**, not inlined. They stopped shipping inside the page on 2026-08-25.
-- **GDD payload integrity guard is now in place.** v0.61.8 shipped a GDD that lost 70 lines off the tail (FUSE write-truncation on the HBH side) and broke the live tab switcher silently. Both HBH's and Brackish Rising's `publish-gdd.ps1` now run a `Test-GddIntegrity` guard asserting the source GDD ends with `</html>` before injection, so this class of failure is caught before the document reaches the `GATED_DOCS` key-value namespace that `workers/gated-docs/` serves from. Memory entry: gdd_truncation_guard.
+- **GDD payload integrity guard is now in place.** v0.61.8 shipped a GDD that lost 70 lines off the tail (FUSE write-truncation on the HBH side) and broke the live tab switcher silently. Both HBH's and Brackish Rising's `publish-gdd.ps1` now run a `Test-GddIntegrity` guard asserting the source GDD ends with `</html>` before injection, so this class of failure is caught before the document reaches the `GATED_DOCS` key-value namespace that `workers/gated-docs/` serves from.
 - **DNS and registrar on Cloudflare** for `yesandeverything.com` since 2026-05-06. The registrar transfer from Squarespace completed in May 2026; both DNS and registrar now sit on Cloudflare.
 
 ## When in doubt

@@ -152,7 +152,6 @@
   .list-count { margin-left: auto; font-size: 11px; color: var(--fg-2); font-variant-numeric: tabular-nums; }
   .list-sub { font-size: 12px; color: var(--fg-2); margin-top: 4px; line-height: 1.5; word-break: break-word; }
   .list-meta { font-size: 11px; color: var(--fg-3); margin-top: 3px; }
-  .list-link { display: inline-block; font-size: 11px; color: var(--cyan-hot); margin-top: 5px; }
   .list-empty { color: var(--fg-3); font-size: 12px; padding: 16px 2px; text-align: center; }
   .chip-link { cursor: pointer; transition: border-color .15s, color .15s; }
   .chip-link:hover { border-color: var(--cyan-hot); color: var(--fg-0); }
@@ -270,10 +269,12 @@
   @media (max-width: 1100px) {
     .band { grid-template-columns: 150px minmax(0, 1fr); }
     .band-nums { grid-column: 1 / -1; grid-template-columns: repeat(4, auto); border-right: none; padding-right: 0; }
+    .band-right { grid-column: 2; grid-row: 1; }     /* beside the verdict, not in its 150 pixel column */
   }
   @media (max-width: 900px) {
     .band { grid-template-columns: 1fr; }
     .band-nums { grid-template-columns: repeat(2, auto); }
+    .band-right { grid-column: auto; grid-row: auto; }
     .band-verdict { border-right: none; border-bottom: 1px solid var(--ink-3); padding: 0 0 8px; }
     .band-risk { max-height: 44px; overflow: hidden; }
   }
@@ -334,6 +335,13 @@
   .lensgrid .lg-cell.void { background: var(--ink-2); cursor: default; }
   .lensgrid .lg-cell.void:hover { transform: none; outline-color: transparent; }
   .lensgrid.dimrow .lg-cell.off { opacity: 0.28; }
+  .lensgrid.big { grid-template-columns: 132px repeat(12, 1fr); gap: 3px; }
+  .lensgrid .lg-tag { display: none; }
+  @media (max-width: 400px) {
+    .lensgrid.big { grid-template-columns: 88px repeat(12, minmax(0, 1fr)); gap: 2px; }
+    .lensgrid .lg-full { display: none; }            /* the short name fits the narrow column */
+    .lensgrid .lg-tag { display: inline; }
+  }
   .lenskey { display: flex; gap: 10px; flex-wrap: wrap; font-size: 10px; color: var(--fg-3); margin-top: 6px; }
   .lenskey i { display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-right: 4px; vertical-align: -1px; font-style: normal; }
   .lenscols { display: flex; gap: 2px; margin-top: 8px; }
@@ -341,7 +349,7 @@
   .lensdomain { margin-top: 14px; }
   .lensdomain .ld-row { border-top: 1px solid var(--ink-2); padding: 6px 0; display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
   .lensdomain .ld-pj { font-size: 11.5px; font-weight: 600; min-width: 96px; color: var(--fg-1); }
-  .lensdomain .chip { font-size: 10.5px; padding: 2px 7px; }
+  .lensdomain .chip { font-size: 10.5px; padding: 2px 7px; white-space: normal; }
 
   .navarrow {
     background: var(--ink-1); color: var(--fg-2);
@@ -424,6 +432,9 @@
   .garc { transition: stroke-dashoffset 1.2s var(--ease-out-quart); }
 
   .flow { position: relative; margin: 6px 0 0; flex: 1; min-height: 160px; display: flex; flex-direction: column; }
+  /* the drawing and its side labels, so the labels are placed from the drawing and not from the
+     totals row, which wraps to two lines on a phone */
+  .flow .plot { position: relative; flex: 1; min-height: 150px; display: flex; flex-direction: column; }
   .flow svg { display: block; width: 100%; flex: 1; min-height: 150px; }
   .flow .axis-note { display: flex; justify-content: space-between; font-size: 11px; color: var(--fg-3); margin-top: 3px; }
   .flow .axis-note .ptab { margin-right: 8px; }
@@ -436,8 +447,8 @@
   /* "out" moved up to share the top with "in" (2026-08-01); stacked directly under it. */
   .flow .side-label.out { top: 17px; color: var(--accent); opacity: 0.85; }
   /* cache gain/loss share the bottom half "out" vacated, one lane, one scale. */
-  .flow .side-label.gain { bottom: 22px; color: var(--ok); opacity: 0.85; }
-  .flow .side-label.loss { bottom: 9px; color: var(--loss-hot); }
+  .flow .side-label.gain { bottom: 17px; color: var(--ok); opacity: 0.85; }
+  .flow .side-label.loss { bottom: 3px; color: var(--loss-hot); }
   .flow path.area { opacity: 0; animation: areaIn 1.1s var(--ease-out-quart) forwards; }
   .flow path.area.in-a { animation-delay: 0.15s; }
   .flow path.area.out-a { animation-delay: 0.3s; }
@@ -2239,16 +2250,14 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
     var rows = lensProjects();
     var outer = el("div");
     outer.appendChild(el("div", { className: "list-meta", text: "each cell is one lens score from that project's latest review pass. Twelve core lenses run on every project; the domain lenses below are matched to each project's tags." }));
-    var grid = el("div", { className: "lensgrid" });
-    grid.style.gridTemplateColumns = "132px repeat(" + CORE_LENSES.length + ", 1fr)";
-    grid.style.gap = "3px";
+    var grid = el("div", { className: "lensgrid big" });
     grid.appendChild(el("span"));
     CORE_LENSES.forEach(function (L) {
       grid.appendChild(el("span", { className: "lenscol-lab", text: L[1] }));
     });
     rows.forEach(function (p) {
       var sc = scoresOf(p.id) || {};
-      var lab = el("span", { className: "lg-lab" }, [swatch(p.hue), txt(p.displayName)]);
+      var lab = el("span", { className: "lg-lab", title: p.displayName }, [swatch(p.hue), el("span", { className: "lg-full", text: p.displayName }), el("span", { className: "lg-tag", text: p.tag })]);
       lab.style.fontSize = "11px";
       lab.style.color = "var(--fg-1)";
       grid.appendChild(lab);
@@ -2399,12 +2408,14 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
     }
     draw(openPts, "#ff5b6e", null, 0.13, MID);
     draw(healthPts, "#00d68f", "5 3", 0.10, MID);
+    var plot = el("div", { className: "plot" });
     var lblUp = el("span", { className: "side-label in", text: "open findings" });
     lblUp.style.color = "#ff5b6e";
-    wrap.appendChild(lblUp);
+    plot.appendChild(lblUp);
     var lblDn = el("span", { className: "side-label gain", text: "review health" });
-    wrap.appendChild(lblDn);
-    wrap.appendChild(svg);
+    plot.appendChild(lblDn);
+    plot.appendChild(svg);
+    wrap.appendChild(plot);
     var last = rows[rows.length - 1];
     var bits = [last.open + " open"];
     if (last.closed) bits.push(last.closed + " closed");
@@ -2694,15 +2705,17 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
       }
       idleEach(loop);
     }
-    if (labelUp) wrap.appendChild(el("span", { className: "side-label in", text: labelUp, title: VIEW === "cost" ? "estimated dollars per day" : VIEW === "cache" ? "context re-read from cache" : "prompt + context tokens in" }));
-    if (labelDn) wrap.appendChild(el("span", { className: "side-label out", text: labelDn, title: VIEW === "cache" ? "context written to cache" : "generated tokens out" }));
+    var plot = el("div", { className: "plot" });
+    if (labelUp) plot.appendChild(el("span", { className: "side-label in", text: labelUp, title: VIEW === "cost" ? "estimated dollars per day" : VIEW === "cache" ? "context re-read from cache" : "prompt + context tokens in" }));
+    if (labelDn) plot.appendChild(el("span", { className: "side-label out", text: labelDn, title: VIEW === "cache" ? "context written to cache" : "generated tokens out" }));
     if (isFlow && ceStart >= 0) {
       var fromTxt = days[ceStart] ? days[ceStart].d : "";
       var sinceTxt = ceStart > 0 ? " Measured from " + fromTxt + "; nothing is drawn before that, because nothing was classified before that." : "";
-      wrap.appendChild(el("span", { className: "side-label gain", text: "cache saved", title: "Dollars actually saved by cache reads that day, filled area, true scale, peak " + fmtUSD(maxGain) + "/day." + sinceTxt }));
-      wrap.appendChild(el("span", { className: "side-label loss", text: "re-cache lost · share", title: "A share, NOT dollars: the line is that day's wasted rebuild spend as a share of that day's saving, scaled to the worst day in view (" + (100 * maxShare).toFixed(2) + "%). Wasted means a cache write that should have been a read: idle past the one-hour or five-minute expiry, or a mid-session model or effort switch. A high red line under a shallow green day is a bad cache day. Dollars are deliberately not used here, because the waste is a near-constant fraction of the saving, so a dollar line just retraces the green one. Real peak " + fmtUSD(maxLoss) + "/day. Hover any day for the true dollar figures." + sinceTxt }));
+      plot.appendChild(el("span", { className: "side-label gain", text: "cache saved", title: "Dollars actually saved by cache reads that day, filled area, true scale, peak " + fmtUSD(maxGain) + "/day." + sinceTxt }));
+      plot.appendChild(el("span", { className: "side-label loss", text: "re-cache lost · share", title: "A share, NOT dollars: the line is that day's wasted rebuild spend as a share of that day's saving, scaled to the worst day in view (" + (100 * maxShare).toFixed(2) + "%). Wasted means a cache write that should have been a read: idle past the one-hour or five-minute expiry, or a mid-session model or effort switch. A high red line under a shallow green day is a bad cache day. Dollars are deliberately not used here, because the waste is a near-constant fraction of the saving, so a dollar line just retraces the green one. Real peak " + fmtUSD(maxLoss) + "/day. Hover any day for the true dollar figures." + sinceTxt }));
     }
-    wrap.appendChild(svg);
+    plot.appendChild(svg);
+    wrap.appendChild(plot);
     var axis = el("div", { className: "axis-note" });
     axis.appendChild(el("span", { text: "7d " + fmtTok(sum7) + " · 30d " + fmtTok(sum30), title: TIPS.sums }));
     axis.appendChild(el("span", { text: VIEW === "cost" ? ("peak " + fmtUSD(maxCost) + "/day") : (labelUp + " ≤" + fmtTok(maxUp) + " · " + labelDn + " ≤" + fmtTok(maxDown)), title: "each side is scaled to its own busiest day" }));
@@ -3106,6 +3119,10 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
 
   /* ---------- Release ticker (ticker:start) ---------- */
   var TICKER_SIG = null, TICKER_AGES = [];
+  // 110 characters at most; a longer message ends on a whole word and three dots
+  function tickerMsg(s) {
+    return s.length > 110 ? s.slice(0, 108).replace(/\s+\S*$/, "").slice(0, 107) + "..." : s;
+  }
   function renderTicker(statuses) {
     var track = $("ticker-track");
     var items = [];
@@ -3114,7 +3131,7 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
     PROJECTS.forEach(function (p) {
       var s = statuses[p.id];
       if (s && s.lastReleaseAt) {
-        items.push({ id: p.tag, v: s.version, msg: (s.lastReleaseMessage || "").slice(0, 110), at: s.lastReleaseAt, t: new Date(s.lastReleaseAt).getTime() });
+        items.push({ id: p.tag, v: s.version, msg: tickerMsg(s.lastReleaseMessage || ""), at: s.lastReleaseAt, t: new Date(s.lastReleaseAt).getTime() });
       }
     });
     if (!items.length) { $("ticker").style.display = "none"; TICKER_SIG = null; return; }
@@ -3242,7 +3259,7 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
     }
     return it;
   }
-  function buildListRow(metric, p, s) {
+  function buildListRow(metric, p, s, alone) {
     // ---- FOUND: everything a review or an audit turned up ----
     // Bar-raise findings and the nightly canonical audit were two separate surfaces (one
     // of them invisible). They answer the same question and now share one bucket, with
@@ -3252,7 +3269,9 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
       var aud = auditOf(s);
       var parked = Array.isArray(br.deferred) ? br.deferred : [];
       var open = br.actionsOpen || 0;
-      if (!open && !parked.length && !(aud && aud.total)) return null;
+      // in its own view a reviewed project with nothing open still says when it was reviewed
+      var reviewed = br.verdict || br.health != null || br.latestReportAt;
+      if (!open && !parked.length && !(aud && aud.total) && !(alone && reviewed)) return null;
       var count = open + " open";
       if (br.actionsClosed != null) count += " / " + br.actionsClosed + " closed";
       var row = el("div", { className: "list-row" }, [listRowHead(p, count)]);
@@ -3262,7 +3281,8 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
       if (br.health != null) head.push("health " + br.health);
       if (br.latestReportAt) head.push("reviewed " + fmtAgo(br.latestReportAt));
       if (head.length) row.appendChild(el("div", { className: "list-meta", text: head.join(" \u00b7 ") }));
-      if (br.topFinding) row.appendChild(el("div", { className: "list-sub", text: br.topFinding }));
+      // a withheld summary has nothing to tell a reader
+      if (br.topFinding && !/^REDACTED\b/.test(br.topFinding)) row.appendChild(el("div", { className: "list-sub", text: br.topFinding }));
       var ages = findingAges(br);
       if (Array.isArray(br.actions) && br.actions.length) {
         br.actions.forEach(function (a) { row.appendChild(findingItem(a, ages)); });
@@ -3276,14 +3296,6 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
         al.appendChild(el("span", { className: "li-title", text: "nightly canonical audit: " + aud.critical + " critical, " + aud.high + " high, " + aud.medium + " medium, " + aud.low + " low" }));
         al.appendChild(el("span", { className: "li-lens", text: "audit" }));
         row.appendChild(al);
-      }
-      if (s.audit && s.audit.latestReportPath) {
-        row.appendChild(el("a", { className: "list-link", text: "open audit report", href: "/" + String(s.audit.latestReportPath).replace(/\\/g, "/"), target: "_blank", rel: "noopener" }));
-      }
-      if (br.latestReportPath) {
-        var rl = el("a", { className: "list-link", text: "open review report", href: "/" + String(br.latestReportPath).replace(/\\/g, "/"), target: "_blank", rel: "noopener" });
-        rl.style.marginLeft = "14px";
-        row.appendChild(rl);
       }
       if (parked.length) {
         row.appendChild(el("div", { className: "list-meta", text: parked.length + " parked, not actionable yet" }));
@@ -3437,7 +3449,7 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
         PROJECTS.slice().sort(function (a, b) { return a.tag.toLowerCase() < b.tag.toLowerCase() ? -1 : a.tag.toLowerCase() > b.tag.toLowerCase() ? 1 : 0; }).forEach(function (p) {
           if (scope !== "ALL" && p.id !== scope) return;
           var st = statuses[p.id]; if (!st) return;
-          var r = buildListRow(m, p, st); if (r) bodyEl.appendChild(r);
+          var r = buildListRow(m, p, st, scope !== "ALL"); if (r) bodyEl.appendChild(r);
         });
       }
       if (!bodyEl.firstChild) bodyEl.appendChild(el("div", { className: "list-empty", text: "nothing here" + (scope !== "ALL" ? " for " + metaFor(scope).tag : "") }));
@@ -3451,6 +3463,7 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
     render(LEGACY[metric] || metric || "found");
     openOverlay("lists" + (scope !== "ALL" ? " \u00b7 " + metaFor(scope).tag : ""), wrap);
   }
+  // sub is a list of parts, each a string or a node; a string is printed as text, never as markup
   function keyRow(hue, name, frac, val, sub, color) {
     var r = el("div", { className: "keyrow" });
     var d = el("span", { className: "kdot" }); d.style.background = hue; d.style.boxShadow = "0 0 8px " + hue + "66";
@@ -3462,9 +3475,12 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
     m.appendChild(f);
     r.appendChild(m);
     r.appendChild(el("span", { className: "kval", text: val }));
-    if (sub) {
+    if (sub && sub.length) {
       var s = el("span", { className: "ksub" });
-      s.innerHTML = sub;
+      sub.forEach(function (part, i) {
+        if (i) s.appendChild(txt(" · "));
+        s.appendChild(typeof part === "string" ? txt(part) : part);
+      });
       s.title = s.textContent;
       r.appendChild(s);
     }
@@ -3527,9 +3543,9 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
       bits.push(Math.round((sum > 0 ? r.val / sum : 0) * 100) + "% of today");
       if (VIEW === "flow") bits.push("in " + fmtTok(r.inT) + " / out " + fmtTok(r.outT));
       bits.push(fmtUSD(costT) + " est");
-      if (st && st.barRaise && st.barRaise.verdict) bits.push("<b>" + st.barRaise.verdict + "</b>");
+      if (st && st.barRaise && st.barRaise.verdict) bits.push(el("b", { text: st.barRaise.verdict }));
       if (st && st.lastReleaseAt) bits.push("pushed " + fmtAgo(st.lastReleaseAt));
-      var row = keyRow(r.hue, metaFor(r.id).displayName, sum > 0 ? r.val / sum : 0, fmt(r.val), bits.join(" · "));
+      var row = keyRow(r.hue, metaFor(r.id).displayName, sum > 0 ? r.val / sum : 0, fmt(r.val), bits);
       row.style.animationDelay = (0.08 + i * 0.05) + "s";
       row.classList.add("kr-link");
       row.title = "spotlight " + metaFor(r.id).displayName;
@@ -3592,7 +3608,7 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
       if (st && st.lastReleaseAt) bits.push("pushed " + fmtAgo(st.lastReleaseAt));
       bits.push("today " + fmtTok(tk));
       var row = keyRow(p.hue, p.displayName, (pct || 0) / 100, (pct != null ? pct + "%" : "?"),
-        bits.join(" · "),
+        bits,
         pct != null ? completionColor(pct) : p.hue);
       row.style.animationDelay = (0.08 + i * 0.05) + "s";
       row.classList.add("kr-link");
@@ -4035,14 +4051,15 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
 
     var br = status ? (status.barRaise || {}) : {};
     function gWire(gEl, fn, hint) { gEl.classList.add("gauge-link"); if (hint) gEl.title = (gEl.title ? gEl.title + " \u00b7 " : "") + hint; activatable(gEl, fn); return gEl; }
-    function openReport() { if (br.latestReportPath) window.open("/" + String(br.latestReportPath).replace(/\\/g, "/"), "_blank", "noopener"); else openLists("found", id); }
+    // the review reports are not published, so the review opens as its findings
+    function openFindings() { openLists("found", id); }
     if (status && status.completion && status.completion.pct != null) {
       gauges.appendChild(gWire(arcGauge(status.completion.pct, 100, completionColor(status.completion.pct), "complete", status.completion.pct + "%", TIPS.complete), function () { openLists("done", id); }, "click for what is left to 100 percent"));
     }
     if (br.health != null) {
-      gauges.appendChild(gWire(arcGauge(br.health, 100, verdictColor(br.verdict), "health", String(br.health), TIPS.health), openReport, "click for the review report"));
+      gauges.appendChild(gWire(arcGauge(br.health, 100, verdictColor(br.verdict), "health", String(br.health), TIPS.health), openFindings, "click for the findings"));
     } else if (br.verdict) {
-      gauges.appendChild(gWire(arcGauge(VERDICT_APPROX[br.verdict] || 50, 100, verdictColor(br.verdict), "verdict", br.verdict, TIPS.verdict), openReport, "click for the review report"));
+      gauges.appendChild(gWire(arcGauge(VERDICT_APPROX[br.verdict] || 50, 100, verdictColor(br.verdict), "verdict", br.verdict, TIPS.verdict), openFindings, "click for the findings"));
     }
     var oldestP = oldestOpenOf(status);
     if (oldestP != null) {
@@ -4075,8 +4092,8 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
     var chips = el("div", { className: "chips" });
     if (status) {
       if (br.verdict) {
-        var cv = el("span", { className: "chip chip-link " + br.verdict, text: br.verdict + (br.health != null ? " " + br.health : ""), title: TIPS.verdict + " \u00b7 click for the review report" });
-        activatable(cv, function (e) { e.stopPropagation(); openReport(); });
+        var cv = el("span", { className: "chip chip-link " + br.verdict, text: br.verdict + (br.health != null ? " " + br.health : ""), title: TIPS.verdict + " \u00b7 click for the findings" });
+        activatable(cv, function (e) { e.stopPropagation(); openFindings(); });
         chips.appendChild(cv);
       }
       if (status.milestone && status.milestone.id) {
@@ -4222,6 +4239,16 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
       rec.node.style.borderLeft = (st && st.barRaise && st.barRaise.verdict) ? "2px solid " + verdictColor(st.barRaise.verdict) : "";
     }
   }
+  /* ---------- Room for the stuck header (header-room:start) ----------
+     Up to 1280 pixels wide the header stays at the top of the window, so focus moving backwards
+     could land under it. The page keeps the header's height clear, which changes as it wraps. */
+  function headerRoom() {
+    var h = document.querySelector("header.page");
+    var stuck = getComputedStyle(h).position === "sticky";
+    document.documentElement.style.scrollPaddingTop = (stuck ? h.offsetHeight + 8 : 0) + "px";
+  }
+  if (window.ResizeObserver) new ResizeObserver(headerRoom).observe(document.querySelector("header.page"));
+  /* (header-room:end) */
   function stripOrderIds() {
     var n = CYCLE.length, CENTER = Math.floor(n / 2), ids = [];
     for (var i = 0; i < n; i++) ids.push(CYCLE[(SEL - CENTER + i + n) % n]);

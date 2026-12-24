@@ -76,12 +76,12 @@
   p { color: var(--fg-1); font-family: var(--sans); margin: 0 0 14px; max-width: 68ch; }
   ul, ol { color: var(--fg-1); font-family: var(--sans); margin: 0 0 14px; padding-left: 22px; max-width: 68ch; }
   li { margin: 4px 0; }
-  strong { color: var(--fg-0); font-weight: 600; }
+  strong { color: var(--fg-0); font-weight: 600; overflow-wrap: break-word; }
   code {
     font-family: var(--mono); color: var(--cyan);
     background: rgba(98,210,243,0.06);
     border: 1px solid rgba(98,210,243,0.18);
-    padding: 1px 6px; border-radius: 4px; font-size: 12.5px;
+    padding: 1px 6px; border-radius: 4px; font-size: 12.5px; overflow-wrap: break-word;
   }
   a { color: var(--accent); text-decoration: none; border-bottom: 1px dotted var(--accent-dim); }
   a:hover { border-bottom-color: var(--accent); }
@@ -125,7 +125,7 @@
 <div class="crumb"><a href="/">yes and... everything</a> / <a href="/projects/budget/">budget</a> / Security policy</div>
 <h1>Security policy</h1>
 
-<p class="lede">Consolidated security and privacy policy. Reflects locked decisions D-001 through D-011 in narrative form for review. Read together with the <a href="/projects/budget/privacy">privacy policy</a> and the <a href="/projects/budget/pre-install">pre-install checklist</a>.</p>
+<p class="lede">Consolidated security and privacy policy. Reflects locked decisions D-001 through D-011 in narrative form for review. Read together with the <a href="/projects/budget/privacy/">privacy policy</a> and the <a href="/projects/budget/pre-install/">pre-install checklist</a>.</p>
 
 <h2>1. Threat model</h2>
 <p>YesAndBudget runs as a single-user desktop application on the consumer's own device. The threats it protects against:</p>
@@ -163,7 +163,7 @@
 
 <h2>4. Cryptography</h2>
 <p><strong>In transit:</strong> TLS 1.2+ for all outbound traffic to Plaid, and HTTPS for calls to the webhook relay. Localhost loopback traffic is plain HTTP because it never traverses any network outside the device.</p>
-<p><strong>At rest:</strong> OS-layer full-disk encryption (BitLocker / FileVault recommended; see the <a href="/projects/budget/pre-install">pre-install checklist</a>). Application-layer encryption via SQLCipher was built in v0.13.0. It is optional and takes effect only once its migration is run.</p>
+<p><strong>At rest:</strong> OS-layer full-disk encryption (BitLocker / FileVault recommended; see the <a href="/projects/budget/pre-install/">pre-install checklist</a>). Application-layer encryption via SQLCipher was built in v0.13.0. It is optional and takes effect only once its migration is run.</p>
 
 <h2>5. Consent</h2>
 <p>Captured at two layers:</p>
@@ -180,7 +180,7 @@
 <p>Every pull request runs a <code>pnpm audit</code> check that fails on high and critical findings, and the same check runs again each Monday. Dependabot opens dependency updates weekly. The release script does not run the audit: it runs a type check and the test suite, and stops if either fails. Endpoint hardening on each user's installation relies on the platform's built-in tooling: Windows Defender / equivalent endpoint protection, OS-level patch management, and dependency vulnerability scanning.</p>
 
 <h2>8. Incident response</h2>
-<p>If a vulnerability is reported and confirmed, the fix ships in the next release with a CHANGELOG entry. If consumer data exposure is possible, a notice is posted at <a href="/projects/budget/security-notices">security-notices</a> listing affected versions and the recommended user action. If a stored credential has been exposed, rotate it via the relevant dashboard and update <code>.plaid-token</code> accordingly.</p>
+<p>If a vulnerability is reported and confirmed, the fix ships in the next release with a CHANGELOG entry. If consumer data exposure is possible, a notice is posted at <a href="/projects/budget/security-notices/">security-notices</a> listing affected versions and the recommended user action. If a stored credential has been exposed, rotate it via the relevant dashboard and update <code>.plaid-token</code> accordingly.</p>
 
 <h2>9. Review</h2>
 <p>This policy is reviewed on every release. The locked decisions it consolidates (D-001 through D-011) require an ADR-promoter call to change.</p>

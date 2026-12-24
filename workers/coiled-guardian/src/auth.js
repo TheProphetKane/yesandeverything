@@ -357,7 +357,7 @@ font:16px/1.6 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
 padding:30px 28px;box-shadow:0 20px 60px rgba(0,0,0,.45)}
 .brand{font-family:ui-monospace,monospace;font-weight:700;font-size:16px;letter-spacing:.02em}
 .brand b{color:var(--accent)}
-.sub{color:var(--muted);font-size:12px;margin:6px 0 22px;letter-spacing:.03em}
+.sub{color:var(--muted);font-size:12px;font-weight:400;margin:6px 0 22px;letter-spacing:.03em}
 label{font-family:ui-monospace,monospace;font-size:12px;color:var(--muted);display:block;
 margin-bottom:7px;text-transform:uppercase;letter-spacing:.06em}
 input{width:100%;background:#0b0d11;border:1px solid var(--line);border-radius:10px;color:var(--fg);
@@ -370,21 +370,27 @@ button:hover{filter:brightness(1.06)}
 border-radius:9px;padding:9px 12px;font-size:13px;margin-bottom:16px}
 .note{color:var(--muted);font-size:11.5px;margin-top:16px;line-height:1.5}`;
 
+// The one message that is about what was typed. "Signed out." and the lockout are not, so they
+// describe the field without marking it wrong. worker.js passes this text; the self-test posts
+// a wrong phrase through it, so a change on either side alone fails there.
+const REFUSED = "Incorrect password.";
+
 export function loginPage(doc, error = "") {
   const esc = (s) => String(s).replace(/[&<>"]/g, (c) =>
     ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+  const field = (error ? ' aria-describedby="msg"' : "") + (error === REFUSED ? ' aria-invalid="true"' : "");
   return `<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex,nofollow"><title>Restricted: ${esc(doc.title)}</title>
-<style>${LOGIN_CSS}</style></head><body>
+<style>${LOGIN_CSS}</style></head><body><main>
 <form class="box" method="POST" action="${esc(doc.prefix)}/login" autocomplete="off">
   <div class="brand">Yes&amp;<b>Everything</b></div>
-  <div class="sub">${esc(doc.title)}</div>
-  ${error ? `<div class="err">${esc(error)}</div>` : ""}
+  <h1 class="sub">${esc(doc.title)}</h1>
+  ${error ? `<div class="err" id="msg">${esc(error)}</div>` : ""}
   <label for="p">Access password</label>
-  <input id="p" name="password" type="password" autofocus required>
+  <input id="p" name="password" type="password" autofocus required${field}>
   <button type="submit">Enter</button>
   <div class="note">An unpublished manuscript, access-controlled on the server and excluded from
   search indexes. If you were sent this link, the password came with it.</div>
-</form></body></html>`;
+</form></main></body></html>`;
 }

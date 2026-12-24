@@ -361,7 +361,9 @@ tr.close-detail[hidden] { display: none !important; }
     if (!d) return;
     d.hidden = !open;
     btn.setAttribute('aria-expanded', String(open));
-    btn.textContent = open ? 'Less' : 'More';
+    const word = open ? 'Less' : 'More';
+    btn.textContent = word;
+    btn.setAttribute('aria-label', btn.getAttribute('aria-label').replace(/^(More|Less)/, word));
     btn.closest('tr').classList.toggle('open', open);
   };
   document.querySelectorAll('table.t-close button.more').forEach(b =>
@@ -462,10 +464,16 @@ tr.close-detail[hidden] { display: none !important; }
     });
     if (tbody && totalRow) {
       const sorted = rows.slice().sort((a, b) => a.dataset.idx - b.dataset.idx);
-      ['need', 'want'].forEach(g => {
-        if (groups[g]) tbody.insertBefore(groups[g], totalRow);
-        sorted.filter(r => markOf(r.dataset.job) === g).forEach(r => tbody.insertBefore(r, totalRow));
+      const wanted = ['need', 'want'].flatMap(g =>
+        [groups[g], ...sorted.filter(r => markOf(r.dataset.job) === g)]).filter(Boolean);
+      // Moving a row drops keyboard focus from the box in it, so a row already in its place stays put.
+      const held = document.activeElement;
+      let next = totalRow;
+      wanted.reverse().forEach(r => {
+        if (r.nextElementSibling !== next) tbody.insertBefore(r, next);
+        next = r;
       });
+      if (held && held !== document.activeElement && tbody.contains(held)) held.focus({ preventScroll: true });
       rows.forEach(r => {
         const d = doneOf(r.dataset.job);
         r.classList.toggle('done', d);

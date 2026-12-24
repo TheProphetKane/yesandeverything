@@ -58,7 +58,7 @@ font-family:var(--mono);font-weight:600;font-size:14px;cursor:pointer;transition
 /* doc */
 .doc{max-width:900px;margin:0 auto;padding:42px 22px 90px}
 .doc.hidden{display:none}
-.crumb{font-size:12px;color:var(--fg-2);margin-bottom:20px}
+.crumb{font-size:12px;color:var(--fg-2);margin-bottom:20px;overflow-wrap:anywhere}
 .crumb a{color:var(--fg-2)}.crumb a:hover{color:var(--fg-0)}.crumb .sep{color:var(--fg-3);margin:0 6px}
 .doc h1{font-size:clamp(28px,5vw,42px);font-weight:600;letter-spacing:-.03em;margin:0 0 10px;line-height:1.07}
 .doc h1 .arrow{color:var(--accent);text-shadow:0 0 24px var(--accent-glow)}
@@ -220,16 +220,26 @@ footer{max-width:900px;margin:40px auto 0;padding:20px 22px;border-top:1px dashe
   });
   var tabs=Array.prototype.slice.call(document.querySelectorAll('.tab'));
   var panels=Array.prototype.slice.call(document.querySelectorAll('.panel'));
-  tabs.forEach(function(t){t.addEventListener('click',function(){
+  function select(t){
     tabs.forEach(function(x){x.setAttribute('aria-selected',x===t?'true':'false')});
     panels.forEach(function(p){p.classList.toggle('on',p.id===t.dataset.panel)});
+  }
+  tabs.forEach(function(t){t.addEventListener('click',function(){
+    var already=t.getAttribute('aria-selected')==='true';
+    select(t);
     history.replaceState(null,'','#'+t.dataset.panel);
+    if(already)return;
+    // Pressed part way down a panel, the new one can start under the bar. Bring its top back below it.
+    var bar=document.querySelector('.tabs');
+    var under=bar.offsetTop+bar.offsetHeight-document.getElementById(t.dataset.panel).offsetTop;
+    if(under>0)scrollBy(0,-under);
   });});
   // deep-link to a tab
   var h=location.hash.replace('#','');
   var initial=tabs[0];
   if(h){var m=tabs.filter(function(t){return t.dataset.panel===h})[0];if(m)initial=m;}
-  if(initial)initial.click();
+  // Selected, not pressed: an address written while the page loads makes the browser go to that panel.
+  if(initial)select(initial);
   var y=document.getElementById('y');if(y)y.textContent=new Date().getFullYear();
 })();
 </script>

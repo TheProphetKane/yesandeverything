@@ -159,6 +159,7 @@ try {
         "scripts\registry.selftest.mjs",
         "scripts\update-project-pages.selftest.mjs",
         "scripts\page-basics.selftest.mjs",
+        "scripts\project-layout.selftest.mjs",
         "scripts\dashboard-idle.selftest.mjs",
         "scripts\dashboard-newer-build.selftest.mjs",
         "scripts\dashboard-client.selftest.mjs",
@@ -237,6 +238,10 @@ try {
     & python X:\prose.py --project YesAndEverything --ratchet --tighten
     if ($LASTEXITCODE -ne 0) { Write-Host "Prose ratchet failed: a writing-rule count rose above its floor (RISE lines above). Fix the prose; the floor is never raised." -ForegroundColor Red; exit 1 }
 
+    # The files this release rewrote that were clean when it started, scoped or not. The push
+    # script leaves them out when it decides whether the commit is a release.
+    $ownWrite = @(Get-ChangedFile $root $ownFiles | Where-Object { $changedBefore -notcontains $_ })
+
     # A scoped push commits only the named paths, so a stamped page or a lowered floor used to stay
     # behind uncommitted without a word, and publish-status.py holds back a page left that way.
     if ($Path.Count -gt 0) {
@@ -274,9 +279,9 @@ try {
     Write-Host "==== Step 5/6: push YaE to GitHub ====" -ForegroundColor Magenta
     if ($Path.Count -gt 0) {
         Write-Host "Scoped to: $($Path -join ', ')" -ForegroundColor DarkGray
-        & (Join-Path $here "push-to-github.ps1") -Path $Path
+        & (Join-Path $here "push-to-github.ps1") -Path $Path -OwnWrite $ownWrite
     } else {
-        & (Join-Path $here "push-to-github.ps1")
+        & (Join-Path $here "push-to-github.ps1") -OwnWrite $ownWrite
     }
     if ($LASTEXITCODE -ne 0) {
         Write-Host "push-to-github.ps1 exited $LASTEXITCODE." -ForegroundColor Red

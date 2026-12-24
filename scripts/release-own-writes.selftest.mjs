@@ -1,11 +1,12 @@
-// Self-test: a scoped release accounts for the files it leaves uncommitted.
+// Self-test: a release accounts for the files it rewrites itself and the ones it leaves uncommitted.
 //
 //   node scripts/release-own-writes.selftest.mjs
 //
 // The functions are lifted out of release.ps1 and called in a scratch repository, so the release
 // itself never runs here. The cases are faults the script has had:
 //   1. a page it stamped, or a prose floor it lowered, stayed behind without a word;
-//   2. the projection check passed while an older committed status copy stayed live.
+//   2. the projection check passed while an older committed status copy stayed live;
+//   3. a release of its own rewritten files alone took a release's subject.
 
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -28,6 +29,11 @@ check(specLine, "release.ps1 lists the files it writes itself");
 check(/\$changedBefore = [^\n]*\n[^\n]*update-project-pages\.mjs/.test(release), "the record is taken right before the page stamper runs");
 check(release.indexOf("Get-OwnWrite $root") > release.indexOf("--ratchet --tighten") && release.indexOf("Get-OwnWrite $root") < release.indexOf("Step 5/6"), "the comparison runs between the ratchet and the push");
 check(/\$Path = @\(\$Path\) \+ @\(\$own\.Add\)/.test(release), "the files the release rewrote join the list the push script gets");
+const ownLine = (release.match(/^ {4}(\$ownWrite = .*)$/m) || [])[1];
+check(ownLine, "every release, scoped or not, lists the clean files it rewrote");
+check(release.indexOf("$ownWrite = ") > release.indexOf("--ratchet --tighten") && release.indexOf("$ownWrite = ") < release.indexOf("$Path = @($Path) + @($own.Add)"), "that list is taken after the ratchet and before the scope grows");
+const pushes = release.split(/\r?\n/).filter((l) => /^\s*& .*"push-to-github\.ps1"/.test(l));
+check(pushes.length === 2 && pushes.every((l) => / -OwnWrite \$ownWrite$/.test(l)) && pushes.filter((l) => / -Path \$Path /.test(l)).length === 1, "the scoped push and the unscoped push both get that list", pushes.join(" | "));
 
 try {
   const dir = join(scratch, "repo");
@@ -53,6 +59,7 @@ ${specLine}
 [string[]]$s = @($Scope.Split(",") | Where-Object { $_ })
 if ($Mode -eq "before") { $out = @{ list = @(Get-ChangedFile $Repo $ownFiles) } }
 if ($Mode -eq "own") { $o = Get-OwnWrite $Repo $ownFiles $b $s; $out = @{ add = @($o.Add); held = @($o.Held) } }
+if ($Mode -eq "subject") { $root = $Repo; $changedBefore = $b; ${ownLine || "$ownWrite = @()"}; $out = @{ list = @($ownWrite) } }
 if ($Mode -eq "status") { $out = @{ list = @(Get-UnshippedStatus $Repo $s) } }
 Write-Output ("RESULT " + (ConvertTo-Json $out -Compress))
 `);
@@ -79,6 +86,9 @@ Write-Output ("RESULT " + (ConvertTo-Json $out -Compress))
   own = call("own", before, ["index.html", "projects/a"]);
   same(own.add, [".prose-ratchet.json"], "a file the scope already covers, by name or by folder, is not added twice");
   same(own.held, [], "a file the scope names is not reported as held back");
+
+  // ---- 3. the list the push script leaves out of the subject ------------------------------
+  same(call("subject", before).list, [".prose-ratchet.json", "projects/a/index.html"], "the files the release rewrote are listed for the subject, and one changed by hand before it is not");
 
   git("rm", "-q", "sitemap.xml");
   same(call("own", before, ["sitemap.xml", "no-such-file.txt"]).held, ["index.html"], "a scope that names a deleted file, or none, is still compared");

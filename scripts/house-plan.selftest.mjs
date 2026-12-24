@@ -7,10 +7,14 @@
 // read hid every control in silence and a page left open never caught up. An answer saying that
 // somebody else's later change was kept put the box back with no message.
 //
+// Three more, checked at the end. Ticking a job in the list moved every row, so the ticked box lost
+// keyboard focus. Every row of the closed work had a button named only More. And no source file's
+// name may hold a digit, since the repository is public.
+//
 // The script is cut out of the built page and run against a small fake document, with its job
 // cards read from the page, so the test runs the code that ships.
 
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import vm from "node:vm";
@@ -39,10 +43,39 @@ const element = () => {
   };
 };
 
+// A small copy of the plan's list: the rows the built page holds, in a body that counts its moves
+// and drops focus when the row holding it moves, as a browser does.
+const listTags = [...page.matchAll(/<tr [^>]*data-(?:job|group)="[^>]*>/g)].map(m => m[0]);
+const list = document => {
+  const body = { rows: [], moves: 0 };
+  const row = tag => {
+    const r = element(), box = element();
+    for (const [, k, v] of tag.matchAll(/data-([a-z]+)="([^"]*)"/g)) r.dataset[k] = v;
+    r.parentElement = body;
+    r.box = r.dataset.job ? box : null;
+    r.querySelector = sel => (sel === "input.done-box" ? r.box : null);
+    box.focus = () => { document.activeElement = box; };
+    Object.defineProperty(r, "nextElementSibling", { get: () => body.rows[body.rows.indexOf(r) + 1] || null });
+    body.rows.push(r);
+    return r;
+  };
+  listTags.forEach(row);
+  const total = row("<tr>");
+  body.querySelector = () => total;
+  body.contains = el => !!el && body.rows.some(r => r.box === el);
+  body.insertBefore = (r, before) => {
+    body.moves++;
+    if (r.box && document.activeElement === r.box) document.activeElement = null;
+    body.rows.splice(body.rows.indexOf(r), 1);
+    body.rows.splice(body.rows.indexOf(before), 0, r);
+  };
+  return body;
+};
+
 const cardTags = [...page.matchAll(/<article [^>]*data-job="[^>]*>/g)].map(m => m[0]);
 
 // Opens the page. Every request waits in `asked` until the test answers it.
-const open = (storedName = "Jane") => {
+const open = ({ storedName = "Jane", withList = false } = {}) => {
   const asked = [], cards = [], boxes = {}, switches = {};
   for (const tag of cardTags) {
     const card = element();
@@ -57,9 +90,12 @@ const open = (storedName = "Jane") => {
   const document = Object.assign(doc, {
     visibilityState: "visible",
     getElementById: id => ({ "plan-note": note, "plan-progress": progress })[id] || null,
-    querySelectorAll: sel => (sel.startsWith("article.job") ? cards : sel.startsWith(".controls") ? [controls] : []),
+    querySelectorAll: sel => (sel.startsWith("article.job") ? cards : sel.startsWith(".controls") ? [controls]
+      : table && sel === "tr[data-job]" ? table.rows.filter(r => r.dataset.job)
+      : table && sel === "tr[data-group]" ? table.rows.filter(r => r.dataset.group) : []),
     createElement: element,
   });
+  const table = withList ? list(document) : null;
   const window = Object.assign(win, { prompt: () => "Jane" });
   vm.runInNewContext(script, {
     document, window, console,
@@ -71,7 +107,7 @@ const open = (storedName = "Jane") => {
     })),
   });
   return {
-    asked, boxes, switches, note, progress, controls,
+    asked, boxes, switches, note, progress, controls, table, document,
     tick: async (id, want) => { boxes[id].checked = want; boxes[id].fire("change"); await settle(); },
     flip: async id => { switches[id].fire("click"); await settle(); },
     show: async () => { document.visibilityState = "visible"; document.fire("visibilitychange"); await settle(); },
@@ -206,6 +242,80 @@ const [A, B] = marked.map(c => c.id);
   await p.tick(A, true);
   await p.asked[3].answer(plan({ [A]: { done: true } }, { stale: true }));
   check(p.note.hidden, "a stale answer holding the same value needs no message");
+}
+
+// 4. The list moves a row only when its place changed, so a ticked box keeps keyboard focus.
+{
+  // Not every job card has a row in the list, so take a needed job that does.
+  const L = marked.map(c => c.id).find(id => listTags.some(t => t.includes(`data-job="${id}"`)));
+  check(!!L, "the list holds a needed job");
+  const p = open({ withList: true });
+  await p.asked[0].answer(plan());
+  const { table, document } = p;
+  const rowOf = id => table.rows.find(r => r.dataset.job === id);
+  const order = () => table.rows.map(r => r.dataset.job || r.dataset.group || "total").join(" ");
+  const built = order(), box = rowOf(L).box;
+  check(table.rows.length > 4, "the built page has the list");
+  check(table.moves === 0, "opening the page with no saved change moves no row");
+  box.focus();
+  box.checked = true;
+  box.fire("change");
+  await settle();
+  check(document.activeElement === box, "a box ticked in the list keeps focus while its save waits");
+  await p.asked[1].answer(plan({ [L]: { done: true } }));
+  check(p.boxes[L].checked && box.checked, "a tick in the list shows there and on the job's card");
+  check(table.moves === 0, "a tick moves no row");
+  check(document.activeElement === box, "a box ticked in the list keeps focus after its save");
+  // Another person's change can move the row that holds focus, in either direction.
+  for (const mark of ["want", "need"]) {
+    const before = table.moves;
+    box.focus();
+    await p.online();
+    await p.asked.at(-1).answer(plan({ [L]: { mark } }));
+    const at = table.rows.findIndex(r => r.dataset.group === "want");
+    check(table.moves > before, `a job changed to ${mark} moves in the list`);
+    check((table.rows.indexOf(rowOf(L)) > at) === (mark === "want"), `a job changed to ${mark} sits under its own heading`);
+    const ids = table.rows.slice(mark === "want" ? at + 1 : 1, mark === "want" ? -1 : at).map(r => Number(r.dataset.idx));
+    check(ids.every((v, i) => !i || ids[i - 1] < v), `the ${mark} jobs stay in the plan's order`);
+    check(document.activeElement === box, `a box keeps focus when its job changes to ${mark}`);
+  }
+  check(order() === built, "a job changed there and back leaves the list as it was built");
+}
+
+// 5. Every button on the closed work names its row, and says what a press does.
+{
+  const done = readFileSync(join(root, "house-plan", "done", "index.html"), "utf8").replace(/\r\n/g, "\n");
+  const names = [...done.matchAll(/<button [^>]*class="more"[^>]*>/g)].map(m => (/aria-label="([^"]*)"/.exec(m[0]) || [])[1] || "");
+  check(names.length > 1, "the closed work has its buttons");
+  check(names.every(n => /^More: \S/.test(n)), "every button on the closed work names its row");
+  check(new Set(names).size === names.length, "no two buttons on the closed work share a name");
+
+  const at = done.indexOf("(() => {\n  if (!document.querySelector('table.t-close'))");
+  check(at > 0, "the closing table's script is in the built page");
+  const attrs = { "aria-controls": "d", "aria-expanded": "false", "aria-label": "More: Roof" };
+  const detail = element(), button = element();
+  Object.assign(button, {
+    textContent: "More", closest: () => element(), press: () => {},
+    getAttribute: k => attrs[k] ?? null, setAttribute: (k, v) => { attrs[k] = v; },
+    addEventListener: (type, fn) => { button.press = () => fn({ stopPropagation() {} }); },
+  });
+  vm.runInNewContext(at < 0 ? "" : done.slice(at, done.indexOf("</script>", at)), {
+    document: {
+      querySelector: () => element(), getElementById: () => detail,
+      querySelectorAll: sel => (sel === "table.t-close button.more" ? [button] : []),
+    },
+  });
+  button.press();
+  check(!detail.hidden && button.textContent === "Less" && attrs["aria-label"] === "Less: Roof", "an open row's button is named Less and its row");
+  button.press();
+  check(detail.hidden && button.textContent === "More" && attrs["aria-label"] === "More: Roof", "a closed row's button is named More again");
+}
+
+// 6. This repository is public, so a source file's name carries no house number.
+{
+  const names = readdirSync(join(root, "docs")).filter(n => /^HOUSE-PLAN-.*\.md$/i.test(n));
+  check(names.length > 0, "the house plan's sources are in docs");
+  check(names.every(n => !/\d/.test(n)), "no house plan source has a digit in its name");
 }
 
 if (failed) { console.log(`house-plan self-test: ${failed} of ${ran} checks failed`); process.exit(1); }

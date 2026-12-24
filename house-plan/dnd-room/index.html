@@ -904,7 +904,9 @@ tr.close-detail[hidden] { display: none !important; }
     if (!d) return;
     d.hidden = !open;
     btn.setAttribute('aria-expanded', String(open));
-    btn.textContent = open ? 'Less' : 'More';
+    const word = open ? 'Less' : 'More';
+    btn.textContent = word;
+    btn.setAttribute('aria-label', btn.getAttribute('aria-label').replace(/^(More|Less)/, word));
     btn.closest('tr').classList.toggle('open', open);
   };
   document.querySelectorAll('table.t-close button.more').forEach(b =>

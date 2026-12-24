@@ -203,7 +203,9 @@
       text-decoration: none;
       font-size: 13px;
     }
-    .skip:focus { left: 8px; z-index: 1000; }
+    .skip:focus { left: 8px; z-index: 8500; }  /* above the menu */
+    /* Where a jump put the keyboard: a whole section or card, so no ring goes round it. */
+    [tabindex="-1"]:focus { outline: none; }
 
     /* -----------------------------------------------------------
        Window chrome - fake "running app" frame at the top
@@ -314,6 +316,11 @@
       align-items: baseline;
       flex-wrap: wrap;
       gap: 0.15em;
+    }
+
+    /* The whole name fits from 381 pixels up; below that it shrinks to fit. */
+    @media (max-width: 380px) {
+      .hero h1 { font-size: clamp(27px, 8.8vw, 36px); }
     }
 
     .hero h1 .amp {
@@ -472,6 +479,13 @@
       font-size: 16px;
       line-height: 1.65;
       color: var(--fg-1);
+      max-width: 62ch;
+    }
+    /* The About heading keeps the face and spacing of the text under it. */
+    .about .section-label {
+      margin-bottom: 14px;
+      font-family: var(--sans);
+      line-height: 1.65;
       max-width: 62ch;
     }
     .about p strong { color: var(--fg-0); font-weight: 600; }
@@ -1319,7 +1333,7 @@
         background: none; border: none; box-shadow: none;
         backdrop-filter: none; -webkit-backdrop-filter: none;
       }
-      .hero h1, h2 { color: black !important; text-shadow: none !important; }
+      .hero h1, h2, h3 { color: black !important; text-shadow: none !important; }
       .hero h1 .type { width: auto !important; border-right: none !important; animation: none !important; }
       a { color: black !important; text-decoration: underline; }
       .notice {
@@ -1562,7 +1576,6 @@
     }
     /* Sticky-nav scroll offset: land sections below the top menu, not under it */
     html { scroll-padding-top: 84px; }
-    main.wrap > section, .project { scroll-margin-top: 84px; }
     .winmark { font-family: var(--mono); font-weight: 700; font-size: 15px; line-height: 1;
       color: var(--accent); text-shadow: 0 0 12px var(--accent-glow); margin-right: 8px; }
     /* About text on a glass bubble; lower section opacity */
@@ -1576,11 +1589,20 @@
     }
     .about-card p:last-child { margin-bottom: 14px; }
     .notice { backdrop-filter: blur(8px) saturate(1.1); -webkit-backdrop-filter: blur(8px) saturate(1.1); }
-    /* Title + badge always on one line; remove decorative sparklines */
+    /* Title + badge on one line down to 341 pixels; remove decorative sparklines */
     .project-head { flex-wrap: nowrap; }
     .project-name { flex: 0 0 auto; white-space: nowrap; }
     .badge { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis;
       white-space: nowrap; font-size: 9.5px; letter-spacing: 0.05em; }
+    /* A phone shows the whole milestone and the whole tag, on as many lines as they need. */
+    @media (max-width: 480px) {
+      .project-meta { flex-wrap: wrap; }
+      .project-meta > span:last-child { white-space: normal; }
+      .project-head .badge { white-space: normal; }
+    }
+    @media (max-width: 340px) {
+      .project-head { flex-wrap: wrap; }
+    }
     .spark { display: none !important; }
     /* Mobile optimizations: drop expensive backdrop blur, solidify cards for
        readability, kill tilt jitter on touch, tame overscroll. */
@@ -1816,7 +1838,7 @@
          About
          ============================================================ -->
     <section class="about reveal">
-      <p class="section-label">about</p>
+      <h2 class="section-label">about</h2>
       <div class="about-card">
       <p>I build software because building things is the part I actually like. Three projects are in active development right now: a survival RTS game in Godot, a jar-label designer, and a worldbuilding wiki. Two more, a colony-defense RTS and a budget tool, stalled in September 2026, paused rather than abandoned. A cattery marketplace retired in August 2026, and a disc-golf caddy followed it in October. Some still run on a server you can hit today; the active ones are the ones still getting committed to daily.</p>
       <p>The games share a spine and split at the lore. <strong>Here Be Hordes</strong> is a grim-dark colony-defense RTS rebuilt from hand-painted 2:1 isometric into native 3D, engineered to keep hundreds of enemies on screen at once; it stalled in September 2026, and the repository stays up. <strong>Brackish Rising</strong> is its sibling fork: same bones, different nightmare, the deep ocean instead of an alien portal, now in art integration and still active.</p>
@@ -1831,7 +1853,7 @@
          Projects
          ============================================================ -->
     <section class="reveal" id="projects">
-      <p class="section-label">projects</p>
+      <h2 class="section-label">projects</h2>
       <div class="projects reveal-stagger">
 
 
@@ -1843,7 +1865,7 @@
             <path d="M2,16 L10,12 L18,18 L26,14 L34,10 L42,16 L50,8 L58,14 L66,6 L74,12 L82,5 L86,9"/>
           </svg>
           <div class="project-head">
-            <h2 class="project-name">Yes&amp; Apothecary</h2>
+            <h3 class="project-name">Yes&amp; Apothecary</h3>
             <span class="badge">Web Tool · Vanilla JS</span>
           </div>
           <p class="project-blurb">A browser-based label designer for Celtic-styled apothecary jars. Type a herb name and get an auto-filled label with parchment, gold trim, Elder Futhark runes, and line-art botanicals, in five print-exact sizes. Vanilla JS, saves to localStorage.</p>
@@ -1865,7 +1887,7 @@
             <path d="M2,24 L10,22 L18,18 L26,20 L34,14 L42,16 L50,11 L58,13 L66,8 L74,10 L82,5 L86,7"/>
           </svg>
           <div class="project-head">
-            <h2 class="project-name">Brackish Rising</h2>
+            <h3 class="project-name">Brackish Rising</h3>
             <span class="badge">Game · RTS · Godot</span>
           </div>
           <p class="project-blurb">A grim-dark survival RTS in true 2:1 isometric. The deep ocean climbed out of the trenches and never went home; hold a fortified Lantern outpost against echo-hunting parasites where anything that hums draws them in. <em>Quiet colonies live, loud ones die.</em></p>
@@ -1887,7 +1909,7 @@
             <path d="M2,14 L10,16 L18,11 L26,13 L34,9 L42,11 L50,7 L58,9 L66,5 L74,8 L82,4 L86,6"/>
           </svg>
           <div class="project-head">
-            <h2 class="project-name">Yes&amp; Budget</h2>
+            <h3 class="project-name">Yes&amp; Budget</h3>
             <span class="badge">Local-first · SQLite</span>
           </div>
           <p class="project-blurb">A personal budget tool that runs entirely on your own machine. Drop in bank statements, get rule-based categorization and a dashboard of where the money goes, plus a subscription detector and candidate-cuts insights. <em>Bank data never leaves the machine.</em></p>
@@ -1909,7 +1931,7 @@
             <path d="M2,20 L10,17 L18,19 L26,13 L34,16 L42,10 L50,13 L58,8 L66,11 L74,6 L82,9 L86,5"/>
           </svg>
           <div class="project-head">
-            <h2 class="project-name">Yes&amp; Cattery</h2>
+            <h3 class="project-name">Yes&amp; Cattery</h3>
             <span class="badge">Marketplace &middot; Supabase</span>
           </div>
           <p class="project-blurb">Retired in August 2026. A two-sided marketplace connecting screened cat breeders with serious buyers: verified catteries, litter listings, buyer-breeder messaging, and a screening badge that was never faked or sold. Phase 2 was built (escrow payments, reviews, waitlist) but launch readiness was never reached, so it is retired rather than live.</p>
@@ -1929,7 +1951,7 @@
             <path d="M2,22 L10,18 L18,20 L26,12 L34,15 L42,8 L50,11 L58,6 L66,9 L74,4 L82,7 L86,3"/>
           </svg>
           <div class="project-head">
-            <h2 class="project-name">Yes&amp; Chains</h2>
+            <h3 class="project-name">Yes&amp; Chains</h3>
             <span class="badge">Disc Golf · PWA</span>
           </div>
           <p class="project-blurb">A disc-golf caddy that lives in your pocket. Build bags, pull from roughly 6,300 courses on a GPS map, and walk a round hole-by-hole with a per-shot stat wizard. Installs as a PWA, works offline, syncs when you reconnect.</p>
@@ -1951,7 +1973,7 @@
             <path d="M2,22 L10,19 L18,21 L26,14 L34,17 L42,11 L50,14 L58,9 L66,12 L74,6 L82,9 L86,4"/>
           </svg>
           <div class="project-head">
-            <h2 class="project-name">Yes&amp; Gnosis</h2>
+            <h3 class="project-name">Yes&amp; Gnosis</h3>
             <span class="badge">Worldbuilding &middot; D&amp;D</span>
           </div>
           <p class="project-blurb">A living wiki for my homebrew D&amp;D world. Every character, place, faction, god, item, shop, and session is one linked page rendered from a plain-markdown vault, with backlinks, search, an interactive pinned map, and built-in name generators. It is open to read; pages about future plans are listed, and only the DM password opens them.</p>
@@ -1973,7 +1995,7 @@
             <path d="M2,20 L10,22 L18,16 L26,18 L34,13 L42,15 L50,9 L58,12 L66,7 L74,10 L82,5 L86,8"/>
           </svg>
           <div class="project-head">
-            <h2 class="project-name">Here Be Hordes</h2>
+            <h3 class="project-name">Here Be Hordes</h3>
             <span class="badge">Game · RTS · Godot</span>
           </div>
           <p class="project-blurb">A grim-dark survival RTS, rebuilt from hand-painted 2:1 isometric into native 3D. Hold a portal-anchored colony on a distant exoplanet against the native undead, where every weapon and building emits noise that pulls more enemies in. Built in Godot 4.6.</p>
@@ -1996,7 +2018,7 @@
          Notice
          ============================================================ -->
     <section class="reveal">
-      <p class="section-label">notice</p>
+      <h2 class="section-label">notice</h2>
       <div class="notice">
         <strong>Not seeking solicitations.</strong> I'm not currently entertaining
         sales pitches, recruiting outreach, agency proposals, or &ldquo;quick chats&rdquo;
@@ -2280,7 +2302,12 @@
           document.removeEventListener('keydown', trap, true);
           hideTimer = setTimeout(() => {
             el.hidden = true;
-            if (previousFocus && previousFocus.focus) {
+            if (previousFocus === body) {
+              // Accepted on arrival: the next Tab starts at the top of the page, not below the notice.
+              body.setAttribute('tabindex', '-1');
+              body.focus({ preventScroll: true });
+              body.removeAttribute('tabindex');
+            } else if (previousFocus && previousFocus.focus) {
               try { previousFocus.focus({ preventScroll: true }); } catch (_) {}
             }
           }, 360);
@@ -2450,12 +2477,21 @@
       const statsEl = document.querySelector('.stats');
       if (statsEl) statsObserver.observe(statsEl);
 
+      // Every jump on this page: scroll to the target and move the keyboard there with it, so the
+      // next Tab goes on from what is on screen.
+      function jumpTo(el) {
+        el.scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'start' });
+        el.setAttribute('tabindex', '-1');
+        el.focus({ preventScroll: true });
+      }
+
       // ---- Keyboard nicety: pressing "/" scrolls to projects -------------
       document.addEventListener('keydown', (e) => {
         if (e.key === '/' && !e.target.matches('input, textarea, [contenteditable]')) {
           e.preventDefault();
           const projects = document.querySelector('.projects');
-          if (projects) projects.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          // Behind the open notice there is nothing to jump to: the keyboard stays in the dialog.
+          if (projects && document.getElementById('gate').hidden) jumpTo(projects);
         }
       });
       // ============================================================
@@ -2552,7 +2588,7 @@
           '<span class="spacer"></span>' +
           '<button class="kbtn" id="open-cmdk" aria-label="Open command palette">' +
           '<span class="klabel">Search</span> <kbd>' + (navigator.platform.indexOf('Mac') > -1 ? '⌘' : 'Ctrl') + ' K</kbd></button>';
-        document.body.appendChild(nav);
+        document.querySelector('.skip').after(nav);   // first in the page, so the keyboard reaches it first
 
         nav.classList.add('show'); // always visible (no scroll-triggered pop-in)
 
@@ -2562,7 +2598,7 @@
             var t = document.querySelector(a.getAttribute('href'));
             if (!t) return;
             e.preventDefault();
-            t.scrollIntoView({ behavior: prefersReduce ? 'auto' : 'smooth', block: 'start' });
+            jumpTo(t);
           });
         });
 
@@ -2609,7 +2645,7 @@
         b.innerHTML = '↑';
         document.body.appendChild(b);
         b.addEventListener('click', function () {
-          window.scrollTo({ top: 0, behavior: prefersReduce ? 'auto' : 'smooth' });
+          jumpTo(document.getElementById('main'));
         });
         window.addEventListener('scroll', function () {
           b.classList.toggle('show', window.scrollY > 600);
@@ -2689,7 +2725,7 @@
           close();
           if (t.kind === 'link') { window.open(t.to, t.ext ? '_blank' : '_self', t.ext ? 'noopener' : ''); return; }
           var el = typeof t.to === 'string' ? document.querySelector(t.to) : t.to;
-          if (el) el.scrollIntoView({ behavior: prefersReduce ? 'auto' : 'smooth', block: 'start' });
+          if (el) jumpTo(el);
         }
 
         input.addEventListener('input', filter);

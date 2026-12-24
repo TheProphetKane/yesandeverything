@@ -17,9 +17,11 @@
 //   the author's layer, its script, its marks and his verdicts, reaches the author's session
 //     and no other: a reader's chapter page is the stored page byte for byte, and the layer's
 //     two paths answer a reader exactly as a path that was never there (Kane, 2026-10-06)
+//   the form ties its message to the field, and marks the field wrong only for a refused phrase
 
 import worker from "./worker.js";
 import { issueCookie } from "./auth.js";
+import { ATTEMPT_MAX } from "./attempts.mjs";
 
 const store = new Map(Object.entries({
   "cg:index": "INDEX-FULL",
@@ -84,6 +86,15 @@ async function get(path, cookie, method = "GET") {
 
 // The 503 page logs the missing key to the console on purpose; keep it out of the report.
 console.error = () => {};
+
+// What a screen reader is told about the password field: the text of the element its
+// aria-describedby names, and whether the field is marked wrong.
+function fieldOf(body) {
+  const tag = (body.match(/<input id="p"[^>]*>/) || [""])[0];
+  const by = (tag.match(/ aria-describedby="([^"]*)"/) || [])[1];
+  const said = by && body.match(new RegExp(`<div [^>]*id="${by}"[^>]*>([^<]*)</div>`));
+  return { by: by || null, said: said ? said[1] : null, wrong: tag.includes(' aria-invalid="true"') };
+}
 
 console.log("a stranger");
 const bare = await get("/book-a/print");
@@ -552,6 +563,32 @@ console.log("the plain http address");
   is(typed.headers.get("set-cookie"), null, "and opens no session");
   const local = await worker.fetch(new Request("http://localhost:8787/coiledguardian/"), env);
   is(local.status, 200, "a test server on this machine still answers over http");
+}
+
+console.log("what the sign-in form tells a screen reader");
+{
+  const post = async (e, ip) => {
+    const r = await worker.fetch(new Request(BASE + "/login", {
+      method: "POST", headers: { "cf-connecting-ip": ip }, body: new URLSearchParams({ password: "not the phrase" }),
+    }), e);
+    return { status: r.status, body: await r.text() };
+  };
+  const refused = await post(env, "192.0.2.10");
+  is(refused.status, 401, "a wrong phrase is refused");
+  is(fieldOf(refused.body).said, "Incorrect password.", "the field is described by the refusal");
+  is(fieldOf(refused.body).wrong, true, "and is marked wrong");
+  const held = await post({ ...env, GATED_DOCS: { ...env.GATED_DOCS, get: async () => String(ATTEMPT_MAX) } }, "192.0.2.11");
+  is(held.status, 429, "a caller past the allowance is locked out");
+  is(fieldOf(held.body).said, "Too many attempts. Try again shortly.", "the field is described by the lockout");
+  is(fieldOf(held.body).wrong, false, "which says nothing against the phrase");
+  const out = (await get("/logout")).body;
+  is(fieldOf(out).said, "Signed out.", "the field is described by the sign-out");
+  is(fieldOf(out).wrong, false, "which says nothing against the phrase either");
+  const plain = (await get("/")).body;
+  is(fieldOf(plain).by, null, "with no message the field names none");
+  is(fieldOf(plain).wrong, false, "and is not marked wrong");
+  is(/<main>\s*<form [\s\S]*<\/form>\s*<\/main>/.test(plain), true, "the form sits in the page's main landmark");
+  is((plain.match(/<h1[^>]*>([^<]*)<\/h1>/) || [])[1], "The Coiled Guardian", "and the page has a heading");
 }
 
 console.log(failed ? `\n${failed} failure(s)` : "\nselftest passed");

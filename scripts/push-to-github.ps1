@@ -15,6 +15,9 @@ param(
     # Commit everything in the index, including whatever another session staged.
     # Required only when the tree is genuinely not yours alone; see the guard below.
     [switch]$All,
+    # Files release.ps1 rewrote itself and nobody had edited. They ship like any other path, but
+    # the commit subject does not count them as a release. This stages nothing by itself.
+    [string[]]$OwnWrite = @(),
     # Run the branch and origin checks, then stop. release.ps1 asks this before Step 1.
     [switch]$CheckOnly
 )
@@ -86,8 +89,10 @@ if ($CheckOnly) { exit 0 }
 # --- Integrity guards: stop bad pushes from going live. ---
 # 1. index.html must end with </html>. The umbrella landing page is the
 #    most visible artifact; a truncated index.html is silent breakage.
-# 2. CNAME must contain exactly "yesandeverything.com". A blank or
-#    altered CNAME breaks the custom domain on next Pages deploy.
+# 2. CNAME must contain exactly "yesandeverything.com". The domain itself is
+#    held in the repository's Pages settings, and a workflow deploy ignores
+#    this file. The deploy workflow compares it too, so a blank or altered
+#    CNAME stops the next deploy.
 # 3. hordes/index.html and brackish-rising/index.html must not exist. The
 #    gated-docs Worker serves both design documents, and this repository is
 #    public, so a page back at either path puts the document in public
@@ -294,9 +299,14 @@ if ($projectDirs.Count -eq 1) {
 
 # A push of status copies alone is not a release. This is the subject publish-status.py writes,
 # and scripts/everything-version-skip.json passes over it, so Everything's card keeps naming the
-# release (2026-12-23).
-if (@($paths | Where-Object { $_ -notlike "status/data/*" }).Count -eq 0) {
-    $names = @($paths | ForEach-Object { [System.IO.Path]::GetFileNameWithoutExtension($_) })
+# release (2026-12-23). The files a release rewrote itself are no release either. The prose floor
+# always counts as one of those: a floor an aborted run lowered was already changed when this run
+# started, so release.ps1 does not list it.
+$copies = @($paths | Where-Object { $_ -like "status/data/*" })
+$bookkeeping = @(".prose-ratchet.json") + @($OwnWrite)
+if (@($paths | Where-Object { $_ -notlike "status/data/*" -and $bookkeeping -notcontains $_ }).Count -eq 0) {
+    $names = @($copies | ForEach-Object { [System.IO.Path]::GetFileNameWithoutExtension($_) })
+    if ($names.Count -eq 0) { $names = @("bookkeeping only") }
     $summary = "status: public copies published from canonical ($($names -join ', '))"
 }
 
