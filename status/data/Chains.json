@@ -160,7 +160,8 @@
         "date": "2026-09-02",
         "id": "security-10",
         "by": "aged burn-down session",
-        "evidence": "resolveReturnOrigin rejects a return address whose origin is not allowed, on both checkout and the billing portal, and the origin is folded into the checkout idempotency key; proved both ways against the bundled worker including a suffix trick and a javascript scheme; no charge behaviour changed; v1.8.0"
+        "evidence": "REDACTED: security review text is withheld from the public copy. Full detail is in this project's own bar-raise report.",
+        "redacted": true
       },
       {
         "date": "2026-09-02",
@@ -256,7 +257,8 @@
         "date": "2026-09-22",
         "id": "auth-token-hygiene-02",
         "by": "aged-packet pass 2026-09-22, oldest first",
-        "evidence": "The caddy recommendation and chat handlers take the account identity from the verified Supabase session rather than from the request body, which is the same fix auth-01 made for the research route in 0.59.0 applied to the two handlers it missed. The body value is ignored entirely rather than compared, because a comparison invites a later caller to trust the body half. Both client modules send the access token through the exported bearerHeader helper, so a call without it is a 401 rather than a recommendation charged to whoever the body named."
+        "evidence": "REDACTED: security review text is withheld from the public copy. Full detail is in this project's own bar-raise report.",
+        "redacted": true
       },
       {
         "date": "2026-09-22",
@@ -274,13 +276,15 @@
         "date": "2026-09-22",
         "id": "security-17",
         "by": "aged-packet pass 2026-09-22, oldest first",
-        "evidence": "The pre-commit scanner reads the role claim rather than the token shape. It decodes the middle segment of every signed token in the staged diff and blocks one whose claim is the service role, which is the credential that bypasses every row-level policy. The publishable key has the same shape and decodes to anon, so shape-matching alone would have blocked the key that is public by design; both cases are proved against invented fixtures, anon passing at exit 0 and service role blocking at exit 1. The Supabase secret-key prefix and the Mapbox secret-token prefix joined the pattern list at the same time."
+        "evidence": "REDACTED: security review text is withheld from the public copy. Full detail is in this project's own bar-raise report.",
+        "redacted": true
       },
       {
         "date": "2026-09-22",
         "id": "security-20",
         "by": "aged-packet pass 2026-09-22, oldest first",
-        "evidence": "The AI proxy only forwards a model that is in the pricing table, and refuses an unknown one with a 400 naming the allowed set rather than substituting silently. The pricing fallback that priced an unknown model as Sonnet is gone, so an Opus call can no longer cost five times what the daily cap counted. Total characters across the system prompt and every message are capped at sixty thousand, which the message-count cap of fifty never bounded, and temperature is clamped to the zero-to-one range. Nothing else from the request body reaches Anthropic."
+        "evidence": "REDACTED: security review text is withheld from the public copy. Full detail is in this project's own bar-raise report.",
+        "redacted": true
       },
       {
         "date": "2026-09-22",
@@ -400,7 +404,8 @@
         "date": "2026-09-22",
         "id": "security-11",
         "by": "stalled-project drain 2026-09-22, Kane's ask",
-        "evidence": "Closed as unrecoverable, not as fixed. This was reopened earlier on 2026-09-22 because a foreign project's queue row had closed it on a colliding finding identifier, which is not evidence. The reconstruction then failed: no bar-raise report in this repository carries an entry under this identifier, the ledger holds no prior evidence, and the title was overwritten by the reopening note, so nothing anywhere records what the finding said. There is no defect to verify and none to fix. Reopening it was right and leaving it open is not: an item nobody can read is not work, it is a row. The project's next review re-raises it with its own evidence if the underlying defect is still there, and the identifier collision that caused this is itself closed, since reconcile-status-queue.py now keys a close on the project as well as the finding."
+        "evidence": "REDACTED: security review text is withheld from the public copy. Full detail is in this project's own bar-raise report.",
+        "redacted": true
       },
       {
         "date": "2026-09-22",
@@ -424,13 +429,15 @@
         "date": "2026-09-22",
         "id": "security-21",
         "by": "stalled-project drain 2026-09-22, Kane's ask",
-        "evidence": "The deployed allow-list carries the three real origins. Four loopback origins sat in it, so the live worker accepted http://localhost:8000 as a checkout and billing-portal return address, which means a live checkout session could be told to send a paying customer back to a local address. Local development puts them back through worker/.dev.vars, which wrangler reads for a local run and never deploys, and worker/.dev.vars.example carries the whole list with the reason. Fixing it also fixed the gate that would have blocked it: the secret scanner's filename rule refused the .example outright, so the only way past was an override that turns off the content patterns too. An .example is exempt while it still reads as a template, proved both ways, which is the same fix Ring's scanner took the same day."
+        "evidence": "REDACTED: security review text is withheld from the public copy. Full detail is in this project's own bar-raise report.",
+        "redacted": true
       },
       {
         "date": "2026-09-22",
         "id": "security-22",
         "by": "stalled-project drain 2026-09-22, Kane's ask",
-        "evidence": "shared_round_players_update is recreated with a with-check clause. It had a using clause alone, which decides which rows a caller may touch and says nothing about what the row may become, so a player could update their own row into a host row, move it onto another round, or flip an expired invitation back to accepted, all permitted because the row was theirs when they started. The with check splits the two callers the using clause already allows: a host may still write any row on their own round, which scorekeeper mode needs, and a player may write only their own row without changing its round or promoting themselves. Status stays theirs, because accepting or declining is the one thing a participant is meant to do with their own row. In 0026 with the favourites policy, ahead of the paste."
+        "evidence": "REDACTED: security review text is withheld from the public copy. Full detail is in this project's own bar-raise report.",
+        "redacted": true
       },
       {
         "date": "2026-09-23",
@@ -442,7 +449,8 @@
         "date": "2026-09-23",
         "id": "auth-token-hygiene-07",
         "by": "stalled-project burndown 2026-09-23, before the D81 stall",
-        "evidence": "worker/src/handlers/billing.js handleCourseAdminRequest verifies the Supabase session and takes the identifier off it, ignoring body.userId entirely rather than comparing it. No client calls this route, so nothing needed a matching change. shipped in 1.9.0, pull request 31, merged as 76844de; preship gauntlet green and the webhook suite green with nine new assertions"
+        "evidence": "REDACTED: security review text is withheld from the public copy. Full detail is in this project's own bar-raise report.",
+        "redacted": true
       },
       {
         "date": "2026-09-23",
@@ -550,24 +558,23 @@
         "date": "2026-09-23",
         "id": "security-16",
         "by": "stalled-project burndown 2026-09-23, before the D81 stall",
-        "evidence": "worker/src/handlers/billing.js: the replay claim is written as a two-minute 'pending' marker before the work and replaced with the 72-hour 'done' marker only after the handler finished, through one applied() helper every success path returns via. A retry meeting 'pending' gets 409 so Stripe comes back. Four assertions cover the three claim states plus the legacy '1' marker. shipped in 1.9.0, pull request 31, merged as 76844de; preship gauntlet green and the webhook suite green with nine new assertions"
+        "evidence": "REDACTED: security review text is withheld from the public copy. Full detail is in this project's own bar-raise report.",
+        "redacted": true
       },
       {
         "date": "2026-09-23",
         "id": "security-23",
         "by": "stalled-project burndown 2026-09-23, before the D81 stall",
-        "evidence": "worker/src/handlers/caddy.js: the hole key is bounded to 160 characters before it is folded into a key-value key, the four cap counters are read separately rather than in one Promise.all, and a failed read of the GLOBAL counter refuses with 503 instead of running the model call with the kill switch reading zero. The three per-user counters still fail open, stated and reasoned in the comment. The body is capped at 32 kilobytes and the bag at thirty discs, matching the chat handler. shipped in 1.9.0, pull request 31, merged as 76844de; preship gauntlet green and the webhook suite green with nine new assertions"
+        "evidence": "REDACTED: security review text is withheld from the public copy. Full detail is in this project's own bar-raise report.",
+        "redacted": true
       },
       {
         "date": "2026-09-23",
         "id": "security-24",
         "by": "stalled-project burndown 2026-09-23, before the D81 stall",
-        "evidence": "supabase/migrations/0029: shared_round_scores_upsert recreated with public.is_shared_round_member on the self-write branch, so a round id stops being a write key for anyone holding it. The host scorekeeper branch is untouched. Needs the hand paste. shipped in 1.9.0, pull request 31, merged as 76844de; preship gauntlet green and the webhook suite green with nine new assertions"
+        "evidence": "REDACTED: security review text is withheld from the public copy. Full detail is in this project's own bar-raise report.",
+        "redacted": true
       }
-    ],
-    "closedThisRun": [
-      "data-integrity-24",
-      "version-pill-drift-02"
     ],
     "actions": [],
     "deferred": [],
@@ -594,8 +601,7 @@
         ],
         "runsSeen": 1
       }
-    ],
-    "reconcileNote": "Close leg, evening pass 2026-09-22: reconcile-status-queue.py reports every open action still live in the queue, so no finding closed on a queue status this run. An independent audit of the archive found six apparent matches (gate-page-publish-01, reliability-04, performance-01, dependency-01, per-project-ps1-stack-02 on Chains, compliance-data-steward-02 on Budget) and every one was id recycling: the archived item described an earlier defect that reused the identifier. All six were re-read at HEAD and all six defects are still present, so all six stay open. Two findings closed on code evidence instead, data-integrity-24 and version-pill-drift-02. data-integrity-30 stays open: the retry-duplication half landed at src/cloud.ts:334-336, but the duplicate sweep over collection_discs for accounts that migrated on 1.x has not run and nothing in the repository records it. Enqueue leg: not run, and deliberately. heal-unqueued-findings.py was ruled superseded on 2026-09-22 under D53, because build-aged-packets.py already reads barRaise.openFindings directly and minting rows would put the same 134 findings in front of a session twice. Chains has 29 open findings with no live queue row and Budget has 2; the aged packets carry them."
+    ]
   },
   "metrics": [
     {
@@ -626,18 +632,7 @@
   ],
   "retired": {
     "on": "2026-10-12",
-    "appliedAt": "2026-10-12T22:37:18Z",
-    "reason": "Kane, 2026-10-12 17:21: \"Chains is likely a dead project, so get it done and make it so we stop touching it, its off the workload now.\" Pull request 35 merged at 22:35 UTC first, as he asked. No review, routine, queue row or brief touches it from here; reversal is his ruling, not a finding.",
-    "serviceLeftRunning": "The worker caddy-api.theprophetkane.workers.dev and its billing are left exactly as they are; nothing was taken down. The money-path upkeep the D81 pause kept for paying customers ends with this ruling.",
-    "backups": "YesAndChains-kv-backup disabled 2026-10-12; the last four snapshots stay in X:/YesAndChains/data/kv-backups, newest kv-backup-2026-10-12.json.gz.",
-    "openWorkRecordedAt": "X:/YesAndChains/docs/DEFERRED-ON-PAUSE.md",
-    "pausedBefore": {
-      "since": "2026-09-22",
-      "reason": "stalled under D81 (Kane, 2026-09-22): not among the four survivors, so no review, no routine and no development until he brings it back. The live service stays up for its paying customers, so its money path is still maintained: D-OPEN-35-style integrity briefs for it (D-OPEN-48) and the migration errand stay open.",
-      "evidence": "X:/DECISIONS.md D81; open queue rows dropped to the archive the same day with D81 in their drainNote, refound from the archive if the project returns",
-      "closingPass": "2026-09-23: every open item finished or closed on evidence by the closing pass before the indefinite pause; what stays open, and why, is recorded once in X:/YesAndChains/docs/DEFERRED-ON-PAUSE.md. The deferred findings that were here (cost-economics-01, sync-01, kv-data-shape-04, auth-token-hygiene-04) moved to that file.",
-      "openWorkRecordedAt": "X:/YesAndChains/docs/DEFERRED-ON-PAUSE.md"
-    }
+    "reason": "This project is retired."
   },
   "schemaVersion": 1
 }

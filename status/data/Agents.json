@@ -19,13 +19,13 @@
   "tunnel": {
     "up": true,
     "serverHealthy": true,
-    "lastSeen": "2026-12-24T19:13:04.9676812Z",
-    "heartbeatAgeMin": 0
+    "lastSeen": "2026-12-25T02:02:08.0254387Z",
+    "heartbeatAgeMin": 0.2
   },
   "auth": {
     "ok": true,
     "reason": "ok",
-    "checkedAt": "2026-12-24T18:32:03.477Z"
+    "checkedAt": "2026-12-25T01:32:44.446Z"
   },
   "audit": {
     "latestReportPath": "docs/CANONICAL_AUDIT-2026-09-22.md",
@@ -142,7 +142,8 @@
         "date": "2026-09-05",
         "id": "security-02",
         "by": "nightly sweep 2026-09-05, aged burn-down",
-        "evidence": "renderQueue in public/index.html routes the project, priority and added fields through the existing escape helper instead of putting them straight into innerHTML. Commit 9288589, syntax checked with node --check on the extracted script."
+        "evidence": "REDACTED: security review text is withheld from the public copy. Full detail is in this project's own bar-raise report.",
+        "redacted": true
       },
       {
         "date": "2026-09-05",
@@ -160,7 +161,8 @@
         "date": "2026-09-17",
         "id": "security-05",
         "by": "bar-raise-rotating-2026-09-17",
-        "evidence": "Verified: POST /script runs isPrivateForCaller at server.mjs:1165 before the action lookup at :1173; test at test/server.test.mjs:764."
+        "evidence": "REDACTED: security review text is withheld from the public copy. Full detail is in this project's own bar-raise report.",
+        "redacted": true
       },
       {
         "date": "2026-09-17",
@@ -234,76 +236,7 @@
         "by": "stalled-project drain 2026-09-22, Kane's ask",
         "evidence": "The comment in server.mjs named indefinite retention against the shipped ninety-day prune, which makes a receipt read as permanent when it is not. It now names RUN_RETENTION_DAYS, the boot-and-daily prune, and the window over which GET /runs/:file can still serve it. The finding also asked for direct confirmation that the prune reaches eligible files, which is done: against real fixtures it removed both .jsonl receipts when every file was eligible, spared a notes.txt in the same folder, and kept a fresh receipt at ninety days. The prune keys on birthtime, so a receipt ages from when it was written, which is right for a file that is never modified after it is created."
       }
-    ],
-    "closedThisRun": [
-      {
-        "id": "architecture-01",
-        "closedAt": "2026-09-17",
-        "closedBy": "bar-raise-rotating-2026-09-17",
-        "evidence": "Verified in code: isPrivateForCaller() at server.mjs:646 is called from /run, /runs, /runs/:file, POST /queue (:920), DELETE /queue/:id (:1010), /projects and POST /script; write-path test at test/server.test.mjs:709; node --test 79 of 79 pass today."
-      },
-      {
-        "id": "security-05",
-        "closedAt": "2026-09-17",
-        "closedBy": "bar-raise-rotating-2026-09-17",
-        "evidence": "Verified: POST /script runs isPrivateForCaller at server.mjs:1165 before the action lookup at :1173; test at test/server.test.mjs:764."
-      },
-      {
-        "id": "maintainability-01",
-        "closedAt": "2026-09-17",
-        "closedBy": "bar-raise-rotating-2026-09-17",
-        "evidence": "Verified: explanatory comments above recalcCore, the ping model, frame() and drawNodes() at public/index.html:440-505 and 561-569; bez() takes start, control, end, t."
-      },
-      {
-        "id": "solo-tool-ux-03",
-        "closedAt": "2026-09-17",
-        "closedBy": "bar-raise-rotating-2026-09-17",
-        "evidence": "Verified: finish(success, alreadyToasted) in public/index.html only shows the finished toast on success (commit 5f63797)."
-      },
-      {
-        "id": "solo-tool-ux-04",
-        "closedAt": "2026-09-17",
-        "closedBy": "bar-raise-rotating-2026-09-17",
-        "evidence": "Verified: showPanel() in public/index.html backs all four panel toggles and hides the other three first."
-      },
-      {
-        "id": "cost-economics-04",
-        "closedAt": "2026-09-17",
-        "closedBy": "bar-raise-rotating-2026-09-17",
-        "evidence": "Verified: /healthz serves sessionsInFlight to non-loopback callers at server.mjs:681 and the console warns at public/index.html:713-715."
-      },
-      {
-        "id": "dependency-03",
-        "closedAt": "2026-09-17",
-        "closedBy": "bar-raise-rotating-2026-09-17",
-        "evidence": "Verified: README.md:11 names Python; scripts/check-readiness.ps1:30-36 checks python on PATH."
-      },
-      {
-        "id": "observability-05",
-        "closedAt": "2026-09-17",
-        "closedBy": "bar-raise-rotating-2026-09-17",
-        "evidence": "Verified: POST /script writes a receipt with a meta line, redacted output and a closing exitCode line at server.mjs:1178-1223; test at test/server.test.mjs:496-522."
-      },
-      {
-        "id": "strategic-kill-this-03",
-        "closedAt": "2026-09-17",
-        "closedBy": "bar-raise-rotating-2026-09-17",
-        "evidence": "Not fixed: merged into strategic-kill-this-02. Both ask for the same single completed run, the queue already archived the heal row for this id as the same action filed twice, and the credential evidence now rides on strategic-kill-this-02."
-      },
-      {
-        "id": "compliance-data-steward-04",
-        "closedAt": "2026-09-17",
-        "closedBy": "bar-raise-rotating-2026-09-17",
-        "evidence": "Verified: PRIVATE_PROJECTS reloads on the daily timer beside pruneOldRuns at server.mjs:212-215."
-      },
-      {
-        "id": "compliance-data-steward-05",
-        "closedAt": "2026-09-17",
-        "closedBy": "bar-raise-rotating-2026-09-17",
-        "evidence": "Verified: POST /queue runs the prompt through redactSecrets at server.mjs:939; test at test/server.test.mjs:727."
-      }
-    ],
-    "reconcileNote": "2026-09-17: 11 closed on verified evidence against the code (architecture-01, security-05, maintainability-01, solo-tool-ux-03, solo-tool-ux-04, cost-economics-04, dependency-03, observability-05, strategic-kill-this-03, compliance-data-steward-04, compliance-data-steward-05); 5 enqueued (reliability-03, data-integrity-03, cost-economics-03, dependency-02, observability-06)."
+    ]
   },
   "metrics": [
     {
@@ -311,7 +244,7 @@
       "v": "0"
     }
   ],
-  "generatedAt": "2026-12-24T19:13:05.1065366Z",
+  "generatedAt": "2026-12-25T02:02:18.1336847Z",
   "stale": false,
   "tags": [
     "orchestration",
@@ -319,10 +252,7 @@
   ],
   "paused": {
     "since": "2026-09-22",
-    "reason": "stalled under D81 (Kane, 2026-09-22): not among the four survivors, so no review, no routine and no queue work until he brings it back. Repository, backups and pages stay.",
-    "evidence": "X:/DECISIONS.md D81; open queue rows dropped to the archive the same day with D81 in their drainNote, refound from the archive if the project returns",
-    "closingPass": "2026-09-23: every open item finished or closed on evidence by the closing pass before the indefinite pause; what stays open, and why, is recorded once in X:/YesAndAgents/docs/DEFERRED-ON-PAUSE.md. The deferred findings that were here (performance-03) moved to that file.",
-    "openWorkRecordedAt": "X:/YesAndAgents/docs/DEFERRED-ON-PAUSE.md"
+    "reason": "This project is paused."
   },
   "schemaVersion": 1
 }
