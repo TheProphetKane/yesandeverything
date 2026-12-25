@@ -38,6 +38,12 @@
 #      sending that tag from the dashboard page is allowed too
 #   8. the gate on the two design documents behaves as workers/gated-docs/verify.ps1
 #      expects. That tests what a stranger gets, not whether the Worker matches its source
+#   9. the health history behind the dashboard's chart (dashboard/data/health-trend.json,
+#      Pages-served) is reachable and its newest row is no older than -MaxTrendAgeDays, so a
+#      workflow that stopped adding the day's row cannot freeze the chart unseen again
+#  10. the beer board's copy in the key-value store is no older than the board's last change,
+#      once that change is more than -MaxBeerCopyLagHours old. A quiet board owes no new copy,
+#      so the copy's age alone is a note
 #
 # Exit 0 clean, exit 1 listing what failed. Called by the routine watchdog and
 # runnable standalone any time the page looks wrong.
@@ -50,7 +56,13 @@ param(
   # The rollup runs on Sundays. Eight days catches a missed run without alarming on
   # a run that finished late in the day.
   [double]$MaxRollupAgeDays = 8,
-  [double]$MaxUnsyncedHours = 6
+  [double]$MaxUnsyncedHours = 6,
+  # The workflow adds the day's row six times a day, dated in Central time. One day, counted in
+  # universal time, lets today's row be yesterday's there and catches a whole day with no row.
+  [int]$MaxTrendAgeDays = 1,
+  # A copy goes out five minutes after a change. One held by the day's write limit goes out just
+  # after the next day starts, so 26 hours covers the longest wait the Worker allows itself.
+  [double]$MaxBeerCopyLagHours = 26
 )
 
 $ErrorActionPreference = "Continue"
@@ -59,6 +71,8 @@ $ErrorActionPreference = "Continue"
 $USAGE_URL    = "https://usage.yesandeverything.com/usage.json"
 $STATUSES_URL = "https://usage.yesandeverything.com/statuses.json"
 $ROLLUP_URL   = "https://yesandeverything.com/status/data/constellation.json"
+$TREND_URL    = "https://yesandeverything.com/dashboard/data/health-trend.json"
+$BEER_URL     = "https://yesandeverything.com/goldens-guzzlers/api/board"
 
 $fail = @()
 $note = @()
@@ -141,6 +155,35 @@ try {
 } catch {
   $fail += "constellation.json unreachable: $($_.Exception.Message)"
 }
+
+# ----- 9: the health history behind the chart -----------------------------------
+# The file froze at 2026-10-04 for two months with every check green, because the row was
+# appended on this machine and nothing committed it (filled on 2026-12-10). The workflow writes
+# it now, and this reads what a visitor's chart reads (observability-06).
+# scripts/check-dashboard-live.selftest.mjs runs the lines between the two markers alone.
+$trend = $null
+try { $trend = Get-LiveJson $TREND_URL }
+catch { $fail += "health-trend.json unreachable: $($_.Exception.Message)" }
+# block:trend:begin
+if ($trend) {
+  $trendNewest = $null
+  foreach ($row in @($trend.rows)) {
+    $day = [datetime]::MinValue
+    if ($row -and [datetime]::TryParseExact([string]$row.d, "yyyy-MM-dd", [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::None, [ref]$day)) {
+      if (-not $trendNewest -or $day -gt $trendNewest) { $trendNewest = $day }
+    }
+  }
+  if (-not $trendNewest) {
+    $fail += "health-trend.json carries no dated row; the dashboard's health chart is empty"
+  } else {
+    $trendAge = [int]([datetime]::UtcNow.Date - $trendNewest).TotalDays
+    $note += ("newest health history row: {0:yyyy-MM-dd}, {1} days old" -f $trendNewest, $trendAge)
+    if ($trendAge -gt $MaxTrendAgeDays) {
+      $fail += ("the newest health history row is {0:yyyy-MM-dd}, {1} days old (limit {2}); the dashboard's health chart has stopped, read the health trend step of the last sync-dashboard-data workflow run" -f $trendNewest, $trendAge, $MaxTrendAgeDays)
+    }
+  }
+}
+# block:trend:end
 
 # ----- 5b: the dashboard page audit report -------------------------------------
 # observability-02: scripts/audit-dashboard-page.mjs then .py write docs/DASHBOARD_AUDIT-<date>.md.
@@ -375,6 +418,58 @@ try {
 } catch {
   $fail += "house plan state route does not answer: $($_.Exception.Message)"
 }
+
+# ----- 10: the beer board's copy outside its own storage --------------------------
+# The board keeps a full copy of every year in the key-value store, written five minutes after a
+# change, and nothing here read whether that copy still follows the board (observability-09).
+# Two public reads answer it: the board gives the time of its last change, and the backups view
+# gives the time of the newest copy and the names it is kept under. Dates and counts only.
+# scripts/check-dashboard-live.selftest.mjs runs the lines between the two markers alone.
+$beerRead = $false
+$beerAt = $null
+$beerSnapAt = $null
+$beerKeys = @()
+try {
+  $beerBoard = Get-LiveJson $BEER_URL
+  $beerCopies = Get-LiveJson ($BEER_URL + "?view=backups")
+  if (-not $beerBoard.board -or -not $beerCopies.ok) {
+    $fail += "the beer board answered without a board or without its list of copies; run workers\family-votes\deploy.ps1"
+  } else {
+    $beerRead = $true
+    $beerAt = $beerBoard.board.at
+    $beerSnapAt = $beerCopies.snapshotAt
+    $beerKeys = @($beerCopies.keys)
+  }
+} catch {
+  $fail += "the beer board's copy could not be read: $($_.Exception.Message)"
+}
+# block:beer:begin
+if ($beerRead) {
+  $beerEpoch = [datetime]::new(1970, 1, 1, 0, 0, 0, [DateTimeKind]::Utc)
+  $beerNowMs = ([datetime]::UtcNow - $beerEpoch).TotalMilliseconds
+  $beerTakeCopy = "the snapshot change, sent with the admin's key, takes a copy on demand"
+  if ($beerSnapAt) {
+    $note += ("newest beer board copy: {0:yyyy-MM-dd HH:mm}Z, {1:N1} days old" -f $beerEpoch.AddMilliseconds([double]$beerSnapAt), (($beerNowMs - [double]$beerSnapAt) / 86400000.0))
+    if ($beerKeys -notcontains "latest") {
+      $fail += "the beer board says it took a copy, and the key-value store holds none under 'latest'; $beerTakeCopy"
+    }
+  }
+  if (-not $beerAt) {
+    if (-not $beerSnapAt) { $note += "the beer board has no change and no copy yet" }
+  } elseif (-not $beerSnapAt -or [double]$beerSnapAt -lt [double]$beerAt) {
+    $beerLagH = ($beerNowMs - [double]$beerAt) / 3600000.0
+    $beerHas = "no copy exists"
+    if ($beerSnapAt) { $beerHas = "the newest copy is older than that change" }
+    if ($beerLagH -gt $MaxBeerCopyLagHours) {
+      $fail += ("the beer board last changed at {0:yyyy-MM-dd HH:mm}Z, {1:N1} hours ago (limit {2}), and {3}; {4}" -f $beerEpoch.AddMilliseconds([double]$beerAt), $beerLagH, $MaxBeerCopyLagHours, $beerHas, $beerTakeCopy)
+    } else {
+      $note += ("the beer board changed {0:N1} hours ago and its copy is still to come" -f $beerLagH)
+    }
+  } else {
+    $note += "the beer board's copy is newer than its last change"
+  }
+}
+# block:beer:end
 
 # ----- the gate on the design documents ------------------------------------------
 # verify.ps1 ran only at a deploy, so a gate that changed afterwards went unread. It posts one

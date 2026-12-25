@@ -63,6 +63,30 @@ const shown = printed && /(?:^|\n)\s*\.reveal \{([^}]*)\}/.exec(printed[1]);
 if (!shown || !/opacity:\s*1 !important/.test(shown[1]) || !/transition:\s*none !important/.test(shown[1]))
   fail("index.html", "a section nobody has scrolled to prints as a blank");
 
+// A fixed box is laid out again on every sheet. The menu stands once at the top of the first, and
+// the scroll bar, the back-to-top button, the command palette, and the drifting dots do nothing on paper.
+// The bar's screen rule comes later in the sheet than the print block, so the bar's padding and its
+// line on paper hold only when they are marked important.
+const rules = printed ? [...printed[1].matchAll(/([^{}]+)\{([^}]*)\}/g)].map((m) => [m[1].replace(/\/\*[\s\S]*?\*\//g, "").split(",").map((s) => s.trim()), m[2]]) : [];
+const onPaper = (selector) => rules.filter(([names]) => names.includes(selector)).map(([, body]) => body).join(";");
+if (!/position:\s*static !important/.test(onPaper(".topnav")))
+  fail("index.html", "the fixed menu bar prints at the top of every sheet");
+for (const line of ["padding", "border-bottom"])
+  if (!new RegExp("(?:^|[;\\s])" + line + ":[^;]*!important").test(onPaper(".topnav")))
+    fail("index.html", "the printed menu bar keeps its screen " + line + ", because the screen rule comes later");
+for (const box of [".scrollprog", ".totop", ".cmdk", ".bg-canvas"]) {
+  if (!new RegExp("\\" + box + " \\{[^}]*position:\\s*fixed").test(home)) fail("index.html", box + " is no longer a fixed box, so this check reads the wrong rule");
+  else if (!/display:\s*none !important/.test(onPaper(box))) fail("index.html", "the fixed " + box + " box prints on every sheet");
+}
+
+// The status page is the page of cards. The dashboard is another page, at /dashboard/.
+const statusPage = read("status/index.html");
+const statusSays = /<meta name="description" content="([^"]*)"/.exec(statusPage);
+if (!statusSays) fail("status/index.html", "the page carries no description");
+else if (/dashboard/i.test(statusSays[1])) fail("status/index.html", "the description calls the status page a dashboard");
+const statusNoscript = /<noscript>([\s\S]*?)<\/noscript>/.exec(statusPage);
+if (statusNoscript && /dashboard/i.test(statusNoscript[1])) fail("status/index.html", "the message shown without scripts calls the status page a dashboard");
+
 const palette = /\(function cmdk\(\) \{([\s\S]*?)\n      \}\)\(\);/.exec(home);
 for (const word of ["combobox", "listbox", "'option'", "aria-selected", "aria-activedescendant"])
   if (!palette || !palette[1].includes(word)) fail("index.html", "the command palette sets no " + word);

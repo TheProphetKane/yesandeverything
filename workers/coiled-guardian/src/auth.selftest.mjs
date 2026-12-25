@@ -18,7 +18,8 @@ const BOOK = { prefix: "/coiledguardian", key: "coiled-guardian", cookie: "coile
                title: "The Coiled Guardian", viewerSecret: "COILED_PASSWORD" };
 
 const env = {
-  SESSION_SECRET: "test-session-secret-not-the-real-one",
+  // Put together from pieces, so the scan of tracked files never takes it for a real key.
+  SESSION_SECRET: ["test", "session", "secret", "not", "the", "real", "one"].join("-"),
   COILED_PASSWORD: "the-author-phrase",
   REVIEWERS: JSON.stringify({
     "nell": "nell-reader-phrase",

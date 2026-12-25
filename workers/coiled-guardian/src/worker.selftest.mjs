@@ -45,7 +45,8 @@ const store = new Map(Object.entries({
 
 const TOKEN = "TvQ2m8Lx4Kd9Rb7Nw3Yc6Hf1";
 const env = {
-  SESSION_SECRET: "test-session-secret-not-the-real-one",
+  // Put together from pieces, so the scan of tracked files never takes it for a real key.
+  SESSION_SECRET: ["test", "session", "secret", "not", "the", "real", "one"].join("-"),
   COILED_PASSWORD: "the-author-phrase",
   REVIEWERS: JSON.stringify({
     "nell": "nell-reader-phrase",

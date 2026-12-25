@@ -20,6 +20,10 @@ const run = (cmd, args) => spawnSync(cmd, args, { encoding: "utf8", env });
 const body = "A1b2C3d4E5".repeat(9);
 const github = "gh" + "p_" + body.slice(0, 40);
 const filler = "plain words\n".repeat(52000); // over 600 kilobytes
+const u = "_";
+const hex = "0a1b2c3d4e".repeat(4);
+// The shape of 32 random bytes in base64, which is what setup.ps1's New-Key32 writes.
+const signing = "Qm9" + "x+Y/z0".repeat(6) + "Abcde=";
 
 let failed = 0, n = 0;
 const scan = (files, spoil) => {
@@ -41,17 +45,28 @@ const check = (ok, what, r) => {
 };
 
 try {
-  for (const [what, files] of [
+  for (const [what, files, value] of [
     ["an Anthropic key", { "note.txt": "key sk-" + "ant-api03-" + body + "\n" }],
     ["an OpenAI project key", { "note.txt": "key sk-" + "proj-" + body + "\n" }],
     ["a provider key of the older shape", { "note.txt": "key sk-" + body + "\n" }],
     ["a GitHub token", { "note.txt": "key " + github + "\n" }],
     ["a GitHub token at the end of a file over 600 kilobytes", { "big.json": filler + github + "\n" }],
     ["a GitHub token in a file whose name starts with a dot", { ".hidden": github + "\n" }],
+    // The seven shapes scripts/hooks/pre-commit refuses, which this scan let through.
+    ["a payment provider live key", { "note.txt": "key sk" + u + "live" + u + body.slice(0, 24) + "\n" }, body.slice(0, 24)],
+    ["a payment provider restricted key", { "note.txt": "key rk" + u + "live" + u + body.slice(0, 24) + "\n" }, body.slice(0, 24)],
+    ["a payment provider webhook signing key", { "note.txt": "key whsec" + u + body.slice(0, 32) + "\n" }, body.slice(0, 32)],
+    ["an Amazon access key id", { "note.txt": "key AK" + "IA" + "ABCDEFGH12345678" + "\n" }, "ABCDEFGH12345678"],
+    ["a Slack token", { "note.txt": "key xo" + "xb-" + "1234567890-" + body.slice(0, 24) + "\n" }, "1234567890-"],
+    ["a Supabase access token", { "note.txt": "key sbp" + u + hex + "\n" }, hex],
+    ["a Resend key", { "note.txt": "key re" + u + body.slice(0, 30) + "\n" }, body.slice(0, 30)],
+    // The layout workers/gated-docs/setup.ps1 writes its phrases file in.
+    ["a session signing key in base64 behind its name", { "phrases.txt": "  SESSION" + u + "SECRET: " + signing + "\n" }, signing],
+    ["a Cloudflare token assigned to its name", { "deploy.ps1": "$env:CLOUDFLARE_API" + u + "TOKEN = \"" + body.slice(0, 20) + "-" + body.slice(20, 39) + "\"\n" }, body.slice(20, 39)],
   ]) {
     const r = scan(files);
     check(r.status === 2 && r.stdout.includes(Object.keys(files)[0]), `${what} fails the scan`, r);
-    check(!r.stdout.includes(body.slice(0, 40)), `${what} is not printed`);
+    check(!r.stdout.includes(value || body.slice(0, 40)), `${what} is not printed`);
   }
 
   // Git quotes and escapes an accented name in a plain listing. Only the ends of the name are
@@ -76,6 +91,10 @@ try {
 
   const clean = scan({
     "page.html": "<p>the task-" + "ant-colony-simulator-page-of-notes, sk-ant- and sk-proj- named in prose</p>\n",
+    // Words that only look like the newer shapes: the wrong case, too short, or no secret-shaped name.
+    "prose.md": "the ak" + "iaabcdefgh12345678 word, a score" + u + body.slice(0, 30) + " name, a pre" + u + "commit hook,\n" +
+      "SESSION" + u + "SECRET: $($phrases.SESSION" + u + "SECRET)\npassword: a phrase of plain words, typed out\n" +
+      "commit " + hex + hex + "\nsession" + u + "secret: " + ["test", "session", "secret"].join("-") + "\n",
     "big.json": filler,
     "picture.png": "not a real picture " + github,
     "config.example": github,

@@ -28,7 +28,7 @@ const start = html.lastIndexOf("<script>") + "<script>".length;
 const script = html.slice(start, html.indexOf("</script>", start)).trimEnd();
 if (!script.endsWith("})();")) throw new Error("the board's script no longer ends the way this test expects");
 const SCRIPT = script.slice(0, -"})();".length) + `
-  globalThis.gg = { UI, LOG, ROSTER, adopt, doVote, newPour, startEdit, saveEdit, saveLogEdit, loadLibrary, poll, renderLog, toggleBringBack, send, setFocus, checkBuild, dropAdmin, isAdmin,
+  globalThis.gg = { UI, LOG, ROSTER, adopt, doVote, newPour, startEdit, saveEdit, saveLogEdit, loadLibrary, poll, renderLog, toggleBringBack, send, setFocus, checkBuild, dropAdmin, isAdmin, removeFromStash,
     get S() { return S; }, get outbox() { return outbox; } };
 })();`;
 
@@ -45,7 +45,9 @@ const makeBoard = (board, library = null) => {
     post(op) {
       server.posts.push(op);
       if (server.seen.has(op.opId)) return [200, { ...server.state(), changed: false, repeat: true }];
-      if (op.op === "bringback") { server.seen.add(op.opId); return [200, { ...server.state(), changed: true }]; }
+      if (op.op === "bringback" || op.op === "stash-remove") { server.seen.add(op.opId); return [200, { ...server.state(), changed: true }]; }
+      // The board as it was before a fix named its rows: it reads only the whole lists.
+      if (server.beforeRows) { op = { ...op }; delete op.voteRows; delete op.guessRows; }
       if (op.y !== undefined && op.y !== server.board.year) return [409, { error: "The board has moved on.", ...server.state() }];
       const out = beerApply(server.board, op, server.now);
       if (out.error) return [400, { error: out.error, ...server.state() }];
@@ -1015,6 +1017,222 @@ const pick = async (page, name, value) => {
   cacheStore.clear();
   net = async () => new Response("unavailable", { status: 503 });
   check((await open(PAGE)).shown === "503 unavailable", "offline: with nothing kept, the site's own answer was hidden");
+}
+
+// A change stays in the outbox until the board itself answers it. A page from the network in between
+// (a sign-in page, a block, a timeout) is not the board's answer.
+{
+  const notJSON = async () => { throw new SyntaxError("Unexpected token <"); };
+  const between = [
+    ["a 403 page that is not the board's", { ok: false, status: 403, json: notJSON }],
+    ["a 408", { ok: false, status: 408, json: async () => ({ error: "Request Timeout" }) }],
+    ["a 200 page that cannot be read", { ok: true, status: 200, json: notJSON }],
+    ["a 200 with no board in it", { ok: true, status: 200, json: async () => ({ ok: true }) }],
+    ["a 404 with no error in words", { ok: false, status: 404, json: async () => ({}) }],
+  ];
+  for (const [what, answer] of between) {
+    const server = makeBoard(night([pour("aaaa", 1)]));
+    let inTheWay = answer;
+    const page = await openPage(server, { tweak: ctx => {
+      const real = ctx.fetch;
+      ctx.fetch = async (url, init = {}) => (init.method === "POST" && inTheWay ? { text: async () => "", ...inTheWay } : real(url, init));
+    } });
+    await page.vote("aaaa", "Nick", "up");
+    check(page.gg.outbox.length === 1 && page.stored().length === 1, `kept: ${what} dropped the vote from the outbox`);
+    check(page.el("#sync").dataset.state === "offline", `kept: after ${what} the line reads ${page.el("#sync").dataset.state}`);
+    check(page.toasts.length === 0, `kept: ${what} was shown as the board's refusal: ${page.toasts.join(" | ")}`);
+    inTheWay = null;
+    await page.reconnect();
+    check(server.board.pours[0].votes.Nick === "up" && page.gg.outbox.length === 0 && page.stored().length === 0, `kept: the vote did not land once ${what} was out of the way`);
+  }
+  // The board's own no still settles the change, with the board's words.
+  const server = makeBoard(night([pour("aaaa", 1)]));
+  const page = await openPage(server);
+  page.gg.send({ op: "vote", pid: "gone", name: "Nick", v: "up" });
+  await settle();
+  check(page.gg.outbox.length === 0 && page.stored().length === 0 && /not on the board/.test(page.toasts.join(" ")), "kept: a change the board refused stayed in the outbox: " + page.toasts.join(" | "));
+}
+
+// A fix names the rows it changed. One that waited offline is set against the board before it goes.
+{
+  // The same rows, in whatever order the board keeps them.
+  const rowsSame = (a, b) => same(Object.entries(a || {}).sort(), Object.entries(b || {}).sort());
+  const open = async (more = {}) => {
+    const server = makeBoard(night([beer("aaaa", 1, { votes: { Nick: "up", AJ: "up" }, guesses: { Nick: "Bill" } })]));
+    Object.assign(server, more);
+    const page = await openPage(server);
+    return { server, page };
+  };
+  // The editor moves Nick's thumb to sideways, clears AJ's, and fixes the brewery.
+  const fix = async page => {
+    page.gg.startEdit("aaaa");
+    page.inEditor = true;
+    await page.vote("aaaa", "Nick", "side");
+    await page.vote("aaaa", "AJ", "up");
+    page.gg.saveEdit({ dataset: { pid: "aaaa" }, fields: fields(page.gg.S.pours[0], { brewery: "Fixed" }) });
+    page.inEditor = false;
+    await settle();
+  };
+  {
+    const { server, page } = await open();
+    await fix(page);
+    const sent = server.posts[server.posts.length - 1];
+    check(same(sent.voteRows, { Nick: "side", AJ: "" }) && sent.guessRows === undefined && sent.guesses === undefined, "rows: the fix does not name just the rows it changed: " + JSON.stringify(sent));
+    check(same(sent.votes, { Nick: "side" }), "rows: the fix no longer carries the whole list for a board from before rows");
+    check(!("held" in sent), "rows: what the fix replaced was posted");
+    check(same(server.board.pours[0].votes, { Nick: "side" }) && server.board.pours[0].brewery === "Fixed", "rows: the fix did not land");
+  }
+  // While the fix waits, another phone enters Bill's vote and AJ's guess. Both boards keep them.
+  for (const beforeRows of [false, true]) {
+    const which = beforeRows ? "a board from before rows" : "the board";
+    const { server, page } = await open({ beforeRows });
+    page.online = false;
+    await fix(page);
+    check(page.gg.outbox.length === 1 && server.posts.length === 0, `waited: the fix did not wait offline on ${which}`);
+    server.apply({ op: "vote", pid: "aaaa", name: "Bill", v: "down" });
+    server.apply({ op: "guess", pid: "aaaa", name: "AJ", who: "Mike" });
+    server.now += 60000;
+    await page.reconnect();
+    const p = server.board.pours[0], sent = server.posts[server.posts.length - 1];
+    check(rowsSame(p.votes, { Nick: "side", Bill: "down" }), `waited: on ${which} a vote entered while the fix waited was erased, left ${JSON.stringify(p.votes)}`);
+    check(rowsSame(p.guesses, { Nick: "Bill", AJ: "Mike" }), `waited: on ${which} a guess entered while the fix waited was erased, left ${JSON.stringify(p.guesses)}`);
+    check(p.brewery === "Fixed" && page.gg.outbox.length === 0, `waited: the fix did not land on ${which}`);
+    check(rowsSame(sent.votes, { Nick: "side", Bill: "down" }), `waited: the whole list sent to ${which} was not built from the board as it stood: ${JSON.stringify(sent.votes)}`);
+    check(page.toasts.every(t => !/another phone/.test(t)), `waited: a fix nobody overtook was reported as late on ${which}`);
+  }
+  // While the fix waits, another phone moves the very row it changed. The newer thumb stays.
+  for (const beforeRows of [false, true]) {
+    const which = beforeRows ? "a board from before rows" : "the board";
+    const { server, page } = await open({ beforeRows });
+    page.online = false;
+    await fix(page);
+    server.apply({ op: "vote", pid: "aaaa", name: "Nick", v: "down" });
+    server.now += 60000;
+    await page.reconnect();
+    const p = server.board.pours[0], sent = server.posts[server.posts.length - 1];
+    check(same(p.votes, { Nick: "down" }), `late: on ${which} the fix that waited put back an older thumb, left ${JSON.stringify(p.votes)}`);
+    check(same(sent.voteRows, { AJ: "" }), `late: the overtaken row was still sent to ${which}: ${JSON.stringify(sent.voteRows)}`);
+    check(p.brewery === "Fixed", `late: the rest of the fix did not land on ${which}`);
+    check(/another phone/.test(page.toasts.join(" ")) && /Nick on pour 1/.test(page.toasts.join(" ")), `late: the page did not say whose row was left alone on ${which}: ${page.toasts.join(" | ")}`);
+  }
+  // Every row of the fix overtaken: its words still go, and it carries no list at all.
+  {
+    const { server, page } = await open();
+    page.online = false;
+    await fix(page);
+    server.apply({ op: "vote", pid: "aaaa", name: "Nick", v: "down" });
+    server.apply({ op: "vote", pid: "aaaa", name: "AJ", v: "side" });
+    server.apply({ op: "vote", pid: "aaaa", name: "Bill", v: "up" });
+    server.now += 60000;
+    await page.reconnect();
+    const p = server.board.pours[0], sent = server.posts[server.posts.length - 1];
+    check(sent.votes === undefined && sent.voteRows === undefined, "late: a fix with every row overtaken still sent a list: " + JSON.stringify(sent));
+    check(rowsSame(p.votes, { Nick: "down", AJ: "side", Bill: "up" }) && p.brewery === "Fixed", "late: a fix with every row overtaken moved a vote, left " + JSON.stringify(p.votes));
+  }
+  // A fix sent at once is not checked against a second read of the board.
+  {
+    const { server, page } = await open();
+    const reads = server.reads;
+    await fix(page);
+    check(server.reads === reads, "rows: a fix sent at once read the board first");
+  }
+}
+
+// A drawing fault is logged as one. Only a board that did not answer reads as a lost connection.
+{
+  const server = makeBoard(night([pour("aaaa", 1)]));
+  const logged = [];
+  const page = await openPage(server, { tweak: ctx => { ctx.console = { ...console, error: (...a) => logged.push(a) }; } });
+  server.apply({ op: "vote", pid: "aaaa", name: "Bill", v: "down" });
+  page.find = sel => { if (sel.startsWith("#log-body")) throw new Error("a drawing fault"); };
+  let thrown = null;
+  try { await page.gg.poll(); } catch (e) { thrown = e; }
+  delete page.find;
+  check(!thrown && page.el("#sync").dataset.state === "live", "drawing: a drawing fault reads as " + page.el("#sync").dataset.state + (thrown ? ", and it escaped the poll" : ""));
+  check(logged.length === 1 && /drawing it failed/.test(logged[0][0]) && logged[0][1] && logged[0][1].message === "a drawing fault", "drawing: the fault was not logged: " + JSON.stringify(logged.map(l => String(l[0]))));
+  page.online = false;
+  await page.gg.poll();
+  check(page.el("#sync").dataset.state === "offline" && logged.length === 1, "drawing: a board that did not answer is not shown as offline, or was logged as a drawing fault");
+}
+
+// The beer log with a form open: locking the admin takes the admin's buttons out of it, and deleting a
+// stash entry takes out only that row. What was typed in the form stays.
+{
+  const KEY = "goldens-guzzlers-admin";
+  const key = "1900000000000." + "a".repeat(64);
+  const library = () => ({ boards: {}, marks: { bringBack: {} }, years: [2026], libRev: 0, stash: [
+    { id: "stash001", name: "Lake Fog Pils", brewery: "", style: "", who: "", at: 1 },
+    { id: "stash002", name: "Hop Goblin", brewery: "", style: "", who: "", at: 2 },
+  ] });
+  const ADMIN_ONLY = '#log-body [data-act="stash-remove"], #log-body [data-act="ban"]';
+  const open = async (more = {}) => {
+    const page = await openPage(makeBoard(night([beer("aaaa", 1)], more), library()), { storage: new Map([[KEY, key]]) });
+    const asked = [];
+    page.document.querySelectorAll = sel => { asked.push(sel); return page.rows ? page.rows(sel) : []; };
+    return { page, asked };
+  };
+  const openForm = page => {
+    page.gg.LOG.tab = "stash"; page.gg.LOG.adding = true;
+    page.gg.renderLog();
+    page.logBody.innerHTML += "<!--typed-->";
+  };
+  for (const final of [0, 5]) {
+    const { page } = await open(final ? { final } : {});
+    openForm(page);
+    check(page.gg.isAdmin() && page.logBody.innerHTML.includes('data-act="stash-remove"') && page.logBody.innerHTML.includes('class="stash-form"'), "lock: the test could not open the stash form beside a delete button");
+    const taken = [];
+    page.rows = sel => (sel.startsWith(ADMIN_ONLY) ? [{ remove() { taken.push(sel); } }, { remove() { taken.push(sel); } }] : []);
+    page.gg.dropAdmin();
+    check(!page.gg.isAdmin() && page.logBody.innerHTML.endsWith("<!--typed-->"), "lock: locking the admin wiped the open form");
+    check(taken.length === 2, "lock: with a form open, the admin's buttons were left in the log");
+    check(taken.every(sel => sel.includes('.star[data-act="log-edit"]') === !!final), `lock: on a ${final ? "final" : "open"} night the edit buttons were ${final ? "left" : "taken"}`);
+  }
+  {
+    // With no form open the log is drawn again, so nothing is taken out by hand.
+    const { page, asked } = await open();
+    page.gg.LOG.tab = "stash";
+    page.gg.renderLog();
+    page.gg.dropAdmin();
+    check(!page.logBody.innerHTML.includes('data-act="stash-remove"') && !asked.some(sel => sel.startsWith(ADMIN_ONLY)), "lock: with no form open the log was not simply drawn again");
+  }
+  // Deleting a stash entry. The dialog's answer is typed by a stand-in.
+  const typeDelete = page => {
+    let form;
+    const make = page.document.createElement;
+    page.document.createElement = tag => {
+      const el = make(tag), fake = element();
+      const input = Object.assign(element(), { value: "DELETE", select() {} });
+      fake.querySelector = () => input;
+      fake.addEventListener = (type, fn) => { if (type === "submit") form = fn; };
+      el.querySelector = () => fake;
+      return el;
+    };
+    return async () => { await settle(); if (form) await form({ preventDefault() {}, stopPropagation() {} }); await settle(); };
+  };
+  {
+    const { page } = await open();
+    openForm(page);
+    const gone = [];
+    const row = sid => ({ dataset: { sid }, closest: sel => (sel === ".log-item" ? { remove() { gone.push(sid); } } : null) });
+    page.rows = sel => (sel === '#log-body [data-act="stash-remove"]' ? [row("stash001"), row("stash002")] : []);
+    const answer = typeDelete(page);
+    const done = page.gg.removeFromStash("stash002");
+    await answer();
+    await done;
+    await settle();
+    check(page.logBody.innerHTML.endsWith("<!--typed-->"), "stash: deleting an entry wiped the open form");
+    check(same(gone, ["stash002"]), "stash: with a form open, the deleted entry's row was not the one taken out: " + JSON.stringify(gone));
+  }
+  {
+    const { page, asked } = await open();
+    page.gg.LOG.tab = "stash";
+    page.gg.renderLog();
+    const answer = typeDelete(page);
+    const done = page.gg.removeFromStash("stash002");
+    await answer();
+    await done;
+    check(!page.logBody.innerHTML.includes("Hop Goblin") && page.logBody.innerHTML.includes("Lake Fog Pils") && !asked.includes('#log-body [data-act="stash-remove"]'), "stash: with no form open, the log was not drawn again without the deleted entry");
+  }
 }
 
 if (failed) { console.log(`family pages: ${failed} of ${checks} checks failed`); process.exit(1); }

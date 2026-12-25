@@ -17,6 +17,7 @@
 //
 // Two later faults: a mark saved for a job built as When it fails put it in the live totals with no
 // switch to take it out, and a source changed without a build shipped old pages with every check green.
+// One more: the builder needs the markdown package and nothing recorded which version built the pages.
 //
 // The script is cut out of the built page and run against a small fake document, with its job
 // cards read from the page, so the test runs the code that ships.
@@ -536,6 +537,31 @@ check(page.includes("Each total is rounded outward to the hundred on its own, so
   const r = spawnSync("python", [join(root, "scripts", "build-house-plan.py"), "--check"], { encoding: "utf8" });
   check(r.status === 0, "every page matches its source and its pictures; build with python scripts/build-house-plan.py\n"
     + ((r.stdout || "") + (r.stderr || "") + (r.error || "")).trim().split(/\r?\n/).filter(l => !/matches its source$/.test(l)).join("\n"));
+}
+
+// 17. The builder records the version of the markdown package the pages were built with, and a check
+// that finds a stale page under another version says so. The builder is loaded with its page writer
+// replaced, so every page reads as stale and nothing is written.
+{
+  const builder = readFileSync(join(root, "scripts", "build-house-plan.py"), "utf8");
+  const recorded = (/^MARKDOWN_BUILT_WITH = "(\d+\.\d+(?:\.\d+)?)"$/m.exec(builder) || [])[1];
+  check(!!recorded, "the builder records the markdown version as a constant");
+  check(/^"""[\s\S]*?MARKDOWN_BUILT_WITH[\s\S]*?"""/.test(builder) && /pip install --user\s+markdown/.test(builder), "the builder's header says what the record is and how the package is installed");
+  const load = [
+    "import importlib.util, sys",
+    "spec = importlib.util.spec_from_file_location('builder', sys.argv[1])",
+    "b = importlib.util.module_from_spec(spec); spec.loader.exec_module(b)",
+    "b.build = lambda page: 'never a built page'",
+    "b.MARKDOWN_BUILT_WITH = b.markdown.__version__ if sys.argv[2] == 'same' else sys.argv[2]",
+    "sys.argv = ['build-house-plan.py', '--check']",
+    "sys.exit(b.main())",
+  ].join("\n");
+  const stale = other => spawnSync("python", ["-c", load, join(root, "scripts", "build-house-plan.py"), other], { encoding: "utf8" });
+  const other = stale("0.0.1"), same = stale("same");
+  check(other.status === 1 && /is stale/.test(other.stdout) && other.stdout.includes("last built with 0.0.1"),
+    "a stale page under another markdown version names both versions\n" + (other.stdout + other.stderr).trim().split(/\r?\n/).slice(-3).join("\n"));
+  check(same.status === 1 && /is stale/.test(same.stdout) && !/last built with/.test(same.stdout),
+    "a stale page under the recorded version does not blame the package");
 }
 
 if (failed) { console.log(`house-plan self-test: ${failed} of ${ran} checks failed`); process.exit(1); }

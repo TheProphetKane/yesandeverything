@@ -12,9 +12,17 @@
 # shapes, whose second hyphen ended the older pattern's match. It looks for a Discord
 # webhook URL, a PEM private key, a GitHub personal access token (classic or
 # fine-grained), an OpenAI or Anthropic API key, or a secret-named key
-# assigned a high-entropy hex value. The hex branch is anchored to a secret-shaped
+# assigned a value of 32 or more key characters. That branch is anchored to a secret-shaped
 # key for the same reason the source does: a bare 40-hex run is indistinguishable
-# from a git commit SHA, which appears throughout this repo's own prose.
+# from a git commit SHA, which appears throughout this repo's own prose. It took only
+# hexadecimal until 2026-12-25, so the session signing key workers/gated-docs/setup.ps1
+# writes (base64) and a Cloudflare token assignment both passed. A made-up secret in a test
+# is put together from pieces for that reason.
+#
+# It also holds the seven shapes scripts/hooks/pre-commit refuses and this list lacked: the
+# payment provider's live, restricted, and webhook keys, an Amazon access key id, a Slack
+# token, a Supabase access token, and a Resend key. Each is matched in the case the hook
+# matches it in, because -match reads every other pattern here in either case.
 #
 # Scans every git-TRACKED file's content (git ls-files), not just staged files, so
 # it also catches an artifact that another repo's script committed directly with
@@ -48,7 +56,14 @@ $ContentPatterns = @(
     '\bsk-[A-Za-z0-9]{20,}\b',                                 # older provider key, no second hyphen
     '\bsk-ant-[A-Za-z0-9_\-]{20}',                             # Anthropic API key
     '\bsk-proj-[A-Za-z0-9_\-]{20}',                            # OpenAI project key
-    '(?i:secret|token|api[_-]?key|access[_-]?key|password|passwd)["''\s]*[:=]["''\s]*[0-9a-fA-F]{32,}'
+    '(?-i:sk_live_[A-Za-z0-9]{8})',                           # payment provider live key
+    '(?-i:rk_live_[A-Za-z0-9]{8})',                           # payment provider restricted key
+    '(?-i:whsec_[A-Za-z0-9]{16})',                            # payment provider webhook signing key
+    '(?-i:AKIA[0-9A-Z]{16})',                                 # Amazon access key id
+    '(?-i:xox[baprs]-[A-Za-z0-9-]{10,})',                     # Slack token
+    '(?-i:sbp_[a-f0-9]{40})',                                 # Supabase access token
+    '(?-i:\bre_[A-Za-z0-9]{24,})',                           # Resend key
+    '(?i:secret|token|api[_-]?key|access[_-]?key|password|passwd)["''\s]*[:=]["''\s]*[A-Za-z0-9+/_=-]{32,}'
 )
 
 $binary = @()

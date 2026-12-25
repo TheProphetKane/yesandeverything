@@ -123,6 +123,15 @@ export async function recordFailure(kv, scope, req) {
   }
 }
 
+/* Take back the one try a reader's own sign-in counted, and leave the wrong ones standing.
+ * Clearing them here would let a reader with a phrase of their own guess at the author's
+ * without end. Only the tally in memory counts a try that was right, so nothing is stored. */
+export function forgiveTry(scope, req) {
+  const key = keyFor(scope, req, Math.floor(Date.now() / 1000 / ATTEMPT_WINDOW_S));
+  const n = here.get(key) || 0;
+  if (n > 0) here.set(key, n - 1);
+}
+
 /* Clear the count on a correct password, so somebody who mistyped twice and
  * then got it right does not carry those two into their next visit. */
 export async function clearFailures(kv, scope, req) {

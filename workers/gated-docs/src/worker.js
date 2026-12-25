@@ -11,7 +11,7 @@
 // arrangement committed the entire document here as base64 with the password in a variable
 // above it.
 
-import { ATTEMPT_MAX, clearFailures, lockedOut, recordFailure } from "./attempts.mjs";
+import { ATTEMPT_MAX, clearFailures, forgiveTry, lockedOut, recordFailure } from "./attempts.mjs";
 import {
   roleFor, issueCookie, sessionRole, clearCookie,
   loginPage, loginHeaders, docHeaders,
@@ -121,8 +121,11 @@ export default {
       const form = await request.formData().catch(() => null);
       const role = form ? await roleFor(form.get("password"), doc, env) : null;
       if (role) {
-        // Clear the count, so somebody who mistyped twice does not carry it.
-        await clearFailures(env.GATED_DOCS, doc.id || doc.prefix, request);
+        // Only the editor's phrase clears the count. A viewer's takes back its own try and
+        // leaves the wrong ones, or a viewer could wipe the count between guesses at the
+        // editor's. The same rule as the Coiled Guardian gate, where the author's clears it.
+        if (role === "editor") await clearFailures(env.GATED_DOCS, doc.id || doc.prefix, request);
+        else forgiveTry(doc.id || doc.prefix, request);
         return html("", 303, {
           ...loginHeaders(),
           location: doc.prefix + "/",

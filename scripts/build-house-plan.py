@@ -25,6 +25,12 @@ becomes that drawing: {{layout-office}} from scripts/draw-basement-layouts.py, {
 {{upper-floor}} from scripts/draw-house-floors.py, {{dnd-room}}, {{tote-shelf}} and {{box-shelf}} from
 scripts/draw-house-builds.py. Pictures open in a pop-out over the page, or full size in a new tab without
 scripts.
+
+The build needs one package from outside the standard library, markdown (python -m pip install --user
+markdown). Nothing else pins it, so MARKDOWN_BUILT_WITH below records the version the pages on disk were
+last built and checked with. A newer version can write the same source as different markup, and then
+--check calls every page stale with no source changed: when the installed version is not the recorded one,
+--check says so beside the stale pages. Read the difference, build, and move the record.
 """
 
 import datetime
@@ -38,6 +44,10 @@ from pathlib import Path
 import markdown
 
 ROOT = Path(__file__).resolve().parent.parent
+
+# The version of the markdown package the pages on disk were last built and checked with (2026-12-25,
+# under Python 3.11). Move it in the same change as a build made under another version.
+MARKDOWN_BUILT_WITH = "3.10.2"
 
 # The one menu every house page opens on, in this order. The house search and its reports retired on
 # 2026-12-02, when Nick asked for a single house site; this menu is how every page is found.
@@ -1227,6 +1237,10 @@ def main():
         out.parent.mkdir(parents=True, exist_ok=True)
         out.write_text(html_text, encoding="utf-8", newline="\n")
         print(f"wrote {rel} ({len(html_text):,} bytes)")
+    installed = getattr(markdown, "__version__", "unknown")
+    if stale and installed != MARKDOWN_BUILT_WITH:
+        print(f"the markdown package here is {installed} and the pages were last built with {MARKDOWN_BUILT_WITH}; "
+              "a page can be stale for that alone")
     return 1 if stale else 0
 
 

@@ -1,5 +1,6 @@
-// Self-test for three blocks of check-dashboard-live.ps1: the sync with origin, the family-votes
-// build stamp, and the gate on the design documents.
+// Self-test for five blocks of check-dashboard-live.ps1: the sync with origin, the family-votes
+// build stamp, the gate on the design documents, the age of the health history, and the beer
+// board's copy.
 //
 //   node scripts/check-dashboard-live.selftest.mjs
 //
@@ -132,6 +133,59 @@ try {
 
     const gone = gate("gone", null);
     ok(gone.fail.length === 1 && /verify\.ps1 is missing/.test(gone.fail[0]), "a missing gate check is a failure", gone);
+  }
+
+  // The health history: the block is handed the file the live read would return.
+  {
+    const day = (back) => new Date(Date.now() - back * 86400000).toISOString().slice(0, 10);
+    const row = (d) => ({ d, projects: { Everything: { health: 80 } } });
+    let n = 0;
+    const trend = (rows, limit = 1) => block("trend", join(scratch, "trend" + ++n),
+      [`$MaxTrendAgeDays = ${limit}`, `$trend = ConvertFrom-Json '${JSON.stringify({ generatedAt: new Date().toISOString(), days: 90, rows })}'`]);
+
+    let r = trend([row(day(3)), row(day(1)), row(day(0))]);
+    ok(r.fail.length === 0 && r.note.some((x) => x.includes(day(0)) && /0 days old/.test(x)), "a health history with today's row adds a note and no failure", r);
+    r = trend([row(day(2)), row(day(1))]);
+    ok(r.fail.length === 0, "yesterday's row is still fresh, since the rows are dated in Central time", r);
+    r = trend([row(day(1)), row(day(9)), row(day(4))]);
+    ok(r.fail.length === 0, "the newest row counts wherever it sits in the file", r);
+    r = trend([row(day(40)), row(day(3))]);
+    ok(r.fail.length === 1 && r.fail[0].includes(day(3)) && /3 days old \(limit 1\)/.test(r.fail[0]) && /sync-dashboard-data/.test(r.fail[0]),
+      "a newest row three days old is a failure that names the day and the workflow", r);
+    r = trend([row(day(3))], 5);
+    ok(r.fail.length === 0, "the limit is the script's parameter", r);
+    r = trend([]);
+    ok(r.fail.length === 1 && /no dated row/.test(r.fail[0]), "a file with no rows is a failure", r);
+    r = trend([{ d: "soon", projects: {} }, { projects: {} }]);
+    ok(r.fail.length === 1 && /no dated row/.test(r.fail[0]), "rows with no readable date are a failure", r);
+  }
+
+  // The beer board's copy: the block is handed the two times the live reads would return.
+  {
+    const HOUR = 3600000, now = Date.now();
+    let n = 0;
+    const beer = ({ at = null, snap = null, keys = ["day:2026-11-26", "latest"], read = true }) => block("beer", join(scratch, "beer" + ++n), [
+      "$MaxBeerCopyLagHours = 26", `$beerRead = $${read}`,
+      `$beerAt = ${at === null ? "$null" : at}`, `$beerSnapAt = ${snap === null ? "$null" : snap}`,
+      `$beerKeys = @(${keys.map((k) => `'${k}'`).join(", ")})`,
+    ]);
+
+    let r = beer({ at: now - 700 * HOUR, snap: now - 700 * HOUR + 300000 });
+    ok(r.fail.length === 0 && r.note.some((x) => /newest beer board copy: .* days old/.test(x)) && r.note.some((x) => /newer than its last change/.test(x)),
+      "an old copy taken after the board's last change is a note, however old", r);
+    r = beer({ at: now - 2 * HOUR, snap: now - 700 * HOUR });
+    ok(r.fail.length === 0 && r.note.some((x) => /still to come/.test(x)), "a change two hours old may still be waiting for its copy", r);
+    r = beer({ at: now - 30 * HOUR, snap: now - 700 * HOUR });
+    ok(r.fail.length === 1 && /last changed at .*30\.0 hours ago \(limit 26\).*older than that change.*snapshot change/.test(r.fail[0]),
+      "a change thirty hours old with no copy since is a failure that says how to take one", r);
+    r = beer({ at: now - 30 * HOUR, keys: [] });
+    ok(r.fail.length === 1 && /no copy exists/.test(r.fail[0]), "a changed board that never had a copy is a failure", r);
+    r = beer({ at: now - 700 * HOUR, snap: now - 699 * HOUR, keys: ["day:2026-11-26"] });
+    ok(r.fail.length === 1 && /holds none under 'latest'/.test(r.fail[0]), "a copy the store no longer holds is a failure", r);
+    r = beer({ keys: [] });
+    ok(r.fail.length === 0 && r.note.some((x) => /no change and no copy yet/.test(x)), "a board nobody has touched owes no copy", r);
+    r = beer({ at: now - 30 * HOUR, read: false });
+    ok(r.fail.length === 0 && r.note.length === 0, "a board that could not be read is judged by the read's own failure, not here", r);
   }
 } finally {
   rmSync(scratch, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });

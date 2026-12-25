@@ -1071,7 +1071,7 @@ const boardOf = (statuses, extra = {}) => {
   p.world.svgEl = (tag, attrs) => { const n = p.world.el(tag, attrs); Object.defineProperty(n, "lastChild", { get: () => n.kids[n.kids.length - 1] || null }); return n; };
   p.world.sparkSvg = () => { p.world.sparks++; return new Node("svg"); };
   for (const name of ["day-key", "burn-rate", "probe-age", "backlog-words", "milestone-words"]) p.run(cut(name));
-  for (const name of ["activatable", "totalIn", "totalTok", "fmtTok", "fmtUSD", "countUp", "inFilter", "isWithheld", "byDayFor", "backfillFor", "queuedFor", "queuePrivate", "waitingFor", "closedFor", "auditOf", "auditFor", "ageDays", "oldestOpenOf", "oldestOpenFor", "staleFor",
+  for (const name of ["activatable", "totalIn", "totalTok", "fmtTok", "fmtUSD", "fmtCount", "countUp", "inFilter", "isWithheld", "byDayFor", "backfillFor", "queuedFor", "queuePrivate", "waitingFor", "closedFor", "auditOf", "auditFor", "ageDays", "oldestOpenOf", "oldestOpenFor", "staleFor",
     "gatesOf", "backlogCountOf", "deferredCountFor", "stalledSince", "verText", "verdictColor", "completionColor", "listRowHead", "arcGauge", "keyRow", "coreMetric", "coreRows", "coreUnit", "nameSwatch", "spotlightRow", "renderTotals", "openStats", "openCoreBig", "openRadarBig", "buildListRow", "buildInner"]) p.run(fnText(name));
   p.world.buildFlow = () => new Node("div"); p.world.radarSvg = () => ({ svg: new Node("svg") });
   return p;
@@ -1126,6 +1126,33 @@ await group("stats for one project", () => {
   check(gnosis["oldest open finding"] === "10d" && gnosis["nightly audit findings"] === "6" && gnosis["waiting on Kane"] === "4", "a project with an open finding, an audit and a wait shows them (" + JSON.stringify(gnosis) + ")");
   check(!("oldest open finding" in rising) && !("nightly audit findings" in rising) && !("waiting on Kane" in rising), "one with none leaves them out (" + JSON.stringify(rising) + ")");
   check(!/since the previous/.test(TIP_LIST.closed) && /to date/.test(TIP_LIST.closed), "the closed tooltip calls it a running total (" + TIP_LIST.closed + ")");
+});
+
+// The stats view prints a count with a comma at each thousand, as it prints its dollars. It read
+// 18966 sessions beside $122,805.
+await group("counts in the stats view", () => {
+  const p = boardOf({ Gnosis: { barRaise: { actionsOpen: 1, actionsClosed: 2104 } } });
+  p.world.LAST.usage.projects.Gnosis.sessions = 18963;
+  const all = statsOf(p, "ALL"), one = statsOf(p, "Guardian");
+  check(all["sessions logged"] === "18,966" && all["findings closed"] === "2,104", "a count past 999 has its comma (" + all["sessions logged"] + ", " + all["findings closed"] + ")");
+  check(one["sessions logged"] === "3" && all["review actions open"] === "1", "a small count is as it was (" + one["sessions logged"] + ", " + all["review actions open"] + ")");
+  for (const [n, want] of [[999, "999"], [999.6, "1,000"], [1234567, "1,234,567"], [0, "0"], [null, "0"], [NaN, "0"]])
+    check(p.run("fmtCount(" + n + ")") === want, n + " prints " + want + " (" + p.run("fmtCount(" + n + ")") + ")");
+  check(!/String\(Math\.round\(n\)\)/.test(fnText("openStats")), "no cell of the stats view prints a count its own way");
+});
+
+// The bottom row of the stats view gives each cell the room its figure needs. The word private
+// under queued, at the size of a figure, ran ten pixels short of the age in the next cell.
+await group("room in the stats row", () => {
+  const p = boardOf({});
+  p.world.FILTER = "ALL"; p.run("openStats()");
+  const label = p.world.shown.all().find((n) => n.className === "blabel" && n.textContent === "queued");
+  const row = label.parentNode.parentNode, cells = row.kids;
+  check(label.parentNode.querySelector(".bnum").textContent === "private", "the queued cell holds the word");
+  check(/display:flex/.test(row.style.cssText) && /flex-wrap:wrap/.test(row.style.cssText) && /gap:28px/.test(row.style.cssText), "the row keeps its gap and can take a second line (" + row.style.cssText + ")");
+  check(cells.length >= 3 && cells.every((c) => /min-width:min-content/.test(c.style.cssText) && !/min-width:\d/.test(c.style.cssText)), "no cell can be narrower than what it holds (" + cells[0].style.cssText + ")");
+  check(cells.every((c) => /flex:1 0 120px/.test(c.style.cssText)), "each starts at 120 pixels, shares what is left, and does not shrink");
+  check(cells.every((c) => /white-space:nowrap/.test(c.querySelector(".bnum").style.cssText || "")), "a figure stays on one line, so its cell takes its whole width");
 });
 
 const cardOf = (p, id) => { p.world.SEL = p.world.CYCLE.indexOf(id); return p.run("buildInner()"); };

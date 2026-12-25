@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import familyVotes, { VoteBox, HouseMarks, PlanState, PLAN_ROUTE, PLAN_WRITES, PLAN_MAX_JOBS, PLAN_NEW_JOBS, callerOf, cleanDevice, cleanName, rateStep, ROUTE, KV_PREFIX, IP_NEW_DEVICES, IP_WINDOW_MS, HOUSE_ROUTE, HOUSE_WRITES, HOUSE_MAX_SLUGS, BeerBoard, BEER_ROUTE, BEER_LIVE_ROUTE, BEER_WRITES, BEER_MAX_POURS, BEER_ADMIN_FAILS, BEER_ADMIN_FAILS_ALL, BEER_LABEL_READS, BEER_COPY_WRITES, BEER_PHOTO_MAX, beerText, beerKey, beerAdminKey, beerIsAdmin, beerAdminPassword } from "./worker.js";
+import { knownName, beerApply, beerFresh, PLAN_LOG_KEEP, PLAN_LOG_SEND, BEER_LIVE_MAX, BEER_LIVE_PER_ADDRESS } from "./worker.js";
 
 // Every request below goes through here, so every answer the test provokes is held to both headers:
 // the one that keeps the family's shared state out of search, and the one that holds a browser to https.
@@ -497,7 +498,7 @@ check("the house marks never reach the Thanksgiving vote", !("17-savoy-dr" in j.
   x = await bpost({ op: "admin-login", password: TEST_ADMIN_PASSWORD }, { test: true });
   check("after eight wrong passwords admin sign-in pauses, even for the right one", x.status === 429 && !x.j.admin);
   x = await bpost({ op: "admin-login", password: TEST_ADMIN_PASSWORD });
-  check("the pause on one board leaves the other board's sign-in working", x.status === 200 && !!x.j.admin);
+  check("tries made through the test board pause the live board's sign-in too, since one key opens both", x.status === 429 && !x.j.admin);
 
   // Wrong passwords count by address, with a larger count for the whole board above it.
   {
@@ -971,6 +972,166 @@ check("the house marks never reach the Thanksgiving vote", !("17-savoy-dr" in j.
   for (let i = 0; i <= PLAN_WRITES; i++) last = await ask(PLAN_ROUTE, { method: "POST", headers: { "content-type": "application/json", "cf-connecting-ip": "198.51.100.90" }, body: JSON.stringify({ job: "job-office", field: "done", value: i % 2 === 0, set: Date.now() + i }) });
   check("a too-many-changes answer carries the noindex and https-only headers", last.status === 429 && marked(last) && Number(last.headers.get("retry-after")) > 0);
 }
+// Every try at the admin password is counted on the live board, whichever board it was sent through.
+{
+  const envA = makeEnv(new FakeKV());
+  const bA = "https://yesandeverything.com" + BEER_ROUTE;
+  const login = (password, test, ip = "203.0.113.90") => worker.fetch(new Request(bA + (test ? "?board=test" : ""), { method: "POST", headers: { "content-type": "application/json", "cf-connecting-ip": ip }, body: JSON.stringify({ op: "admin-login", password }) }), envA).then(async r => ({ status: r.status, j: await r.json() }));
+  await worker.fetch(new Request(bA + "?board=test"), envA);
+  for (let i = 0; i < BEER_ADMIN_FAILS / 2; i++) await login("guess " + i, true);
+  for (let i = 0; i < BEER_ADMIN_FAILS / 2; i++) await login("guess " + i, false);
+  const liveStore = envA._beer.get("goldens-guzzlers").storage, testStore = envA._beer.get("goldens-guzzlers-test").storage;
+  check("wrong passwords sent through the test board are counted with the live board's", (await liveStore.get("fail:203.0.113.90")).n === BEER_ADMIN_FAILS && (await liveStore.get("adminFails")).n === BEER_ADMIN_FAILS);
+  check("and the test board keeps no count of its own", (await testStore.get("fail:203.0.113.90")) === undefined && (await testStore.get("adminFails")) === undefined);
+  let a = await login(TEST_ADMIN_PASSWORD, true);
+  check("so four wrong tries on each board pause the sign-in on both", a.status === 429 && (await login(TEST_ADMIN_PASSWORD, false)).status === 429);
+  a = await login(TEST_ADMIN_PASSWORD, true, "203.0.113.91");
+  check("a right password through the test board still earns the key", a.status === 200 && (await beerIsAdmin(envA, a.j.admin, Date.now())));
+  check("a sign-in through the test board does not rename the live board's copies", (await liveStore.get("which")) === "live" && (await testStore.get("which")) === undefined);
+}
+
+// A body is measured as it arrived, before it is read as JSON.
+{
+  const envS = makeEnv(new FakeKV());
+  const site = "https://yesandeverything.com";
+  const raw = (path, body) => worker.fetch(new Request(site + path, { method: "POST", headers: { "content-type": "application/json" }, body }), envS).then(async r => ({ status: r.status, j: await r.json() }));
+  const pad = " ".repeat(5000);
+  let s = await raw(BEER_ROUTE, '{"op":"pour",' + pad + '"opId":"paddedpour01","pid":"padpour1"}');
+  const after = await worker.fetch(new Request(site + BEER_ROUTE), envS).then(r => r.json());
+  check("a beer board change padded past the cap is refused before it is read", s.status === 413 && after.board.pours.length === 0);
+  s = await raw(BEER_ROUTE, '{"op":"pour","opId":"plainpour001","pid":"plainpr1"}');
+  check("a change inside the cap still lands", s.status === 200 && s.j.board.pours.length === 1);
+  s = await raw(BEER_ROUTE, '{"op":"pour",');
+  check("a beer board change that is not JSON is refused as unreadable", s.status === 400 && s.j.error === "That change could not be read.");
+  s = await raw(ROUTE, '{"device":"' + A + '",' + pad + '"option":"npb-pair","value":1}');
+  const tally = await worker.fetch(new Request(site + ROUTE), envS).then(r => r.json());
+  check("a vote padded past the cap is refused before it is read", s.status === 413 && tally.tallies["npb-pair"].up === 0);
+  s = await raw(ROUTE, '{"device":"' + A + '","option":"npb-pair","value":"' + "é".repeat(1100) + '"}');
+  check("the cap counts bytes, so 1,100 two-byte letters are past it", s.status === 413);
+  s = await raw(ROUTE, '{"device":"' + A + '","option":"npb-pair","value":1}');
+  check("a vote inside the cap still lands", s.status === 200 && s.j.tallies["npb-pair"].up === 1);
+  s = await raw(ROUTE, "device=" + A);
+  check("a vote that is not JSON is refused as unreadable", s.status === 400 && s.j.error === "That vote could not be read.");
+}
+
+// Live connections are counted for each address as well as in total.
+{
+  const sockets = [], accepted = [];
+  const ctx = {
+    storage: new FakeStorage(),
+    getWebSockets: tag => (tag ? sockets.filter(s => s.tags.includes(tag)) : sockets),
+    acceptWebSocket: (ws, tags) => { accepted.push(tags); sockets.push({ tags }); },
+  };
+  const liveBoard = new BeerBoard(ctx, makeEnv(new FakeKV()));
+  // Outside a Worker there is no socket pair to hand back: 426 means the caps let the phone through.
+  const dial = ip => liveBoard.fetch(new Request("https://beerboard" + BEER_LIVE_ROUTE, { headers: { Upgrade: "websocket", ...(ip ? { "cf-connecting-ip": ip } : {}) } }));
+  for (let i = 0; i < BEER_LIVE_PER_ADDRESS - 1; i++) sockets.push({ tags: ["from:203.0.113.5"] });
+  check("an address under its cap of live connections is let through", (await dial("203.0.113.5")).status === 426);
+  sockets.push({ tags: ["from:203.0.113.5"] });
+  const full = await dial("203.0.113.5");
+  check("an address at its cap of live connections is refused", full.status === 429 && /from this address/.test((await full.json()).error));
+  check("and every other address still connects", (await dial("203.0.113.6")).status === 426 && (await dial("")).status === 426);
+  for (let i = 0; i < BEER_LIVE_PER_ADDRESS; i++) sockets.push({ tags: ["from:2001:db8:1:2::/64"] });
+  check("one long address is counted by the four groups that name its connection", (await dial("2001:db8:1:2:aaaa:bbbb:cccc:dddd")).status === 429 && (await dial("2001:db8:1:3::1")).status === 426);
+  check("the cap for one address leaves room for others under the total", BEER_LIVE_PER_ADDRESS * 2 <= BEER_LIVE_MAX);
+  // With a stand-in pair the connection is accepted. The 101 answer itself cannot be built outside a Worker.
+  globalThis.WebSocketPair = class { constructor() { this[0] = {}; this[1] = {}; } };
+  try {
+    await dial("203.0.113.6").catch(() => null);
+    await dial("").catch(() => null);
+  } finally { delete globalThis.WebSocketPair; }
+  check("an accepted connection carries its address, and one with no address carries none", JSON.stringify(accepted) === JSON.stringify([["from:203.0.113.6"], []]));
+  while (sockets.length < BEER_LIVE_MAX) sockets.push({ tags: [] });
+  const all = await dial("203.0.113.7");
+  check("the total cap still stands", all.status === 429 && !/from this address/.test((await all.json()).error));
+}
+
+// A house plan read lists only the log rows it sends, and still knows whose names are in the whole log.
+{
+  const store = new FakeStorage();
+  const listed = [];
+  const list = store.list.bind(store);
+  store.list = async o => { listed.push(o || {}); return list(o); };
+  const planOne = new PlanState({ storage: store });
+  const inner = "https://planstate" + PLAN_ROUTE;
+  const read = name => planOne.fetch(new Request(inner, { headers: name ? { "x-viewer-name": name } : {} })).then(r => r.json());
+  // The stored job is done, so the first write unticks it and the next ticks it: each one is a change.
+  let stamp = Date.now(), ticked = true;
+  const write = name => planOne.fetch(new Request(inner, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ job: "job-office", field: "done", value: (ticked = !ticked), name, set: ++stamp }) })).then(r => r.json());
+  const rows = async () => [...(await list({ prefix: "log:" })).values()];
+  // What the read sent before it listed in reverse: the newest sixty of the whole log, newest first.
+  const before = async viewer => {
+    const logged = await rows(), named = knownName(logged, viewer);
+    return logged.slice(-PLAN_LOG_SEND).reverse().map(e => ({ job: e.job, field: e.field, from: e.from, to: e.to, ...(named ? { name: e.name || "" } : {}), at: e.at }));
+  };
+  const sameLog = async viewer => JSON.stringify((await read(viewer)).log) === JSON.stringify(await before(viewer));
+  // A log from before the tally of names: Jane changed one job long ago, and Donut everything since.
+  for (let i = 1; i < PLAN_LOG_KEEP; i++) await store.put("log:" + String(i).padStart(10, "0"), { job: "job-office", field: "done", from: i % 2 === 0, to: i % 2 !== 0, name: i === 1 ? "Jane" : "Donut", at: 1000 + i });
+  await store.put("logseq", PLAN_LOG_KEEP - 1);
+  await store.put("j:job-office", { done: true, sets: { done: 1 }, at: 1999 });
+  check("a reader named only in an old row of the log still reads names", (await read("Jane")).log.every(e => e.name === "Donut") && (await sameLog("Jane")));
+  listed.length = 0;
+  const seen = await read("jane");
+  const logLists = listed.filter(o => o.prefix === "log:");
+  check("a plan read lists only the sixty rows it sends, newest first", seen.log.length === PLAN_LOG_SEND && logLists.length === 1 && logLists[0].limit === PLAN_LOG_SEND && logLists[0].reverse === true);
+  check("a stranger and a reader with no name read the same rows without names", (await sameLog("Zed")) && (await sameLog("")) && !("name" in (await read("Zed")).log[0]));
+  check("a name that is also a word every object knows is not taken for a reader in the log", !("name" in (await read("Constructor")).log[0]));
+  await write("Donut");
+  check("a write keeps the tally of names in step", JSON.stringify(await store.get("lognames")) === JSON.stringify({ jane: 1, donut: PLAN_LOG_KEEP - 1 }) && (await sameLog("Jane")));
+  await write("Donut");
+  const kept = await rows();
+  check("the log still keeps a thousand rows", kept.length === PLAN_LOG_KEEP && kept[0].name === "Donut");
+  check("a reader whose last row left the log stops reading names, as before", !("name" in (await read("Jane")).log[0]) && (await sameLog("Jane")) && JSON.stringify(await store.get("lognames")) === JSON.stringify({ donut: PLAN_LOG_KEEP }));
+  check("and a reader still in it goes on reading them", (await read("Donut")).log[0].name === "Donut" && (await sameLog("Donut")));
+}
+
+// A failed label read and a failed spare copy of a photo each leave a line in the Worker's log.
+{
+  const kvL = new FakeKV();
+  const envL = makeEnv(kvL);
+  const bL = "https://yesandeverything.com" + BEER_ROUTE;
+  const jpeg = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 4, 3, 2, 1, 0xff, 0xd9]);
+  const image = q => worker.fetch(new Request(bL + q, { method: "POST", headers: { "content-type": "image/jpeg" }, body: jpeg }), envL).then(async r => ({ status: r.status, j: await r.json() }));
+  await worker.fetch(new Request(bL, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ op: "pour", opId: "logline00001", pid: "logpour1" }) }), envL);
+  const lines = [], real = console.error;
+  console.error = (...a) => lines.push(a.join(" "));
+  let label, quiet, photo;
+  try {
+    quiet = await image("?read=label");
+    quiet = quiet.status === 200 && lines.length === 0;
+    envL.AI.fail = true;
+    label = await image("?read=label");
+    kvL.put = async () => { throw new Error("the second store is down"); };
+    photo = await image("?photo=logpour1");
+  } finally { console.error = real; }
+  check("a label read that works leaves no error line", quiet);
+  check("a failed label read is logged with its reason", label.status === 502 && lines.some(l => /label reader failed/.test(l) && l.includes("the reader is down")));
+  check("a failed spare copy of a photo is logged with its pour and its reason, and the photo is still kept", photo.status === 200 && photo.j.board.pours[0].photo > 0 && lines.some(l => /spare copy/.test(l) && l.includes("logpour1") && l.includes("the second store is down")));
+  check("each failure leaves one line", lines.length === 2);
+}
+
+// A fix names the rows it changed, and every other row stays as the board holds it.
+{
+  const start = { ...beerFresh(), year: 2026, pours: [{ id: "rowpour1", n: 1, puller: "Mike", votes: { Mike: "up", Bill: "down" }, guesses: { Nick: "Bill", AJ: "Mike" }, revealed: true, name: "Hop Goblin", brewery: "", style: "", provider: "", at: 1 }] };
+  // The whole lists are what this phone last saw: Bill's vote and AJ's guess landed after.
+  let out = beerApply(start, { op: "edit", pid: "rowpour1", name: "Hop Goblin", votes: { AJ: "side" }, voteRows: { AJ: "side", Mike: "" }, guesses: { Nick: "Gannan" }, guessRows: { Nick: "Gannan" } }, 5);
+  let p = out.board.pours[0];
+  check("a fix with rows leaves the votes it does not name", JSON.stringify(p.votes) === JSON.stringify({ Bill: "down", AJ: "side" }));
+  check("and the guesses it does not name", JSON.stringify(p.guesses) === JSON.stringify({ Nick: "Gannan", AJ: "Mike" }));
+  out = beerApply(start, { op: "edit", pid: "rowpour1", name: "Hop Goblin", voteRows: { Mike: "sideways", Zed: "up", Bill: "side" }, guessRows: { Nick: "Zed", AJ: "" } }, 5);
+  p = out.board.pours[0];
+  check("a row with a value the board does not know is left as it was, and a stranger's row is dropped", JSON.stringify(p.votes) === JSON.stringify({ Mike: "up", Bill: "side" }) && JSON.stringify(p.guesses) === JSON.stringify({ Nick: "Bill" }));
+  out = beerApply(start, { op: "edit", pid: "rowpour1", name: "Hop Goblin", votes: { AJ: "side" } }, 5);
+  check("a fix from a page from before rows still replaces the whole list", JSON.stringify(out.board.pours[0].votes) === JSON.stringify({ AJ: "side" }) && JSON.stringify(out.board.pours[0].guesses) === JSON.stringify({ Nick: "Bill", AJ: "Mike" }));
+  const envE = makeEnv(new FakeKV());
+  const bE = "https://yesandeverything.com" + BEER_ROUTE;
+  const sendE = body => worker.fetch(new Request(bE, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }), envE).then(async r => ({ status: r.status, j: await r.json() }));
+  await sendE({ op: "pour", opId: "rowsroute001", pid: "rowpour2" });
+  await sendE({ op: "vote", opId: "rowsroute002", pid: "rowpour2", name: "Bill", v: "down" });
+  const viaRoute = await sendE({ op: "edit", opId: "rowsroute003", pid: "rowpour2", name: "Lake Fog Pils", votes: { AJ: "up" }, voteRows: { AJ: "up" } });
+  check("the rows reach the board through the route", viaRoute.status === 200 && JSON.stringify(viaRoute.j.board.pours[0].votes) === JSON.stringify({ Bill: "down", AJ: "up" }));
+}
+
 check("every answer in this test carried both headers" + (unmarked.size ? ", except: " + [...unmarked].join("; ") : ""), unmarked.size === 0);
 
 // The build stamp: a hash of what a deploy uploads, taken here in a scratch copy of the folder.

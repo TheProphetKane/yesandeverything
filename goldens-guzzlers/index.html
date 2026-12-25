@@ -6,7 +6,7 @@
 <meta name="robots" content="noindex, nofollow">
 <meta name="color-scheme" content="dark">
 <meta name="theme-color" content="#070b17">
-<meta name="gg-build" content="2026-12-24-2130">
+<meta name="gg-build" content="2026-12-25-0745">
 <meta name="description" content="Golden&rsquo;s Guzzlers, the family's annual blind beer tasting: thumbs votes, reveals, standings and awards.">
 <title>Golden&rsquo;s Guzzlers · Beer Tasting Night</title>
 <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
@@ -1290,7 +1290,7 @@ Not quite beer|Hard Kombucha|kombucha
     flush();
   }
   // held stays on this phone and is never posted: the number of a pour started here, and the value a
-  // vote or a guess replaced with the time of the tap.
+  // vote or a guess replaced with the time of the tap. A fix holds the value of each row it changed.
   function send(op, held) {
     op.opId = newOpId();
     if (op.pid && MOVED.has(op.pid)) op.pid = MOVED.get(op.pid);
@@ -1308,7 +1308,7 @@ Not quite beer|Hard Kombucha|kombucha
   // A vote or a guess that waited may have been corrected on another phone since. It is late when the
   // board holds neither the value it replaced nor the one it sets.
   function waited(op) {
-    if ((op.op !== 'vote' && op.op !== 'guess') || !op.held) return false;
+    if (!op.held || (op.op !== 'vote' && op.op !== 'guess' && !(op.op === 'edit' && op.held.was))) return false;
     const age = Date.now() - op.held.at;
     return !(age >= 0 && age < LATE_MS);
   }
@@ -1317,6 +1317,26 @@ Not quite beer|Hard Kombucha|kombucha
     if (!p) return '';
     const has = ((op.op === 'vote' ? p.votes : p.guesses) || {})[op.name] || '';
     return has !== op.held.was && has !== (op.op === 'vote' ? op.v : op.who) ? `${op.name} on pour ${p.n}` : '';
+  }
+  // A fix that waited is set against the board as it stands now. A row another phone has changed since
+  // comes out of the fix and is named in the message on screen, and the rest of the fix still goes. The whole lists it
+  // carries are built again from the board, so a row entered in the meantime is in them.
+  function freshen(op, board) {
+    const p = (board.year || FIRST_YEAR) === op.y && board.pours.find(x => x.id === op.pid);
+    const gone = [];
+    if (!p) return gone;
+    [['votes', 'voteRows'], ['guesses', 'guessRows']].forEach(([k, rk]) => {
+      const rows = op[rk], was = op.held.was[k] || {}, has = p[k] || {};
+      if (!rows) return;
+      Object.keys(rows).forEach(n => {
+        const on = has[n] || '';
+        if (on !== (was[n] || '') && on !== rows[n]) { gone.push(`${n} on pour ${p.n}`); delete rows[n]; }
+      });
+      if (!Object.keys(rows).length) { delete op[rk]; delete op[k]; return; }
+      op[k] = { ...has };
+      Object.keys(rows).forEach(n => { if (rows[n]) op[k][n] = rows[n]; else delete op[k][n]; });
+    });
+    return gone;
   }
   // The board makes one pour of two pulls, so a pour started here can come back without a place on it.
   // The same number means the same beer, and what is waiting moves to the pour the board kept.
@@ -1357,12 +1377,19 @@ Not quite beer|Hard Kombucha|kombucha
             noteState(body);
             latest = body.board;
           }
-          const row = overtaken(sent, latest);
-          if (row) {
-            dropFromOutbox(sent.opId);
-            late.add(row);
-            toast(`Changed on another phone since, so the older entry here was not saved: ${joinNames([...late])}.`);
-            continue;
+          if (sent.op === 'edit') {
+            const gone = freshen(sent, latest);
+            keepOutbox();
+            gone.forEach(row => late.add(row));
+            if (gone.length) toast(`Changed on another phone since, so the older entry here was not saved: ${joinNames([...late])}.`);
+          } else {
+            const row = overtaken(sent, latest);
+            if (row) {
+              dropFromOutbox(sent.opId);
+              late.add(row);
+              toast(`Changed on another phone since, so the older entry here was not saved: ${joinNames([...late])}.`);
+              continue;
+            }
           }
         }
         const { held, ...post } = sent;
@@ -1370,7 +1397,11 @@ Not quite beer|Hard Kombucha|kombucha
           res = await fetch(api(), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(post), cache: 'no-store' });
           body = await res.json().catch(() => null);
         } catch (e) { retry(); return; }
-        if (res.status === 429 || res.status >= 500) { retry(res.status === 429 ? 30000 : 0); return; }
+        // Only the board's own answer settles a change: a board with a yes, an error in words with a no.
+        // Anything else came from the network in between (a sign-in page, a block, a timeout), so the
+        // change waits here and is sent again.
+        const answered = !!body && typeof body === 'object' && (res.ok ? !!body.board : typeof body.error === 'string');
+        if (res.status === 429 || res.status === 408 || res.status >= 500 || !answered) { retry(res.status === 429 ? 30000 : 0); return; }
         dropFromOutbox(sent.opId);
         latest = (body && body.board) || null;
         if (res.ok && sent.op === 'pour' && body && body.changed === false && !body.repeat) placePour(sent, latest);
@@ -1402,11 +1433,21 @@ Not quite beer|Hard Kombucha|kombucha
     if (document.hidden) return;
     lastPoll = Date.now();
     takeStrays();
+    let body;
     try {
       const res = await fetch(api(), { cache: 'no-store' });
       if (!res.ok) throw new Error('status ' + res.status);
-      const body = await res.json();
+      body = await res.json();
       if (!body || !body.board) throw new Error('no board');
+    } catch (e) {
+      // Another open copy is not connected either, so its waiting changes say nothing about it.
+      strays = '';
+      if (!outbox.length) setSync('offline');
+      return;
+    }
+    // The board answered, so a fault from here on is in drawing it. It is logged as that, and the
+    // line at the top goes on saying the board is connected.
+    try {
       noteState(body);
       if (!outbox.length && !flushing) {
         setSync('live');
@@ -1414,9 +1455,7 @@ Not quite beer|Hard Kombucha|kombucha
         if (libStale) loadLibrary();
       }
     } catch (e) {
-      // Another open copy is not connected either, so its waiting changes say nothing about it.
-      strays = '';
-      if (!outbox.length) setSync('offline');
+      console.error('The beer board answered, but drawing it failed:', e);
     }
   }
   // What a viewer can see, so a new revision that changes nothing visible draws nothing.
@@ -2499,18 +2538,28 @@ Not quite beer|Hard Kombucha|kombucha
     UI.editing = null; UI.draft = null; UI.opened = null;
     if (i < 0) { toast('That pour is no longer on the board.'); renderAll(); return; }
     // Only the rows changed here move. A vote or guess that landed while the editor was open stays.
-    const now = S.pours[i], maps = {};
+    // The fix names those rows (voteRows, guessRows), each with its new value or '' for a cleared one,
+    // and the board moves only them. The whole lists go too, for a board from before rows. What each
+    // row replaced is held here, so a fix that waits is set against the board before it is sent.
+    const now = S.pours[i], maps = {}, rows = {}, had = {};
     ['votes', 'guesses'].forEach(k => {
       const from = was[k] || {}, to = d[k] || {};
-      const rows = ROSTER.filter(n => (from[n] || '') !== (to[n] || ''));
-      if (!rows.length) return;
+      const changed = ROSTER.filter(n => (from[n] || '') !== (to[n] || ''));
+      if (!changed.length) return;
+      const rk = k === 'votes' ? 'voteRows' : 'guessRows';
       maps[k] = { ...now[k] };
-      rows.forEach(n => { if (to[n]) maps[k][n] = to[n]; else delete maps[k][n]; });
+      rows[rk] = {};
+      had[k] = {};
+      changed.forEach(n => {
+        had[k][n] = (now[k] || {})[n] || '';
+        rows[rk][n] = to[n] || '';
+        if (to[n]) maps[k][n] = to[n]; else delete maps[k][n];
+      });
     });
     S.pours[i] = { ...now, ...f, revealed: true, ...maps };
     UI.flash = d.id;
     renderAll();
-    send({ op: 'edit', pid: d.id, ...f, ...maps });
+    send({ op: 'edit', pid: d.id, ...f, ...maps, ...rows }, Object.keys(rows).length ? { was: had, at: Date.now() } : null);
     toast(`Pour ${d.n} fixed.`);
     setTimeout(() => { UI.flash = null; }, 1800);
   }
@@ -2858,7 +2907,13 @@ Not quite beer|Hard Kombucha|kombucha
     lib.stash = lib.stash.filter(x => x.id !== sid);
     writeJSON(LIB_KEY, LIB);
     send({ op: 'stash-remove', sid, confirm: 'DELETE' });
-    keepFocus(renderLog);
+    // A form open in the log is left as it is, with what was typed: only the deleted beer's row goes.
+    if (logBusy()) {
+      document.querySelectorAll('#log-body [data-act="stash-remove"]').forEach(b => {
+        const row = b.dataset.sid === sid && b.closest('.log-item');
+        if (row) row.remove();
+      });
+    } else keepFocus(renderLog);
     toast(`${s.name} is out of the stash.`);
   }
   function renderBrand() {
@@ -3022,7 +3077,15 @@ Not quite beer|Hard Kombucha|kombucha
     ADMIN = '';
     adminKept = false;
     try { localStorage.removeItem(ADMIN_KEY); } catch (e) { /* nothing kept */ }
-    keepFocus(() => { renderAdmin(); renderAll(); });
+    keepFocus(() => { renderAdmin(); renderAll(); lockLogButtons(); });
+  }
+  // A form open in the beer log holds the log's redraw back, so once the admin is locked the buttons
+  // only the admin has are taken out where they stand: the stash deletes, the bans, and on a final
+  // night the edits. The form and what was typed in it stay.
+  function lockLogButtons() {
+    if (isAdmin() || !logBusy()) return;
+    const only = '#log-body [data-act="stash-remove"], #log-body [data-act="ban"]' + (S.final ? ', #log-body .star[data-act="log-edit"]' : '');
+    document.querySelectorAll(only).forEach(b => b.remove());
   }
   // The other open copy on this phone locked or unlocked the admin. A form being filled in is left alone.
   function rereadAdmin() {
@@ -3030,7 +3093,7 @@ Not quite beer|Hard Kombucha|kombucha
     if (key === ADMIN) return;
     ADMIN = key;
     adminKept = !!key;
-    keepFocus(() => { renderAdmin(); drawLive(); });
+    keepFocus(() => { renderAdmin(); drawLive(); lockLogButtons(); });
   }
   function renderAdmin() {
     const on = isAdmin();

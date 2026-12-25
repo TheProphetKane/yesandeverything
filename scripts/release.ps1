@@ -198,6 +198,7 @@ try {
         "scripts\robots.selftest.mjs",
         "scripts\rotate-gate-phrase.selftest.mjs",
         "scripts\budget-pages.selftest.mjs",
+        "scripts\release-path.selftest.mjs",
         "workers\gated-docs\src\worker.selftest.mjs"
     )) {
         $full = Join-Path (Split-Path $here -Parent) $t

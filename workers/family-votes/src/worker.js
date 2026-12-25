@@ -135,6 +135,15 @@ export function knownName(entries, viewer) {
   return false;
 }
 
+// One row more or fewer in the tally of names the house plan's log holds, lower case as knownName
+// reads them. A name whose last row leaves the log leaves the tally.
+function planCount(names, entry, by) {
+  const key = entry && entry.name ? entry.name.toLowerCase() : "";
+  if (!key) return;
+  const n = (Object.hasOwn(names, key) ? names[key] : 0) + by;
+  if (n > 0) names[key] = n; else delete names[key];
+}
+
 // The one-line answer older pages and the live checks read: a house is "view" while anyone has
 // it marked to view, otherwise "no" while anyone has it marked no.
 export function summary(votes) {
@@ -410,6 +419,17 @@ export class PlanState {
     this.storage = ctx.storage;
   }
 
+  // How many of the kept log rows carry each name, so a read can tell whether its reader is in the
+  // log without listing every row. Counted once from the whole log, then kept in step by each write.
+  async names() {
+    const kept = await this.storage.get("lognames");
+    if (kept) return kept;
+    const names = {};
+    for (const e of (await this.storage.list({ prefix: "log:" })).values()) planCount(names, e, 1);
+    await this.storage.put("lognames", names);
+    return names;
+  }
+
   // The log carries first names only for a reader whose own name is already in it.
   async view(viewer = "") {
     const jobs = {};
@@ -422,9 +442,12 @@ export class PlanState {
       if (Object.keys(out).length) jobs[k.slice(2)] = out;
       if (rec.at > at) at = rec.at;
     }
-    const logged = [...(await this.storage.list({ prefix: "log:" })).values()];
-    const named = knownName(logged, viewer);
-    const log = logged.slice(-PLAN_LOG_SEND).reverse()
+    const names = await this.names();
+    const want = viewer ? viewer.toLowerCase() : "";
+    const named = !!want && Object.hasOwn(names, want);
+    // Only the rows that are sent are listed, newest first.
+    const recent = [...(await this.storage.list({ prefix: "log:", reverse: true, limit: PLAN_LOG_SEND })).values()];
+    const log = recent
       .map(e => ({ job: e.job, field: e.field, from: e.from, to: e.to, ...(named ? { name: e.name || "" } : {}), at: e.at }));
     return { jobs, at, log, count: all.size };
   }
@@ -477,11 +500,20 @@ export class PlanState {
     await this.storage.put(key, rec);
     if (from !== value) {
       let seq = (await this.storage.get("logseq")) || 0;
-      await this.storage.put("log:" + String(++seq).padStart(10, "0"), { job, field, from, to: value, name, at: now });
+      const row = { job, field, from, to: value, name, at: now };
+      // The tally of names follows the log: one more for this row, one fewer for each row dropped.
+      // With no tally yet, the next read counts it from the whole log.
+      const names = await this.storage.get("lognames");
+      await this.storage.put("log:" + String(++seq).padStart(10, "0"), row);
       await this.storage.put("logseq", seq);
+      if (names) planCount(names, row, 1);
       const logged = await this.storage.list({ prefix: "log:" });
       const extra = logged.size - PLAN_LOG_KEEP;
-      if (extra > 0) for (const k of [...logged.keys()].slice(0, extra)) await this.storage.delete(k);
+      if (extra > 0) for (const k of [...logged.keys()].slice(0, extra)) {
+        await this.storage.delete(k);
+        if (names) planCount(names, logged.get(k), -1);
+      }
+      if (names) await this.storage.put("lognames", names);
     }
     const state = await this.view(name);
     return json({ ok: true, jobs: state.jobs, at: state.at, log: state.log });
@@ -601,6 +633,10 @@ export const BEER_LIB_OPS = new Set(["bringback", "stash-add", "stash-remove", "
 // Live connections: every open phone hears each change the moment it lands.
 export const BEER_LIVE_ROUTE = "/goldens-guzzlers/api/live";
 export const BEER_LIVE_MAX = 300;
+// How many of them one address may hold. Every phone in one house shares one address, and a whole
+// table with the page open twice on each phone fits three times over. One address can no longer
+// take every place.
+export const BEER_LIVE_PER_ADDRESS = 40;
 // The journal keeps every change, newest last; this many stay, about forty nights.
 export const BEER_LOG_KEEP = 20000;
 // A copy of every year goes to the second store this long after a change, and once a day.
@@ -904,6 +940,17 @@ function beerMap(raw, ok) {
   return out;
 }
 
+// The rows a fix names, each with its new value or an empty string for a cleared one, laid over the
+// rows the board holds. A row the fix does not name stays as it is.
+function beerRows(map, raw, ok) {
+  if (!raw || typeof raw !== "object") return;
+  for (const n of BEER_ROSTER) {
+    if (!Object.hasOwn(raw, n)) continue;
+    if (raw[n] === "") delete map[n];
+    else if (ok(raw[n])) map[n] = raw[n];
+  }
+}
+
 // One change applied to the board. Pure, so the self-test can run it on its own. Answers
 // {board, changed} with the new board, or {error} for a change the board refuses. A pull while
 // another pour is still in its coozie changes nothing, so two phones pulling at once make one pour.
@@ -985,8 +1032,13 @@ export function beerApply(board, op, now) {
       if (op.op === "reveal" || op.style !== undefined) p.style = beerText(op.style, 60);
       if (op.op === "reveal" || op.provider !== undefined) p.provider = beerWho(op.provider);
       if (op.op === "edit") {
-        if (op.votes !== undefined) p.votes = beerMap(op.votes, v => BEER_VOTES.has(v));
-        if (op.guesses !== undefined) p.guesses = beerMap(op.guesses, w => BEER_ROSTER.includes(w));
+        // A fix names only the rows it changed (voteRows, guessRows), so one that waited offline cannot
+        // erase a row another phone entered in the meantime. The whole lists it also carries are for a
+        // board from before rows, and a page from before rows sends only those.
+        if (op.voteRows !== undefined) beerRows(p.votes, op.voteRows, v => BEER_VOTES.has(v));
+        else if (op.votes !== undefined) p.votes = beerMap(op.votes, v => BEER_VOTES.has(v));
+        if (op.guessRows !== undefined) beerRows(p.guesses, op.guessRows, w => BEER_ROSTER.includes(w));
+        else if (op.guesses !== undefined) p.guesses = beerMap(op.guesses, w => BEER_ROSTER.includes(w));
       }
       if (!p.revealed) { p.revealed = true; p.revealedAt = now; }
       break;
@@ -1167,11 +1219,18 @@ export class BeerBoard {
   async fetch(request) {
     // A phone opening a live connection. It hears every change from here on.
     if (request.headers.get("Upgrade") === "websocket") {
-      if (typeof WebSocketPair === "undefined") return json({ error: "Live connections are not available here." }, 426);
       if (this.ctx.getWebSockets().length >= BEER_LIVE_MAX) return json({ error: "Too many phones are connected." }, 429);
+      // Each connection carries the address it came from, so the ones from one address can be counted.
+      // A request with no address is not counted against any.
+      const from = callerOf(request.headers.get("cf-connecting-ip"));
+      const tags = from ? ["from:" + from] : [];
+      if (from && this.ctx.getWebSockets(tags[0]).length >= BEER_LIVE_PER_ADDRESS) {
+        return json({ error: "Too many phones are connected from this address." }, 429);
+      }
+      if (typeof WebSocketPair === "undefined") return json({ error: "Live connections are not available here." }, 426);
       const pair = new WebSocketPair();
       const [client, server] = Object.values(pair);
-      this.ctx.acceptWebSocket(server);
+      this.ctx.acceptWebSocket(server, tags);
       return new Response(null, { status: 101, webSocket: client });
     }
     const url = new URL(request.url);
@@ -1237,6 +1296,7 @@ export class BeerBoard {
       try {
         return json({ ok: true, snap, ...(await beerReadLabel(this.env, bytes, type)) });
       } catch (e) {
+        console.error("beer board: the label reader failed:", (e && e.message) || String(e));
         return json({ error: "The label could not be read. Type it in.", snap }, 502);
       }
     }
@@ -1266,7 +1326,10 @@ export class BeerBoard {
       const where = request.headers.get("x-beer-board") === "test" ? "test" : "live";
       try {
         if (this.env && this.env.VOTES && (await this.spendCopies(1))) await this.env.VOTES.put("goldens-guzzlers:" + where + ":photo:" + pid, bytes, { metadata: { type, at: now } });
-      } catch (e) { /* the copy is a spare; the photo itself is stored above */ }
+      } catch (e) {
+        // The copy is a spare; the photo itself is stored above.
+        console.error("beer board: the spare copy of the photo for pour " + pid + " was not written:", (e && e.message) || String(e));
+      }
       const by = beerWho(url.searchParams.get("by"));
       await this.after(by ? { op: "photo", pid, by } : { op: "photo", pid }, now, m, out.board);
       return json({ ...(await this.state(m, out.board)), changed: true });
@@ -1513,8 +1576,8 @@ async function beerRoute(request, env) {
   if (Number(request.headers.get("content-length") || 0) > 4096) {
     return json({ error: "That request is too large." }, 413);
   }
-  let body;
-  try { body = await request.json(); } catch { return json({ error: "That change could not be read." }, 400); }
+  const body = await readSmallJson(request, 4096, "That change could not be read.");
+  if (body instanceof Response) return body;
   if (!body || typeof body !== "object" || Array.isArray(body) || typeof body.op !== "string") {
     return json({ error: "That change could not be read." }, 400);
   }
@@ -1522,12 +1585,15 @@ async function beerRoute(request, env) {
   if (body.opId !== undefined && !(typeof body.opId === "string" && BEER_OP_ID.test(body.opId))) {
     return json({ error: "That change could not be read." }, 400);
   }
-  return beer(env, which).fetch(new Request(inner, {
+  // The admin's key opens both boards, so every try at the password is counted in one place, on the
+  // live board. Counted apart, the test board would give the same guesses a second allowance.
+  const to = body.op === "admin-login" ? "live" : which;
+  return beer(env, to).fetch(new Request(inner, {
     method: "POST",
     headers: {
       "content-type": "application/json",
       "x-client-ip": callerOf(request.headers.get("cf-connecting-ip")),
-      "x-beer-board": which,
+      "x-beer-board": to,
     },
     body: JSON.stringify(body),
   }));
@@ -1558,8 +1624,8 @@ export default {
       return json({ error: "That request is too large." }, 413);
     }
 
-    let body;
-    try { body = await request.json(); } catch { return json({ error: "That vote could not be read." }, 400); }
+    const body = await readSmallJson(request, 2048, "That vote could not be read.");
+    if (body instanceof Response) return body;
 
     const device = cleanDevice(body && body.device);
     if (!device) return json({ error: "This browser could not be identified. Reload the page and try again." }, 400);

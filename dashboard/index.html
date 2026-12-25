@@ -1381,6 +1381,11 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
     // en-US is named, so a reader's own locale cannot print a different separator
     return "$" + (n >= 100 ? Math.round(n).toLocaleString("en-US") : n.toFixed(2));
   }
+  // A plain count for the stats view, with the comma fmtUSD gives its dollars: 18,966 beside $122,805.
+  function fmtCount(n) {
+    if (n == null || !isFinite(n)) return "0";
+    return Math.round(n).toLocaleString("en-US");
+  }
   // Canonical "total input" / "total tokens" for a usage record (a daily bucket or an
   // allTime object). cacheRead is typically ~95%+ of real input under prompt caching, so
   // "input" alone (or "input + output") massively undercounts real usage -- that bug once
@@ -3929,29 +3934,33 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
     // bottom row, full width: sessions · review actions · last collected
     var brow = el("div", { className: "bigstat" });
     brow.style.cssText = "grid-column:1/-1;display:flex;gap:28px;flex-wrap:wrap;";
+    // A cell starts at 120 pixels and shares what is left, and is never narrower than what it
+    // holds: the word private under queued ran out of its cell and met the age beside it. Its
+    // figure stays on one line, so the cell takes the width of the whole figure.
     function mini(label, value, formatter, unit, tip) {
       var d = el("div", { title: tip || "" });
-      d.style.cssText = "flex:1;min-width:120px;";
+      d.style.cssText = "flex:1 0 120px;min-width:min-content;";
       d.appendChild(el("div", { className: "blabel", text: label }));
       var n = el("div", { className: "bnum" });
+      n.style.cssText = "white-space:nowrap;";
       d.appendChild(n);
       if (typeof value === "number") countUp(n, value, formatter, unit);
       else { n.textContent = value; if (unit) n.appendChild(el("span", { className: "unit", text: unit })); }
       brow.appendChild(d);
     }
-    mini("sessions logged", sessions, function (n) { return String(Math.round(n)); }, "", "distinct session logs scanned");
-    mini("review actions open", actionsOpen, function (n) { return String(Math.round(n)); }, "", TIPS.reviewActions);
+    mini("sessions logged", sessions, fmtCount, "", "distinct session logs scanned");
+    mini("review actions open", actionsOpen, fmtCount, "", TIPS.reviewActions);
     var closedS = closedFor(FILTER);
-    if (closedS != null) mini("findings closed", closedS, function (n) { return String(Math.round(n)); }, "", TIPS.closed);
+    if (closedS != null) mini("findings closed", closedS, fmtCount, "", TIPS.closed);
     var oldS = oldestOpenFor(FILTER);
-    if (oldS != null) mini("oldest open finding", oldS, function (n) { return String(Math.round(n)); }, "d", TIPS.oldest);
+    if (oldS != null) mini("oldest open finding", oldS, fmtCount, "d", TIPS.oldest);
     var audS = auditFor(FILTER);
-    if (audS) mini("nightly audit findings", audS.total, function (n) { return String(Math.round(n)); }, "", TIPS.auditFindings);
+    if (audS) mini("nightly audit findings", audS.total, fmtCount, "", TIPS.auditFindings);
     var queuedS = queuedFor(FILTER);
     if (queuePrivate()) mini("queued", "private", null, "", "the work-queue feed has answered private since 2026-08-19");
-    else mini("queued", queuedS != null ? queuedS : 0, function (n) { return String(Math.round(n)); }, "", "work-queue items set for the next sweeps (live)");
+    else mini("queued", queuedS != null ? queuedS : 0, fmtCount, "", "work-queue items set for the next sweeps (live)");
     var waitS = waitingFor(FILTER);
-    if (waitS) mini("waiting on Kane", waitS, function (n) { return String(Math.round(n)); }, "", TIPS.waiting);
+    if (waitS) mini("waiting on Kane", waitS, fmtCount, "", TIPS.waiting);
     mini("last collected", usage && usage.generatedAt ? fmtAgo(usage.generatedAt) : "never", null, "", TIPS.lastCollected);
     grid.appendChild(brow);
     openOverlay("portfolio stats" + (FILTER === "ALL" ? "" : " · " + metaFor(FILTER).tag), grid);

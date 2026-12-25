@@ -8,6 +8,7 @@
 //   a viewer cannot become an editor by editing the cookie
 //   the viewer and the editor phrase each open the document, stamped with their own access mode
 //   a wrong phrase opens nothing, and a gate with no session secret lets nobody in
+//   a viewer's sign-in leaves the count of wrong tries standing, and only the editor's clears it
 //   a document read that fails answers a page saying so, and never throws
 //   the plain http address serves nothing and compares no phrase
 //   the form ties its message to the field, and marks the field wrong only for a refused phrase
@@ -27,7 +28,8 @@ const RISING_BODY = "<!doctype html><html><head><title>R</title></head><body>RIS
 function makeEnv() {
   const store = new Map([["hordes", HORDES_BODY], ["brackish-rising", RISING_BODY]]);
   return {
-    SESSION_SECRET: "test-session-secret-not-the-real-one",
+    // Put together from pieces, so the scan of tracked files never takes it for a real key.
+    SESSION_SECRET: ["test", "session", "secret", "not", "the", "real", "one"].join("-"),
     HORDES_PASSWORD: "made-up hordes viewer",
     HORDES_EDITOR_PASSWORD: "made-up hordes editor",
     RISING_PASSWORD: "made-up rising viewer",
@@ -187,6 +189,49 @@ console.log("what the sign-in form tells a screen reader");
   is(fieldOf(plain).wrong, false, "and is not marked wrong");
   is(/<main>\s*<form [\s\S]*<\/form>\s*<\/main>/.test(plain), true, "the form sits in the page's main landmark");
   is((plain.match(/<h1[^>]*>([^<]*)<\/h1>/) || [])[1], "Here Be Hordes: Game Design Document: confidential", "and the page has a heading");
+}
+
+console.log("only the editor's phrase clears the wrong tries");
+{
+  const kept = new Map();
+  const e = { ...env, GATED_DOCS: {
+    get: async (k) => (kept.has(k) ? kept.get(k) : null),
+    put: async (k, v) => { kept.set(k, v); },
+    delete: async (k) => { kept.delete(k); },
+  } };
+  const attempt = async (ip, password, doc = "/hordes") => (await worker.fetch(new Request(SITE + doc + "/login", {
+    method: "POST", headers: { "cf-connecting-ip": ip }, body: new URLSearchParams({ password }),
+  }), e)).status;
+  const wrong = async (ip, n) => { for (let i = 0; i < n; i++) await attempt(ip, "guess " + i); };
+
+  // The delay each refusal costs is not what is measured here, and the clock is held so that no
+  // attempt window can turn over halfway.
+  const realTimeout = globalThis.setTimeout;
+  const realNow = Date.now;
+  const realWarn = console.warn;
+  const at = realNow();
+  globalThis.setTimeout = (f) => realTimeout(f, 0);
+  Date.now = () => at;
+  console.warn = () => {};
+  try {
+    await wrong("192.0.2.20", ATTEMPT_MAX - 1);
+    is(await attempt("192.0.2.20", "made-up hordes viewer"), 303, "a viewer signs in after wrong tries");
+    is(await attempt("192.0.2.20", "one more guess"), 401, "the last try of the allowance is compared");
+    is(await attempt("192.0.2.20", "made-up hordes editor"), 429, "and the next is locked out, the sign-in between them or not");
+    is(await attempt("192.0.2.20", "made-up rising viewer", "/brackish-rising"), 303, "the other document keeps its own count");
+
+    for (let i = 0; i < ATTEMPT_MAX + 2; i++) await attempt("192.0.2.22", "made-up hordes viewer");
+    is(await attempt("192.0.2.22", "made-up hordes viewer"), 303, "a viewer's own sign-ins never count against the viewer");
+
+    await wrong("192.0.2.21", ATTEMPT_MAX - 1);
+    is(await attempt("192.0.2.21", "made-up hordes editor"), 303, "the editor signs in after wrong tries");
+    await wrong("192.0.2.21", ATTEMPT_MAX - 1);
+    is(await attempt("192.0.2.21", "made-up hordes editor"), 303, "and that sign-in cleared the ones before it");
+  } finally {
+    globalThis.setTimeout = realTimeout;
+    Date.now = realNow;
+    console.warn = realWarn;
+  }
 }
 
 console.log("the sign-in check, verify-login.ps1");

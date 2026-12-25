@@ -12,6 +12,7 @@ import {
   ATTEMPT_MAX, ATTEMPT_WINDOW_S, callerOf, clearFailures, forgiveTry, lockedOut, recordFailure,
   WRITES_A_DAY,
 } from "./attempts.mjs";
+import { readFileSync } from "node:fs";
 
 let failures = 0;
 const ok = (name, cond) => {
@@ -189,6 +190,18 @@ const req = (ip = "203.0.113.7") => new Request("https://example.invalid/x/login
   } finally {
     Date.now = real;
   }
+}
+
+// --- the two gates keep one counter ---------------------------------------------
+// The design documents' gate holds a copy of this counter, because each Worker ships
+// from its own folder. A fix made in one copy and not the other would leave one gate
+// counting by the old rule, so the copies are read here and held equal, byte for byte.
+{
+  const read = (path) => readFileSync(new URL(path, import.meta.url), "utf8").replace(/\r\n/g, "\n");
+  const mine = read("./attempts.mjs");
+  const theirs = read("../../gated-docs/src/attempts.mjs");
+
+  ok("the design documents' counter is this one, byte for byte", mine.length > 0 && mine === theirs);
 }
 
 console.log(failures === 0 ? "\nselftest passed" : `\nselftest FAILED (${failures})`);
