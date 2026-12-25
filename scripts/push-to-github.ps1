@@ -9,9 +9,16 @@
 # everything, which sweeps whatever another session left staged into this
 # commit. Pass -Path when you are shipping a targeted edit:
 #   .\scripts\push-to-github.ps1 -Path status/data/Gnosis.json
+#
+# -Message gives the commit's subject in place of the composed one.
 
 param(
+    # The one parameter that takes a bare value, so a second path typed without a comma is refused.
+    [Parameter(Position = 0)]
     [string[]]$Path = @(),
+    # The commit's subject, which the status page and the dashboard print. A push of status copies
+    # alone keeps the subject the version rule knows, whatever is given here.
+    [string]$Message = "",
     # Commit everything in the index, including whatever another session staged.
     # Required only when the tree is genuinely not yours alone; see the guard below.
     [switch]$All,
@@ -351,6 +358,7 @@ $projectDirs = @($paths | ForEach-Object {
 if ($projectDirs.Count -eq 1) {
     $summary = "yae: update $($projectDirs[0])"
 }
+if (-not [string]::IsNullOrWhiteSpace($Message)) { $summary = $Message.Trim() }
 
 # A push of status copies alone is not a release. This is the subject publish-status.py writes,
 # and scripts/everything-version-skip.json passes over it, so Everything's card keeps naming the
@@ -363,15 +371,22 @@ if (@($paths | Where-Object { $_ -notlike "status/data/*" -and $bookkeeping -not
     $names = @($copies | ForEach-Object { [System.IO.Path]::GetFileNameWithoutExtension($_) })
     if ($names.Count -eq 0) { $names = @("bookkeeping only") }
     $summary = "status: public copies published from canonical ($($names -join ', '))"
+    if (-not [string]::IsNullOrWhiteSpace($Message)) { Write-Host "The message was not used: status copies and bookkeeping alone are not a release." -ForegroundColor Yellow }
 }
 
 Write-Host "Committing: $summary" -ForegroundColor Cyan
-if ($Path.Count -gt 0) {
-    # Pathspec-scoped commit: anything another session staged stays staged.
-    Invoke-Git commit -m $summary "--" @Path
-} else {
-    Invoke-Git commit -m $summary
-}
+# Git reads the subject from a file. Windows PowerShell does not escape a double quote inside an
+# argument, so git would take part of a quoted message for file names.
+$note = [System.IO.Path]::GetTempFileName()
+try {
+    [System.IO.File]::WriteAllText($note, $summary)
+    if ($Path.Count -gt 0) {
+        # Pathspec-scoped commit: anything another session staged stays staged.
+        Invoke-Git commit -F $note "--" @Path
+    } else {
+        Invoke-Git commit -F $note
+    }
+} finally { Remove-Item -LiteralPath $note -Force -ErrorAction SilentlyContinue }
 if ($LASTEXITCODE -ne 0) {
     $code = $LASTEXITCODE
     Write-Host "git commit failed (exit $code)." -ForegroundColor Red

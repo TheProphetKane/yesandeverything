@@ -2,13 +2,17 @@
 //
 //   node scripts/release-order.selftest.mjs
 //
-// The script is read, never run against this repository. One case runs a copy of it in a scratch
-// repository on another branch, with a stand-in for the first thing it would write. The cases
-// are faults the script has had:
+// The script is read, never run against this repository. A copy of it runs in a scratch repository,
+// with a stand-in for the first thing it would write that always stops it there. Two later pieces
+// are lifted out and run alone: the loop over the self-tests, on made-up ones, and the push. The
+// cases are faults the script has had:
 //   1. a release that could not ship was found out at the push, after its commit;
 //   2. a failed live build check ended the script before the design documents were checked;
 //   3. a missing gate check printed nothing;
-//   4. a file already staged was found only at the push, after the release had rewritten its own files.
+//   4. a file already staged was found only at the push, after the release had rewritten its own files;
+//   5. a comment gave the push the wrong step number, and three stood above a step they do not explain;
+//   6. a self-test that failed stopped the release with what it had printed thrown away;
+//   7. the release took no message, so its commit said only how many files moved.
 
 import { spawnSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -36,6 +40,14 @@ const gateBlock = code.slice(at("$gateCheck = "), live);
 check(/\n\} else \{\n[^\n]*did not run[^\n]*verify\.ps1 is missing[^\n]*-ForegroundColor Red/.test(gateBlock), "a missing verify.ps1 prints a red line");
 check(!/\b(throw|exit)\b/.test(gateBlock), "the gate check warns and never ends the release");
 
+// The first code line under each comment that gives a reason is the heading of the step it explains.
+const under = (mark) => (text.split(mark)[1] || "").split("\n").slice(1).find((l) => !/^\s*#/.test(l)) || "";
+for (const [mark, step] of [["architecture-01", "2.3"], ["security-02", "2.4"], ["security-03", "2.5"]]) {
+  check(under(mark).includes(`==== Step ${step}/6`), `the reason marked ${mark} stands right above step ${step}`);
+}
+const pushStep = (code.match(/==== Step (\d)\/6: push /) || [])[1];
+check([...text.matchAll(/Step ([\d.]+) push/g)].every((m) => m[1] === pushStep), `a comment that names the push's step says ${pushStep}`);
+
 const scratch = mkdtempSync(join(tmpdir(), "hub-release-order-"));
 try {
   const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(GIT_|YAE_ALLOW)/i.test(k)));
@@ -49,13 +61,14 @@ try {
   git("config", "user.email", "t@example.invalid");
   git("config", "commit.gpgsign", "false");
   git("remote", "add", "origin", origin);
-  for (const f of ["release.ps1", "push-to-github.ps1", "git-guard.ps1"]) copyFileSync(join(here, f), join(dir, "scripts", f));
+  for (const f of ["release.ps1", "push-to-github.ps1", "git-guard.ps1", "check-secret-exposure.ps1"]) copyFileSync(join(here, f), join(dir, "scripts", f));
   // The stand-in marks that the release got this far, then fails, so no case goes further.
   writeFileSync(join(dir, "scripts", "hooks", "install-hooks.py"), "import pathlib, sys\npathlib.Path(__file__).with_name('reached').write_text('x')\nsys.exit(1)\n");
   git("add", "-A");
   git("commit", "-qm", "base");
   git("push", "-q", "origin", "main");
-  const release = (...a) => run("powershell", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", join(dir, "scripts", "release.ps1"), ...a]);
+  const script = (file, ...a) => run("powershell", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", file, ...a]);
+  const release = (...a) => script(join(dir, "scripts", "release.ps1"), ...a);
   const reached = join(dir, "scripts", "hooks", "reached");
 
   git("checkout", "-q", "-b", "feature");
@@ -70,11 +83,41 @@ try {
   check(scoped.status === 1 && existsSync(reached), "a scoped release over a staged file goes on to its first step\n" + scoped.stdout + scoped.stderr);
   rmSync(reached, { force: true });
   git("rm", "-q", "--cached", "other.txt");
+  const loose = release("scripts", "other.txt");
+  check(loose.status !== 0 && !existsSync(reached), "a second path typed without a comma stops the release before it writes\n" + loose.stdout + loose.stderr);
   const allowed = release();
   check(allowed.status === 1 && existsSync(reached), "a release on main in the main folder goes on to its first step\n" + allowed.stdout + allowed.stderr);
+
+  // Each piece runs under the release's own parameters, with the scripts folder it is given.
+  const lift = (pattern) => (text.match(pattern) || ["", ""])[1];
+  const params = lift(/^(param\([\s\S]*?^\))$/m);
+  const loop = lift(/^( {4}foreach \(\$t in @\([\s\S]*?^ {4}\)\) \{[\s\S]*?^ {4}\})$/m);
+  const ship = lift(/Step 5\/6[^\n]*\n([\s\S]*?^ {4}\})$/m);
+  check(params && loop && ship, "the parameters, the self-test loop, and the push are found in release.ps1");
+  const piece = (name, folder, body) => {
+    writeFileSync(join(scratch, name), `${params}\n$ErrorActionPreference = "Stop"\n$here = '${folder}'\n$ownWrite = @()\n${body}\nexit $LASTEXITCODE\n`);
+    return (...a) => script(join(scratch, name), ...a);
+  };
+
+  const made = join(scratch, "made-up", "scripts");
+  mkdirSync(made, { recursive: true });
+  writeFileSync(join(made, "full.selftest.mjs"), 'console.log("  ok    every jar is full");\n');
+  writeFileSync(join(made, "lids.selftest.mjs"), 'console.log("  FAIL  one jar has no lid");\nprocess.exit(1);\n');
+  const list = '@("scripts\\full.selftest.mjs", "scripts\\lids.selftest.mjs", "scripts\\full.selftest.mjs")';
+  const stopped = piece("loop.ps1", made, loop.replace(/@\([\s\S]*?^ {4}\)/m, () => list))();
+  check(stopped.status === 1 && /FAIL {2}one jar has no lid\s+Aborting release: scripts\\lids\.selftest\.mjs failed/.test(stopped.stdout), "what a failed self-test printed is shown above the line that names it\n" + stopped.stdout + stopped.stderr);
+  check(stopped.stdout.split("scripts\\full.selftest.mjs").length === 2 && !/every jar is full/.test(stopped.stdout), "a self-test that passes takes one line, and none runs after a failure\n" + stopped.stdout + stopped.stderr);
+
+  const push5 = piece("push.ps1", join(dir, "scripts"), ship);
+  const subject = () => run("git", ["-C", origin, "log", "-1", "--format=%s", "main"]).stdout.trim();
+  for (const [given, ...scope] of [['Beer board: the "late pour" list opens by itself'], ["Notes: the second draft", "-Path", "notes.txt"]]) {
+    writeFileSync(join(dir, "notes.txt"), given + "\n");
+    const shipped = push5("-Message", given, ...scope);
+    check(shipped.status === 0 && subject() === given, `the message is the commit's subject on the origin${scope.length ? " under -Path" : ""}, got "${subject()}"\n` + shipped.stdout + shipped.stderr);
+  }
 } finally {
   rmSync(scratch, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
 }
 
-console.log(failed ? `${failed} fault(s) in the release order` : "  ok    the release checks that it can ship first, and reads the gate before the live build check");
+console.log(failed ? `${failed} fault(s) in the release order` : "  ok    the release checks that it can ship first, shows what a failed self-test printed, sends its message, and reads the gate before the live build check");
 process.exit(failed ? 1 : 0);

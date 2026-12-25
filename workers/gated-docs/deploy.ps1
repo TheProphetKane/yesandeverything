@@ -4,9 +4,10 @@
 # deployed by a hand-typed wrangler line with the token set by hand, and the fix in dd235f13
 # (wrong guesses counted per connection) sat undeployed for that reason.
 #
-# Order: the attempt counter's self-test and the gate's own, the deploy, then verify.ps1 against
-# the live site, which proves strangers are kept out, and verify-login.ps1, which proves the right
-# phrases still open both documents. The second is skipped on a machine with no phrases file.
+# Order: the self-tests of the attempt counter, the gate, and the phrases setup.ps1 makes, then the
+# deploy, then verify.ps1 against the live site, which proves strangers are kept out, and
+# verify-login.ps1, which proves the right phrases still open both documents. The last one is
+# skipped on a machine with no phrases file.
 # A failed self-test deploys nothing. A failed live check exits 1 with the gate shipped, so
 # read its FAIL lines at once.
 $ErrorActionPreference = "Stop"
@@ -25,6 +26,8 @@ Write-Host "==== self-test ====" -ForegroundColor Magenta
 if ($LASTEXITCODE -ne 0) { Write-Host "self-test failed; nothing deployed." -ForegroundColor Red; exit 1 }
 & node src/worker.selftest.mjs
 if ($LASTEXITCODE -ne 0) { Write-Host "gate self-test failed; nothing deployed." -ForegroundColor Red; exit 1 }
+& node setup.selftest.mjs
+if ($LASTEXITCODE -ne 0) { Write-Host "phrase self-test failed; nothing deployed." -ForegroundColor Red; exit 1 }
 
 Write-Host "==== deploy ====" -ForegroundColor Magenta
 $ErrorActionPreference = "Continue"

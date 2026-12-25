@@ -1,6 +1,8 @@
 # release.ps1
-# One-stop release for YesAndEverything (umbrella static site).
-# Equivalent to running push-to-github.ps1 then discord-notify.ps1.
+# One-stop release for YesAndEverything (umbrella static site). The checks and the self-tests run
+# first, and a failure there stops it before anything is committed. Then push-to-github.ps1 commits
+# and pushes, discord-notify.ps1 runs (it posts nothing without a webhook file, and there is none),
+# and the last checks read the live site.
 #
 # Usage from the YaE repo root:
 #   .\scripts\release.ps1
@@ -12,13 +14,21 @@
 # release almost always carries someone else's work:
 #   .\scripts\release.ps1 -Path status/data/Gnosis.json
 #
+# -Message is the commit's subject. Without it the push script composes one from the changed paths,
+# and most of those say only how many files moved. The status page and the dashboard both print the
+# newest subject, so write it for a stranger to read:
+#   .\scripts\release.ps1 -Message "Homepage: the search box keeps what you typed"
+#
 # Note: HBH's publish-gdd.ps1 already pushes to this repo from the HBH
 # side. THIS script is for direct YaE edits (landing-page changes, new
 # project cards, apothecary mirror updates that didn't come from
-# X:\YesAndApothecary\deploy.ps1, etc).
+# X:\YesAndApothecary\scripts\release.ps1, etc).
 
 param(
-    [string[]]$Path = @()
+    # The one parameter that takes a bare value, so a second path typed without a comma is refused.
+    [Parameter(Position = 0)]
+    [string[]]$Path = @(),
+    [string]$Message = ""
 )
 
 $ErrorActionPreference = "Stop"
@@ -102,25 +112,13 @@ try {
 
     # Step 2 is itself a writer, so re-run the guard over its output. Checking
     # only before the write let a corrupt JSON written in Step 2 sail into the
-    # Step 3 push and onto the live dashboard.
+    # Step 5 push and onto the live dashboard.
     & (Join-Path $here "check-status-json.ps1")
     if ($LASTEXITCODE -ne 0) {
         Write-Host "Aborting release: the Step 2 status write produced corrupt JSON." -ForegroundColor Red
         exit 1
     }
 
-    # The Worker self-tests. They run offline against stand-in stores, they take
-    # under a second each, and nothing else ran them: the gate attempt counter
-    # (security-03) and the Guardian's session rules would both have shipped
-    # unexercised. A gate is the last place to find out a test was never run.
-    # security-02: the work queue came off every public surface on 2026-08-19 and
-    # the endpoint answers a private sentinel instead of 404ing. Nothing checked
-    # that it holds, and the way it stops holding is quiet: a collector change
-    # writes rows to the public key and every card still renders normally.
-    # architecture-01: data/projects.json is the one registry, and the two
-    # browser pages carry stamped copies of it because this site has no build
-    # step and every page is self-contained. A stamped copy that drifted is a
-    # page back to being hand-kept, which is what the finding was about.
     # The Pages workflow stamps live versions into the artifact only; nothing wrote them back, so the
     # committed pills sat at v0.71.0 and v0.3.635 from 2026-09-23 until 2026-11-26. Stamp here, so the
     # commit carries current pills, then fail on any pill that still differs from the canonical status file.
@@ -134,6 +132,10 @@ try {
     & python (Join-Path $here "check-public-pills.py")
     if ($LASTEXITCODE -ne 0) { Write-Host "Aborting release: a public version pill differs from its status file." -ForegroundColor Red; exit 1 }
 
+    # architecture-01: data/projects.json is the one registry, and the two
+    # browser pages carry stamped copies of it because this site has no build
+    # step and every page is self-contained. A stamped copy that drifted is a
+    # page back to being hand-kept, which is what the finding was about.
     Write-Host "==== Step 2.3/6: project registry ====" -ForegroundColor Magenta
     & node (Join-Path $here "stamp-project-registry.mjs") --check
     if ($LASTEXITCODE -ne 0) {
@@ -141,6 +143,10 @@ try {
         exit 1
     }
 
+    # security-02: the work queue came off every public surface on 2026-08-19 and
+    # the endpoint answers a private sentinel instead of 404ing. Nothing checked
+    # that it holds, and the way it stops holding is quiet: a collector change
+    # writes rows to the public key and every card still renders normally.
     Write-Host "==== Step 2.4/6: queue privacy ====" -ForegroundColor Magenta
     & (Join-Path $here "check-queue-privacy.ps1")
     if ($LASTEXITCODE -ne 0) {
@@ -148,6 +154,10 @@ try {
         exit 1
     }
 
+    # The Worker self-tests on this list run offline against stand-in stores, and
+    # nothing else ran them: the gate attempt counter (security-03) and the
+    # Guardian's session rules would both have shipped unexercised. A gate is the
+    # last place to find out a test was never run.
     Write-Host "==== Step 2.5/6: self-tests ====" -ForegroundColor Magenta
     foreach ($t in @(
         "dashboard-api\worker.selftest.mjs",
@@ -200,9 +210,11 @@ try {
             exit 1
         }
         $runner = $(if ($t -like "*.py") { "python" } else { "node" })
-        & $runner $full | Out-Null
+        # Kept back while a test passes and printed when it fails, so the failed check is named here.
+        $said = & $runner $full
         if ($LASTEXITCODE -ne 0) {
-            Write-Host "Aborting release: $t failed. Re-run it to see which check." -ForegroundColor Red
+            foreach ($line in $said) { Write-Host $line }
+            Write-Host "Aborting release: $t failed. What it printed is above." -ForegroundColor Red
             exit 1
         }
         Write-Host ("  ok  " + $t) -ForegroundColor Green
@@ -295,9 +307,9 @@ try {
     Write-Host "==== Step 5/6: push YaE to GitHub ====" -ForegroundColor Magenta
     if ($Path.Count -gt 0) {
         Write-Host "Scoped to: $($Path -join ', ')" -ForegroundColor DarkGray
-        & (Join-Path $here "push-to-github.ps1") -Path $Path -OwnWrite $ownWrite
+        & (Join-Path $here "push-to-github.ps1") -Message $Message -Path $Path -OwnWrite $ownWrite
     } else {
-        & (Join-Path $here "push-to-github.ps1") -OwnWrite $ownWrite
+        & (Join-Path $here "push-to-github.ps1") -Message $Message -OwnWrite $ownWrite
     }
     if ($LASTEXITCODE -ne 0) {
         Write-Host "push-to-github.ps1 exited $LASTEXITCODE." -ForegroundColor Red

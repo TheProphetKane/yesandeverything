@@ -59,8 +59,10 @@ if ($cfg -match 'REPLACE_WITH_NAMESPACE_ID') {
 Write-Host ""
 Write-Host "==== 2/4: access phrases ====" -ForegroundColor Magenta
 
-# Readable rather than random noise: these get typed by a person and read over a message. Four
-# words out of a wide list beats a short random string for both strength and usability.
+# Four words, then a random group. The words are there because a person types a phrase and reads it
+# over a message. They hold little back: the list is short and public. What stops a guesser is the
+# group, ten characters from an alphabet of 32, which is 50 bits. That alphabet leaves out 0, 1, l,
+# and o, because each is easily taken for another. Pinned by setup.selftest.mjs, which deploy.ps1 runs.
 $words = @(
   'anchor','basalt','cinder','driftwood','ember','fathom','granite','harbour','ironwood','jetty',
   'kelp','lantern','marrow','nettle','obsidian','pewter','quarry','rampart','sable','tallow',
@@ -68,12 +70,16 @@ $words = @(
   'hollow','inlet','kestrel','lodestone','mistral','nadir','outcrop','pitch','quill','ridge',
   'saltmarsh','thicket','umber','verge','windlass','abyss','beacon','cairn','delta','estuary'
 )
+$alphabet = 'abcdefghijkmnpqrstuvwxyz23456789'
 function New-Phrase {
     $rng = [System.Security.Cryptography.RandomNumberGenerator]::Create()
     $picked = for ($i = 0; $i -lt 4; $i++) {
         $b = [byte[]]::new(4); $rng.GetBytes($b)
         $words[[BitConverter]::ToUInt32($b, 0) % $words.Length]
     }
+    # One byte for each character. 32 divides 256, so no character is likelier than another.
+    $b = [byte[]]::new(10); $rng.GetBytes($b)
+    $picked += -join ($b | ForEach-Object { $alphabet[$_ % $alphabet.Length] })
     ($picked -join '-')
 }
 function New-Key32 {

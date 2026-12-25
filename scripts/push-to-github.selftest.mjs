@@ -21,7 +21,8 @@
 //  12. a file already staged was refused only after the release had rewritten its own files, and a
 //      run stopped after its own staging left the whole tree staged;
 //  13. an edit to a tracked file with secret in its name needed an override, and that override let
-//      a key inside any staged file through too.
+//      a key inside any staged file through too;
+//  14. no run took a message, so a release's commit said only how many files moved.
 
 import { spawnSync } from "node:child_process";
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -403,6 +404,29 @@ try {
     r.write("server.pem", "plainer\n");
     out = r.push();
     check(out.status === 1 && /filename: server\.pem/.test(out.stdout), "an edit to a tracked key file is still refused", out);
+  }
+
+  // ---- 13. the message a run is given ---------------------------------------------------------
+  {
+    const r = makeRepo("message");
+    const sent = (what, want, o) => check(o.status === 0 && r.remote() === r.head() && r.subject() === want, `${what}, got "${r.subject()}"`, o);
+    const given = 'Beer board: the "late pour" list opens, and the caf\u00e9 card keeps its caption';
+    r.write("notes.txt", "one\n");
+    sent("a message is the subject, with its quotes and its accent", given, r.push("-Message", given));
+    r.write("notes.txt", "two\n");
+    r.write("other.txt", "not in the scope\n");
+    sent("a scoped run takes one too", "Notes: the second draft", r.push("-Path", "notes.txt", "-Message", " Notes: the second draft "));
+    check(r.git("status", "--porcelain").stdout.trim() === "?? other.txt", "a scoped run with a message commits only what the scope names");
+    r.write("notes.txt", "three\n");
+    sent("a blank message leaves the composed subject", "yae: update 1 file", r.push("-Path", "notes.txt", "-Message", " "));
+    r.write("status/data/Everything.json", "{}\n");
+    let out = r.push("-Path", "status/data/Everything.json", "-Message", "One card reads right");
+    sent("a status copy alone keeps the subject the version rule passes over", "status: public copies published from canonical (Everything)", out);
+    check(/The message was not used/.test(out.stdout), "that run says the message was not used", out);
+    r.write("notes.txt", "four\n");
+    const head = r.head();
+    out = r.push("notes.txt", "other.txt");
+    check(out.status !== 0 && out.status !== null && r.head() === head && r.staged() === "", "a second path typed without a comma is refused, not taken for the message", out);
   }
 } finally {
   rmSync(scratch, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
