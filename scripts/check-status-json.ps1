@@ -9,6 +9,13 @@
 # project in data/projects.json that should have a card and does not. queue.json is
 # optional, because the repository does not track it.
 #
+# Nothing private may ship from the two folders. A card fails unless data/projects.json
+# lists its project without usageOnly, and a queue.json fails unless it is the private
+# sentinel. Either may still stand here when git ignores the file and does not track it.
+#
+# With -UsageOnly it reads usage.json and usage-today.json and no other data file. The data
+# sync runs that before its commit, so a payload this guard refuses never reaches main.
+#
 # Two rules look at what the figures say. Every name on the withheld list of usage.json
 # must be a project that file holds. The totals of backfill.json must fall in the band of
 # dollars per million tokens that a count of all four token parts gives.
@@ -34,7 +41,9 @@
 
 param(
   # The file workers/gated-docs/install-secrets.ps1 installs the phrases from.
-  [string]$PhraseFile = 'X:\.secrets\YesAndEverything\gated-docs-access.txt'
+  [string]$PhraseFile = 'X:\.secrets\YesAndEverything\gated-docs-access.txt',
+  # Hold usage.json and usage-today.json to their rules, and read no other data file.
+  [switch]$UsageOnly
 )
 
 $ErrorActionPreference = "Stop"
@@ -113,17 +122,36 @@ Get-ChildItem "dashboard\data\health-trend.json" -ErrorAction SilentlyContinue |
   $targets += [PSCustomObject]@{ File = $_; IsStatusCard = $false }
 }
 
+# The files this run needs. With -UsageOnly they are also the only ones it checks.
+$required = @("usage.json", "usage-today.json")
+if ($UsageOnly) { $targets = @($targets | Where-Object { -not $_.IsStatusCard -and $required -contains $_.File.Name }) }
+else { $required += @("backfill.json", "health-trend.json") }
+
 # The listings above hide their own errors, so an empty tree used to pass as clean.
 $cardCount = @($targets | Where-Object { $_.IsStatusCard }).Count
-if ($cardCount -eq 0) { $bad += "status/data: no status card found, so nothing was checked" }
-foreach ($required in @("usage.json", "usage-today.json", "backfill.json", "health-trend.json")) {
-  if (-not (Test-Path -LiteralPath "dashboard/data/$required" -PathType Leaf)) { $bad += "dashboard/data/${required}: missing" }
+if ($cardCount -eq 0 -and -not $UsageOnly) { $bad += "status/data: no status card found, so nothing was checked" }
+foreach ($file in $required) {
+  if (-not (Test-Path -LiteralPath "dashboard/data/$file" -PathType Leaf)) { $bad += "dashboard/data/${file}: missing" }
 }
 
-# Every project in the registry has a status card, except one that reports usage only.
+# The files in the two folders that git ignores and does not track. The release machine keeps a
+# few, for the dashboard it serves itself. Every other file there ships, because a release adds
+# what is new and the deploy copies what is tracked. Only this folder's own repository is asked,
+# because one around it may ignore the whole folder. If git cannot answer, the list stays empty
+# and the two rules below judge every file.
 $registry = $null
-try { $registry = Get-Content -LiteralPath "data/projects.json" -Raw -Encoding utf8 | ConvertFrom-Json }
-catch { $bad += "data/projects.json: could not be read, so missing cards were not looked for: $($_.Exception.Message)" }
+$ignored  = @()
+if (-not $UsageOnly) {
+  . (Join-Path $PSScriptRoot "git-guard.ps1")
+  $ignored = @(Invoke-Git --git-dir=.git ls-files --others --ignored --exclude-standard status/data dashboard/data)
+  if ($LASTEXITCODE -ne 0) { Write-Host "WARN: git could not say which files it ignores here, so every file is judged as one that ships." -ForegroundColor Yellow }
+
+  try { $registry = Get-Content -LiteralPath "data/projects.json" -Raw -Encoding utf8 | ConvertFrom-Json }
+  catch { $bad += "data/projects.json: could not be read, so missing cards were not looked for: $($_.Exception.Message)" }
+}
+
+# Every project in the registry has a status card, except one that reports usage only, and no
+# other card ships. A private project's card did until 2026-08-19, with its review findings in it.
 if ($registry) {
   $listed = @($registry.projects | Where-Object { $_ -and $_.id })
   if ($listed.Count -eq 0) { $bad += "data/projects.json: lists no project, so missing cards were not looked for" }
@@ -131,6 +159,21 @@ if ($registry) {
     if (-not $p.usageOnly -and -not (Test-Path -LiteralPath "status/data/$($p.id).json" -PathType Leaf)) {
       $bad += "status/data/$($p.id).json: missing, and data/projects.json lists the project without usageOnly"
     }
+  }
+  $carded = @($listed | Where-Object { -not $_.usageOnly } | ForEach-Object { "$($_.id).json" })
+  foreach ($card in @($targets | Where-Object { $_.IsStatusCard } | ForEach-Object { $_.File.Name })) {
+    if ($carded -notcontains $card -and $ignored -notcontains "status/data/$card") {
+      $bad += "status/data/${card}: would ship, and data/projects.json gives no project of that name a public card (delete the file, or register the project without usageOnly)"
+    }
+  }
+}
+
+# The work queue has been private since 2026-08-19, and one line in .gitignore is all that keeps
+# this copy of it here. The live feed answers a sentinel in its place, so that alone may ship.
+$queuePath = "dashboard/data/queue.json"
+if (-not $UsageOnly -and $ignored -notcontains $queuePath -and (Test-Path -LiteralPath $queuePath -PathType Leaf)) {
+  if (((Get-Content -LiteralPath $queuePath -Raw -Encoding utf8) -replace '\s', '') -cne '{"private":true}') {
+    $bad += "${queuePath}: would ship, and it is not the private sentinel (the work queue is private: git rm --cached the file, and keep its line in .gitignore)"
   }
 }
 
@@ -281,7 +324,7 @@ else {
       Write-Host "WARN: the phrases file gave no usable phrase for: $($unread -join ', ')." -ForegroundColor Yellow
     }
     foreach ($folder in @("status\data", "dashboard\data")) {
-      Get-ChildItem "$folder\*.json" -ErrorAction SilentlyContinue | ForEach-Object {
+      Get-ChildItem "$folder\*.json" -ErrorAction SilentlyContinue | Where-Object { -not $UsageOnly -or $required -contains $_.Name } | ForEach-Object {
         $text = [System.IO.File]::ReadAllText($_.FullName)
         foreach ($s in $needles) {
           if ($text.Contains($s)) {
@@ -306,18 +349,19 @@ else {
 # of atRiskProjects and stalledProjects. Same roster _redact_constellation() in
 # project-status.py uses, kept in sync by hand since it lives in the other repo.
 $PrivateRoster = @("skylight", "counselor", "kounselor", "guardian", "coiledguardian", "signalrd", "architecture")
-$usagePath = Join-Path (Get-Location) "dashboard\data\usage.json"
+$usagePath = "dashboard/data/usage.json"
 if (Test-Path -LiteralPath $usagePath) {
   $usageDoc = $null
   try { $usageDoc = Get-Content -LiteralPath $usagePath -Raw -Encoding utf8 | ConvertFrom-Json } catch { $usageDoc = $null }
   if ($usageDoc) {
-    if ($usageDoc.projects) {
-      foreach ($projName in @($usageDoc.projects.PSObject.Properties.Name)) {
-        if ($PrivateRoster -contains $projName.ToLowerInvariant()) {
-          $entry = $usageDoc.projects.$projName
-          if ($entry -and $entry.PSObject.Properties.Name -contains "daily" -and @($entry.daily).Count -gt 0) {
-            $bad += "usage.json: projects.$projName.daily carries $(@($entry.daily).Count) row(s) of a private project's day-by-day spend (security-01: drop the daily[] array for private-roster projects)"
-          }
+    $feedNames = @()
+    if ($usageDoc.projects) { $feedNames = @($usageDoc.projects.PSObject.Properties | ForEach-Object { $_.Name }) }
+    if ($feedNames.Count -eq 0) { $bad += "usage.json: lists no project, so it would put an empty board in place of the last good one" }
+    foreach ($projName in $feedNames) {
+      if ($PrivateRoster -contains $projName.ToLowerInvariant()) {
+        $entry = $usageDoc.projects.$projName
+        if ($entry -and $entry.PSObject.Properties.Name -contains "daily" -and @($entry.daily).Count -gt 0) {
+          $bad += "usage.json: projects.$projName.daily carries $(@($entry.daily).Count) row(s) of a private project's day-by-day spend (security-01: drop the daily[] array for private-roster projects)"
         }
       }
     }
@@ -331,8 +375,6 @@ if (Test-Path -LiteralPath $usagePath) {
     # The withheld list tells the dashboard which projects in this feed ship no daily rows.
     # A name the feed does not hold has no reader, and it publishes a project the collector
     # left out on purpose. Case counts, because the dashboard looks names up exactly.
-    $feedNames = @()
-    if ($usageDoc.projects) { $feedNames = @($usageDoc.projects.PSObject.Properties | ForEach-Object { $_.Name }) }
     $strays = @($usageDoc.dailyCurvesWithheld | Where-Object { $_ -and ($feedNames -cnotcontains $_) })
     if ($strays.Count -gt 0) {
       $bad += "usage.json: dailyCurvesWithheld names $($strays -join ', '), and the feed holds no such project (the collector must leave out of this list what it leaves out of the feed)"
@@ -345,7 +387,7 @@ if (Test-Path -LiteralPath $usagePath) {
 # has no reader in the one-day summary. That is a warning only: the collector still writes such
 # names on the local machine, so a failure would stop every release. The sync workflow leaves
 # them out, but a release that commits the local copy publishes them until the next sync.
-foreach ($file in @("usage-today.json", "backfill.json")) {
+foreach ($file in @("usage-today.json", "backfill.json" | Where-Object { $required -contains $_ })) {
   $doc = $null
   # A file that is missing or does not parse has already failed above.
   try { $doc = Get-Content -LiteralPath "dashboard/data/$file" -Raw -Encoding utf8 | ConvertFrom-Json } catch { $doc = $null }
@@ -373,7 +415,9 @@ $BackfillFloor   = 0.5
 $BackfillCeiling = 5.0
 $backfillDoc = $null
 # A file that is missing or does not parse has already failed above.
-try { $backfillDoc = Get-Content -LiteralPath "dashboard/data/backfill.json" -Raw -Encoding utf8 | ConvertFrom-Json } catch { $backfillDoc = $null }
+if (-not $UsageOnly) {
+  try { $backfillDoc = Get-Content -LiteralPath "dashboard/data/backfill.json" -Raw -Encoding utf8 | ConvertFrom-Json } catch { $backfillDoc = $null }
+}
 if ($backfillDoc) {
   $estTokens = $backfillDoc.totals.estTokens -as [double]
   $estCost   = $backfillDoc.totals.estCostUSD -as [double]
@@ -398,9 +442,13 @@ if ($healed.Count -gt 0) {
 if ($bad.Count -gt 0) {
   Write-Host "FAIL: dashboard JSON is corrupt, missing or carries what it should not:" -ForegroundColor Red
   $bad | ForEach-Object { Write-Host "  $_" -ForegroundColor Red }
-  Write-Host "Restore the last good version (git show HEAD:status/data/<file>) before releasing." -ForegroundColor Yellow
+  if (-not $UsageOnly) { Write-Host "Restore the last good version (git show HEAD:status/data/<file>) before releasing." -ForegroundColor Yellow }
   exit 1
 }
 
+if ($UsageOnly) {
+  Write-Host "usage.json and usage-today.json pass. No other data file was read." -ForegroundColor Green
+  exit 0
+}
 Write-Host "All status/data JSONs parse clean ($cardCount status cards, $($targets.Count) files)." -ForegroundColor Green
 exit 0

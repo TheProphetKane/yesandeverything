@@ -5,9 +5,10 @@
 // Copies the script into a temp tree with one status card. A damaged health-trend.json once read
 // as an empty series, and the run then wrote a single day over ninety. A finding's age is pinned
 // too: it once read one day too high on a row written after noon. A card that could not be read once
-// dropped its project from the day's row without a word.
+// dropped its project from the day's row without a word. The actions of every workflow are held to
+// a pinned commit at the end.
 
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, copyFileSync, rmSync, existsSync, chmodSync } from "node:fs";
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, copyFileSync, rmSync, existsSync, chmodSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -182,7 +183,7 @@ print(json.dumps({
       writeFileSync(join(dir, "answers.txt"), answers.join("\n") + "\n");
       writeFileSync(join(dir, "output.txt"), "");
       const curl = `curl() {
-  local a; a=$(head -n 1 answers.txt); sed -i 1d answers.txt; echo x >> calls.txt
+  local a; a=$(head -n 1 answers.txt); sed -i 1d answers.txt; echo "$*" >> calls.txt
   if [ "$a" = cut ]; then printf '{"generatedAt"' > live.json; printf 200; return 18; fi
   if [ "$a" = 200 ]; then printf '{"generatedAt":"new"}' > live.json; else printf 'refused' > live.json; fi
   printf '%s' "$a"
@@ -190,7 +191,8 @@ print(json.dumps({
 `;
       const r = sh(dir, curl + script(steps[fetchAt]).replaceAll("/tmp/usage.json", "live.json"));
       const read = (p) => (existsSync(join(dir, p)) ? readFileSync(join(dir, p), "utf8") : "");
-      return { ...r, usage: read("dashboard/data/usage.json"), output: read("output.txt").trim(), calls: read("calls.txt").split("x").length - 1 };
+      const lines = read("calls.txt").split("\n").slice(0, -1);
+      return { ...r, usage: read("dashboard/data/usage.json"), output: read("output.txt").trim(), calls: lines.length, lines };
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -206,6 +208,43 @@ print(json.dumps({
   ok(fetchAt >= 0 && /\n        id: fetch\n/.test(steps[fetchAt]) && refusal > publish && refusal === red - 1,
     "the refused fetch turns the run red after the health row is out, just before the health failure step");
   ok(refusal >= 0 && sh(HERE, script(steps[refusal])).status === 1, "the refused fetch's own step exits 1");
+
+  // An endpoint can take the call and never answer. With no limit the job would wait out the six hours GitHub allows it.
+  const waits = no.lines.map((l) => Number((l.match(/--max-time (\d+)/) || [])[1]));
+  const limit = Number((yml.match(/\n    timeout-minutes: (\d+)\n/) || [])[1]);
+  ok(waits.length === 3 && waits.every((s) => s > 0), "every try at the endpoint gives up by itself", no.lines.join(" | "));
+  ok(limit * 60 > waits[0] * 3 + 20 && limit <= 60, "the job has a time limit, and three full waits fit inside it", `${limit} minutes, ${waits} seconds`);
+
+  // The data guard, run by the step's own script. A payload it refuses must stop the run while main is still clean, and
+  // a damaged health-trend.json must not. PhraseFile names no file, so the phrases kept on this machine stay unread.
+  const summary = at(/name: Write the one-day summary from the same payload/), held = at(/name: Hold the two usage files to the data guard/);
+  ok(summary >= 0 && summary < held && held < health && health < publish
+    && /\n        shell: pwsh\n/.test(steps[held]) && !/\n        (if|continue-on-error):/.test(steps[held]),
+    "the data guard runs on every sync, after the one-day summary is written and before the commit");
+  ok(publish >= 0 && !/\n        if:/.test(steps[publish]), "the commit step has no condition of its own, so a stopped guard skips it");
+  const hold = (projects) => {
+    const dir = mkdtempSync(join(tmpdir(), "yae-sync-guard-"));
+    try {
+      for (const d of ["scripts", "dashboard/data"]) mkdirSync(join(dir, d), { recursive: true });
+      for (const f of ["check-status-json.ps1", "git-guard.ps1"]) copyFileSync(join(HERE, f), join(dir, "scripts", f));
+      writeFileSync(join(dir, "dashboard/data/usage.json"), JSON.stringify({ generatedAt: "2026-12-01T00:00:00Z", projects }) + "\n");
+      writeFileSync(join(dir, "dashboard/data/usage-today.json"), '{ "projects": {} }\n');
+      writeFileSync(join(dir, "dashboard/data/health-trend.json"), SERIES.slice(0, 120));
+      const lines = script(steps[held]).replaceAll("check-status-json.ps1", "check-status-json.ps1 -PhraseFile none.txt");
+      writeFileSync(join(dir, "step.ps1"), "$ErrorActionPreference = 'stop'\n" + lines);
+      const r = spawnSync("powershell", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", join(dir, "step.ps1")], { cwd: dir, env, encoding: "utf8" });
+      return { status: r.status, out: r.stdout + r.stderr };
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  };
+  const daily = [{ d: "2026-12-01", cost: 1 }];
+  const good = hold({ Alpha: { daily } });
+  ok(good.status === 0 && /usage\.json and usage-today\.json pass/.test(good.out), "a good payload goes on beside a damaged health-trend.json", `exit ${good.status}: ${good.out}`);
+  for (const [what, projects] of [["a private project's daily rows", { Alpha: { daily }, Skylight: { daily } }], ["no project", {}]]) {
+    const g = hold(projects);
+    ok(g.status === 1 && /::error::/.test(g.out) && /usage\.json: /.test(g.out), `a payload with ${what} stops the run before the commit`, `exit ${g.status}: ${g.out}`);
+  }
 
   // The push: another writer can land on main between the checkout and the push.
   const subject = ((steps[publish] || "").match(/git commit -m "([^"]+)"/) || [, "?"])[1];
@@ -274,6 +313,17 @@ print(json.dumps({
   const deploy = steps[at(/name: Start the Pages deploy for the commit just pushed/)] || "";
   ok(/\n        id: publish\n/.test(steps[publish]) && /\n        if: success\(\) && steps\.publish\.outputs\.pushed == '1'\n/.test(deploy) && /gh workflow run deploy-pages\.yml --ref main/.test(deploy) && !/git log/.test(deploy),
     "the deploy step runs only when the push step reported a push", deploy);
+}
+
+// The actions. A tag can be moved to other code, and the job then runs that code with its own write access.
+{
+  const dir = join(HERE, "..", ".github", "workflows");
+  const uses = readdirSync(dir).flatMap((f) => readFileSync(join(dir, f), "utf8").split(/\r?\n/)
+    .filter((l) => /^\s*(- )?uses:/.test(l)).map((l) => l.replace(/^.*?uses:\s*/, "")));
+  const loose = uses.filter((u) => !/^[\w.-]+\/[\w./-]+@[0-9a-f]{40} # v\d+\.\d+\.\d+$/.test(u));
+  ok(uses.length > 0 && loose.length === 0, "every action is pinned to a full commit, with its version beside it", loose.join(", "));
+  const names = (list) => new Set(list.map((u) => u.split("@")[0])).size;
+  ok(new Set(uses).size === names(uses), "an action used more than once is pinned to one commit everywhere", uses.join(", "));
 }
 
 if (failed) { console.log("\nselftest FAILED: " + failed); process.exit(1); }

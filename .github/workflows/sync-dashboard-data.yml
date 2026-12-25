@@ -34,17 +34,21 @@ permissions:
 jobs:
   sync:
     runs-on: ubuntu-latest
+    # A run takes under a minute. GitHub's own limit for a job is six hours.
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v7
+      # deploy-pages.yml says how the actions are pinned.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      # Three tries. A last answer other than 200 goes to the step output and the step still
-      # ends clean, so the health row below goes out; a step near the end turns the run red.
+      # Three tries, each of a minute at most. A last answer other than 200 goes to the step output
+      # and the step still ends clean, so the health row below goes out; a step near the end turns
+      # the run red.
       - name: Fetch the live usage payload
         id: fetch
         run: |
           set -euo pipefail
           for try in 1 2 3; do
-            code=$(curl -s -o /tmp/usage.json -w '%{http_code}' "https://usage.yesandeverything.com/usage.json") || code="no complete answer"
+            code=$(curl -s --max-time 60 -o /tmp/usage.json -w '%{http_code}' "https://usage.yesandeverything.com/usage.json") || code="no complete answer"
             if [ "$code" = "200" ]; then break; fi
             echo "try $try: live endpoint returned $code"
             if [ "$try" != 3 ]; then sleep 10; fi
@@ -104,6 +108,19 @@ jobs:
           os.replace(out + ".tmp", out)
           print("usage-today.json: %s, %d projects" % (day, len(projects)))
           PY
+
+      # The deploy runs this guard too, but only once the commit is on main, and a payload it
+      # refuses there fails every deploy until main is clean again. Here a refusal stops the run
+      # before the commit. It reads the two usage files alone: a health-trend.json that is damaged
+      # is so on main already, and must not hold a good payload back.
+      - name: Hold the two usage files to the data guard
+        shell: pwsh
+        run: |
+          & ./scripts/check-status-json.ps1 -UsageOnly
+          if ($LASTEXITCODE -ne 0) {
+            Write-Host "::error::the data guard refused the live payload, so nothing was committed; its reasons are printed above"
+            exit 1
+          }
 
       # The health chart reads dashboard/data/health-trend.json, one row per project per day.
       # The usage collector used to append that row on the local machine under its no-push
