@@ -172,6 +172,29 @@ cases.push(
   ["a card under a name the registry does not hold", (D) => { D.spotlights[2].head.name = "Princess Donut"; }, ["spotlight unknown card", "spotlight cards read"]],
 );
 
+// Dollars from 100 up are whole and carry a comma at each thousand, as fmtUSD in the page prints them.
+const thousand = (D, f, total, own) => {
+  f.usage.projects.Everything.allTime.costUSD = 1230;
+  D.totals[4] = total + "est\nALL-TIME COST";
+  D.spotlights[0].text = D.spotlights[0].text.replace("($12.00)", "(" + total + ")");
+  D.spotlights[1].text = D.spotlights[1].text.replace("($4.00)", "(" + own + ")");
+};
+// A retired project with use today is in the tiles, and in the ring as one row of its own, so a
+// legend share is of the whole day: 3.0k and 1.0k of 5.0k.
+const retiredUse = (D, f, shares) => {
+  f.usage.projects.Cattery.daily = [day("2026-12-23", 1000, 1)];
+  D.totals[0] = "5.0ktok\nTOKENS TODAY"; D.totals[1] = "$5.00est\nCOST TODAY"; D.totals[2] = "\u25b2 150%\nVS YESTERDAY";
+  D.legend = ["Everything 3.0k \u00b7 " + shares[0] + "%", "Gnosis 1.0k \u00b7 " + shares[1] + "%", "Guardian private", "1.0k today from Cattery, Ring retired \u00b7 1 private"];
+  D.spotlights[0].text = D.spotlights[0].text.replace("today 4.0k ($4.00)", "today 5.0k ($5.00)").replace("7d 6.0k \u00b7 30d 6.0k", "7d 7.0k \u00b7 30d 7.0k");
+  D.strip[1] = "All Projects\n5.0k\ntoday $5.00 \u00b7 portfolio view";
+};
+cases.push(
+  ["a thousand dollars and more, with its comma", (D, f) => thousand(D, f, "$1,238", "$1,230"), []],
+  ["a thousand dollars printed without one", (D, f) => thousand(D, f, "$1238", "$1230"), ["all-time cost", "spotlight ALL all-time", "spotlight Everything all-time"]],
+  ["a retired project with use today", (D, f) => retiredUse(D, f, [60, 20]), []],
+  ["shares of the live projects alone on such a day", (D, f) => retiredUse(D, f, [75, 25]), ["legend Everything", "legend Gnosis"]],
+);
+
 const got = run({
   pages: cases.map(([, change]) => { const f = fixture(); change(f.cap.dashboard, f); return f; }),
   tokens: tokens.map(([, l, f, card]) => ({ lean: l, full: f, card, today: "2026-12-23" })),

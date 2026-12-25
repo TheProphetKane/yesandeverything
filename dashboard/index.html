@@ -286,7 +286,9 @@
   @keyframes numBump { 0% { filter: brightness(1.7); } 100% { filter: none; } }
   .total .num { font-size: 21px; font-weight: 700; color: var(--fg-0); font-variant-numeric: tabular-nums; white-space: nowrap; line-height: 1.25; }
   .total .num .unit { font-size: 11px; color: var(--fg-2); font-weight: 400; margin-left: 4px; }
-  .total .label { font-size: 9.5px; color: var(--fg-3); text-transform: uppercase; letter-spacing: 1.2px; margin-top: 2px; white-space: nowrap; }
+  .total .label { font-size: 9.5px; color: var(--fg-3); text-transform: uppercase; letter-spacing: 1.2px; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-right: -6px; }
+  /* The label may use six pixels of the tile's right padding before it is cut: at 1920 pixels the
+     longest one is a pixel wider than its tile's content box, and it was whole there before. */
   .total.cost .num { color: var(--accent-hot); text-shadow: 0 0 14px var(--accent-glow); }
   .total.today .num { color: var(--cyan-hot); text-shadow: 0 0 14px var(--cyan-glow); }
   .total .num .up { color: var(--ok); font-size: 14px; }
@@ -1287,7 +1289,7 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
   var SEL = 0, DIR = 1, spinning = false;
   var AUTO = "off";
   var AUTO_MS = { drift: 25000, jump: 12000 };
-  var autoTimer = null, hoverHold = false, refreshTimer = null;
+  var autoTimer = null, hoverHold = false, touchHold = false, refreshTimer = null;
   try { AUTO = localStorage.getItem("dashAuto") || "off"; } catch (e) {}
   if (!AUTO_MS[AUTO] && AUTO !== "off") AUTO = "off";
 
@@ -1376,7 +1378,8 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
   }
   function fmtUSD(n) {
     if (n == null || !isFinite(n)) return "$0.00";
-    return "$" + (n >= 100 ? n.toFixed(0) : n.toFixed(2));
+    // en-US is named, so a reader's own locale cannot print a different separator
+    return "$" + (n >= 100 ? Math.round(n).toLocaleString("en-US") : n.toFixed(2));
   }
   // Canonical "total input" / "total tokens" for a usage record (a daily bucket or an
   // allTime object). cacheRead is typically ~95%+ of real input under prompt caching, so
@@ -1828,17 +1831,21 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
       }
       ctx.shadowBlur = 0;
       ctx.lineWidth = 0.7;
+      /* (sky-links:start) One colour for every link of a step, and each link's strength as a number:
+         a colour string built per link per step was parsed again for each one. */
+      ctx.strokeStyle = "rgb(2,164,211)";
       for (var a = 0; a < stars.length; a++) {
         for (var b = a + 1; b < stars.length; b++) {
           var dx = stars[a].x - stars[b].x, dy = stars[a].y - stars[b].y;
           var d2 = dx * dx + dy * dy;
           if (d2 < LINKD * LINKD) {
-            var o = (1 - Math.sqrt(d2) / LINKD) * 0.30;
-            ctx.strokeStyle = "rgba(2,164,211," + o.toFixed(3) + ")";
+            ctx.globalAlpha = Math.round((1 - Math.sqrt(d2) / LINKD) * 300) / 1000; // to a thousandth, as the string was
             ctx.beginPath(); ctx.moveTo(stars[a].x, stars[a].y); ctx.lineTo(stars[b].x, stars[b].y); ctx.stroke();
           }
         }
       }
+      ctx.globalAlpha = 1;
+      /* (sky-links:end) */
       var born = false;
       if (!shoot && Math.random() < 0.0012 * k) {
         shoot = { x: Math.random() * cv.width, y: Math.random() * cv.height * 0.4, vx: 7 + Math.random() * 5, vy: 2.5 + Math.random() * 2, life: 36 };
@@ -1907,7 +1914,7 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
         return { id: p.id, tag: p.tag, hue: p.hue, inT: 0, outT: 0, val: open };
       }).filter(function (r) { return r.val > 0; });
     }
-    return LIVE_PROJECTS.map(function (p) {
+    var rows = LIVE_PROJECTS.map(function (p) {
       var u = usage && usage.projects ? usage.projects[p.id] : null;
       var t = { id: p.id, tag: p.tag, hue: p.hue, inT: 0, outT: 0, val: 0 };
       if (u) (u.daily || []).forEach(function (d) {
@@ -1915,6 +1922,18 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
       });
       return t;
     }).filter(function (r) { return r.val > 0; });
+    // A retired project can still burn on a day, and the tile above counts it. On such a day the
+    // retired ones share one last row, so the ring and its centre say what the tile says. The row
+    // is not a project: it has no slot on the wheel and no row of its own in the small legend.
+    var gone = { id: "retired", tag: "retired", hue: "#8b95a3", inT: 0, outT: 0, val: 0, cost: 0, retired: true };
+    PROJECTS.forEach(function (p) {
+      var u = p.retired && usage && usage.projects ? usage.projects[p.id] : null;
+      if (u) (u.daily || []).forEach(function (d) {
+        if (d.d === todayK) { gone.inT += totalIn(d); gone.outT += d.output || 0; gone.val += coreMetric(d); gone.cost += d.costUSD || 0; }
+      });
+    });
+    if (gone.val > 0) rows.push(gone);
+    return rows;
   }
   // Persistent core state: on a project change the donut is NOT rebuilt; the
   // existing arcs crossfade their focus opacity and the center number glides.
@@ -1930,8 +1949,9 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
     rows.forEach(function (r) { byId[r.id] = r; });
     // Always list every live project so the legend's row count -- and therefore the
     // panel height -- never changes. Projects outside the active filter (or with
-    // nothing burned today) are greyed, not removed. Retired projects are left out:
-    // a row that can only ever read zero teaches nothing.
+    // nothing burned today) are greyed, not removed. Retired projects get no row here:
+    // on most days one would read zero. On a day they have use, the shares are still of
+    // the whole day, and the note in the spare cell carries their figure.
     LIVE_PROJECTS.forEach(function (p) {
       var r = byId[p.id] || { id: p.id, tag: p.tag, hue: p.hue, val: 0 };
       var dim = (FILTER !== "ALL" && !inFilter(p.id)) || r.val <= 0;
@@ -1943,7 +1963,7 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
       li.appendChild(txt(held ? p.tag + " private" : p.tag + " " + fmt(r.val) + " · " + share + "%"));
       legend.appendChild(li);
     });
-    var note = rosterNote();
+    var note = rosterNote(byId.retired ? fmt(byId.retired.val) : "");
     if (note) legend.appendChild(el("span", { className: "dim rosternote", text: note.short, title: note.full }));
   }
   // Which projects are deliberately absent, and why. Three separate facts that used to
@@ -1960,7 +1980,7 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
     PROJECTS.forEach(function (pp) { if (pp.id === pid) meta = pp; });
     return meta && meta.stalled ? meta.stalled : null;
   }
-  function rosterNote() {
+  function rosterNote(goneToday) {
     var bits = [], full = [];
     var orphans = unregisteredIds();
     if (orphans.length) {
@@ -1969,8 +1989,9 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
     }
     var ret = PROJECTS.filter(function (pp) { return pp.retired; });
     if (ret.length) {
-      bits.push(ret.map(function (pp) { return pp.tag; }).join(", ") + " retired");
-      full.push("retired, lifetime totals still counted, no slot on the wheel: " + ret.map(function (pp) { return pp.tag + " (" + pp.retired + ")"; }).join(", "));
+      bits.push((goneToday ? goneToday + " today from " : "") + ret.map(function (pp) { return pp.tag; }).join(", ") + " retired");
+      full.push("retired, lifetime totals still counted, no slot on the wheel: " + ret.map(function (pp) { return pp.tag + " (" + pp.retired + ")"; }).join(", ")
+        + (goneToday ? ". Between them they account for " + goneToday + " of today, the grey arc on the ring" : ""));
     }
     var stalled = PROJECTS.filter(function (pp) { return !pp.retired && stalledSince(pp.id); });
     if (stalled.length) {
@@ -2983,6 +3004,11 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
         var n = el("div", { className: "num" });
         t.appendChild(n);
         var l = el("div", { className: "label" });
+        // A long project name in the label is cut short at the tile's edge. While it is cut, the
+        // label's own title is the whole label; otherwise the tile's title shows through.
+        l.addEventListener("mouseenter", function () {
+          if (l.scrollWidth > l.clientWidth) l.setAttribute("title", l.textContent); else l.removeAttribute("title");
+        });
         t.appendChild(l);
         box.appendChild(t);
         TOT.push({ n: n, l: l });
@@ -3282,6 +3308,7 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
     ov.hidden = true;
     $("glass-body").innerHTML = "";
     document.body.style.overflow = "";
+    if (touchHold) { hoverHold = false; touchHold = false; } // a finger has no hover left to end
     $("app").inert = false; // before the focus call: an inert element refuses it
     if (lastFocus && lastFocus.isConnected) lastFocus.focus(); else $("main").focus();
   }
@@ -3442,7 +3469,9 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
       if (ms) line.push("milestone " + ms);
       if (s.completion && s.completion.anchored) line.push("anchored " + s.completion.anchored);
       if (line.length) rowd.appendChild(el("div", { className: "list-sub", text: line.join(" \u00b7 ") }));
-      var nleft = icnt || iitems.length;
+      // a published count of zero stands: only a project that publishes none is counted by its list
+      var ngates = gatesOf(s);
+      var nleft = ngates != null ? ngates : iitems.length;
       if (nleft) rowd.appendChild(el("div", { className: "list-meta", text: nleft + " condition" + (nleft === 1 ? "" : "s") + " left, from .project-context.json" }));
       iitems.slice(0, 60).forEach(function (g) {
         var it = el("div", { className: "list-item" });
@@ -3651,18 +3680,18 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
     var todayK2 = dayKey(0);
     var keys = el("div", { className: "keyrows" });
     rows.forEach(function (r, i) {
-      var st = LAST.statuses[r.id];
-      var byDay2 = byDayFor(r.id);
-      var costT = byDay2[todayK2] ? byDay2[todayK2].costUSD : 0;
+      var st = r.retired ? null : LAST.statuses[r.id];
+      var byDay2 = r.retired ? {} : byDayFor(r.id);
+      var costT = r.retired ? r.cost : byDay2[todayK2] ? byDay2[todayK2].costUSD : 0;
       var bits = [];
       bits.push(Math.round((sum > 0 ? r.val / sum : 0) * 100) + (VIEW === "health" ? "% of the open findings" : "% of today"));
       if (VIEW === "flow") bits.push("in " + fmtTok(r.inT) + " / out " + fmtTok(r.outT));
       bits.push(fmtUSD(costT) + " est" + (VIEW === "health" ? " today" : ""));
       if (st && st.barRaise && st.barRaise.verdict) bits.push(el("b", { text: st.barRaise.verdict }));
       if (st && st.lastReleaseAt) bits.push("pushed " + fmtAgo(st.lastReleaseAt));
-      var row = keyRow(r.hue, metaFor(r.id).displayName, sum > 0 ? r.val / sum : 0, fmt(r.val), bits);
+      var row = keyRow(r.hue, r.retired ? "retired projects" : metaFor(r.id).displayName, sum > 0 ? r.val / sum : 0, fmt(r.val), bits);
       row.style.animationDelay = (0.08 + i * 0.05) + "s";
-      spotlightRow(row, "kr-link", r.id, metaFor(r.id).displayName);
+      spotlightRow(row, "kr-link", r.id, metaFor(r.id).displayName); // the retired row has no slot, so it stays plain
       keys.appendChild(row);
     });
     if (!rows.length) keys.appendChild(el("div", { text: VIEW === "health" ? "no open findings" : "nothing burned yet today" }));
@@ -3863,6 +3892,17 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
       b5.appendChild(mr);
       requestAnimationFrame(function () { requestAnimationFrame(function () { f.style.width = (r.cost / maxCost * 100) + "%"; }); });
     });
+    // the projects past the seventh share one last row, so the rows sum to the headline above them
+    if (perCost.length > 7) (function () {
+      var rest = perCost.slice(7).reduce(function (a, r) { return a + r.cost; }, 0);
+      var mr = el("div", { className: "meterrow", title: perCost.slice(7).map(function (r) { return r.id + " " + fmtUSD(r.cost); }).join(", ") });
+      mr.appendChild(el("span", { className: "mid", text: (perCost.length - 7) + " more" }));
+      var m = el("div", { className: "meter" }); var f = el("div", { className: "mf" });
+      f.style.background = "#8b95a3"; m.appendChild(f); mr.appendChild(m);
+      mr.appendChild(el("span", { className: "mval", text: fmtUSD(rest) }));
+      b5.appendChild(mr);
+      requestAnimationFrame(function () { requestAnimationFrame(function () { f.style.width = Math.min(100, rest / maxCost * 100) + "%"; }); });
+    })();
     // per-model data lives in usage.json's models block for calculation and
     // documentation only; it is intentionally not displayed anywhere
     // row 3: all-time tokens · cost this week · burn rate today (3-across, aligns with the row below)
@@ -4605,14 +4645,17 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
   var DATA_SIG = null;
   /* (data-sig:start) The Central day leads, so the card and the strip stop calling yesterday's
      figure today at the first refresh after midnight. A probe chip going out of date counts too,
-     and so do the health history and the backfill, either of which can miss the first load. */
+     and so do the health history and the backfill, either of which can miss the first load.
+     Statuses change only when a project's data does, so an idle refresh still redraws nothing. */
   function dataSig() {
     var s = dayKey(0) + "|" + ((LAST.usage && LAST.usage.generatedAt) || "");
     [LAST.constellation, LAST.trend, LAST.backfill].forEach(function (feed) { s += "|" + ((feed && feed.generatedAt) || ""); });
     PROJECTS.forEach(function (p) {
       var st = LAST.statuses[p.id];
-      s += "|" + (st ? (st.version || "") + (st.lastReleaseAt || "") + String(st.workTreeClean) +
-        (st.barRaise ? (st.barRaise.latestReportAt || "") + (st.barRaise.actionsOpen || "") + (st.barRaise.verdict || "") : "") +
+      // The whole status, since the card, the strip and the radar print most of it: a file that
+      // lands a refresh after its usage feed has to redraw them. The log of closed findings is
+      // long and is read only when its dialog opens, so it stays out.
+      s += "|" + (st ? JSON.stringify(st, function (k, v) { return k === "closedLog" ? undefined : v; }) +
         probeChips(st, Date.now()).map(function (c) { return c.text; }).join("") : "x");
     });
     return s;
@@ -4742,9 +4785,9 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
       LAST = kept.data;
       renderAll();
       // Publish for the enrichment IIFE below, which used to fetch the SAME
-      // usage.json a second time on load and again every 5 minutes. Nothing can
-      // serve either copy from cache (no-store on both ends plus a unique bust),
-      // so it was ~19 KB of duplicate transfer per load and per tick, per open
+      // usage.json a second time on load and again every 5 minutes. Its own request
+      // is no-store with a unique address, so nothing could answer it from a cache:
+      // it was ~19 KB of duplicate transfer per load and per tick, per open
       // tab, forever. This refresh runs every 60s, so the enrichment now reads
       // FRESHER data than it was fetching for itself. Published after the render, because
       // the render writes the titles the enrichment adds to.
@@ -4776,7 +4819,11 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
   $("nav-prev").addEventListener("click", function () { turn(-1); });
   $("nav-next").addEventListener("click", function () { turn(1); });
   $("spotlight").addEventListener("mouseenter", function () { hoverHold = true; });
-  $("spotlight").addEventListener("mouseleave", function () { hoverHold = false; });
+  $("spotlight").addEventListener("mouseleave", function () { hoverHold = false; touchHold = false; });
+  // A tap on the card sends a mouseenter and no mouseleave until the next tap lands somewhere else,
+  // so a finger that opened a dialog from the card would hold the wheel after the dialog closed.
+  // A hold that a touch began is let go by closeOverlay; a pointer resting on the card keeps its own.
+  $("spotlight").addEventListener("touchstart", function () { touchHold = true; }, { passive: true });
   // swipe spins the wheel on touch devices
   (function swipe() {
     var sx = 0, sy = 0;
@@ -5033,7 +5080,7 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
   }
 
   /* ---------- Derived figures and the titles they go in (enrich:start) ---------- */
-  function fUSD(n) { n = +n || 0; return "$" + (n >= 100 ? Math.round(n).toLocaleString() : n.toFixed(2)); }
+  function fUSD(n) { n = +n || 0; return "$" + (n >= 100 ? Math.round(n).toLocaleString("en-US") : n.toFixed(2)); }
   // Isolated from the main render IIFE (see file header), so this module needs its own copy
   // of the "total tokens includes cache" helper -- see the main script's totalIn/totalTok
   // for why input+output alone undercounts real usage by ~20x under prompt caching.
@@ -5185,8 +5232,15 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
   function wait() {
     var app = document.getElementById("app");
     if (app && !app.hidden) {
-      setTimeout(go, 400);
+      /* (enrich-start:start) The board says when its feed is in, and that is the cue. A call on a
+         400 millisecond timer used to stand here: on any load slower than that it found nothing
+         published and fetched the usage feed a second time. A feed that came in before this ran
+         is read where it lies. */
       try { window.addEventListener("yae:usage", function () { go(); }); } catch (e) {}
+      var ready = null;
+      try { ready = window.__YAE_USAGE__ || null; } catch (e) {}
+      if (ready) go();
+      /* (enrich-start:end) */
       setInterval(go, 300000);   // backstop if the app stops publishing
       return;
     }

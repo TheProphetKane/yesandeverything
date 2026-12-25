@@ -210,6 +210,16 @@ await group("data signature", () => {
     check(p.run("dataSig()") === next, "and the same one again does not");
     sig = next;
   }
+  // A status file can land one refresh after its usage feed, with the feed's stamp unchanged. The
+  // signature held six fields of it, so a new completion, gate count or health stayed off the card.
+  const status = () => ({ version: "1", completion: { pct: 50 }, itemsLeft: { count: 3 }, stale: false, barRaise: { health: 80, actionsClosed: 4, closedLog: [{ id: "a-01" }] } });
+  const withStatus = (change) => { const s = status(); change(s); LAST.statuses = { Agents: s }; return p.run("dataSig()"); };
+  const plain = withStatus(() => {});
+  check(withStatus(() => {}) === plain, "an equal copy of a status keeps the card");
+  for (const [what, change] of [["completion", (s) => { s.completion.pct = 51; }], ["count of gates", (s) => { s.itemsLeft.count = 2; }], ["health", (s) => { s.barRaise.health = 79; }],
+    ["closed count", (s) => { s.barRaise.actionsClosed = 5; }], ["stale flag", (s) => { s.stale = true; }], ["milestone", (s) => { s.milestone = { name: "one" }; }], ["paused block", (s) => { s.paused = { since: "2026-09-22" }; }]])
+    check(withStatus(change) !== plain, "a new " + what + " alone rebuilds the card");
+  check(withStatus((s) => { s.barRaise.closedLog.push({ id: "a-02" }); }) === plain, "the log of closed findings, read only by its dialog, does not");
 });
 
 // 5. The week is seven calendar days, a streak breaks on a gap, and the titles go where they belong.
@@ -530,7 +540,7 @@ await group("wheel moves", async () => {
 
 // 16. Tab stays in an open dialog.
 await group("the dialog", () => {
-  const p = boardWorld({ hoverHold: false });
+  const p = boardWorld({ hoverHold: false, touchHold: false });
   p.world.document.body = { style: {} };
   p.run(cut("overlay"));
   const app = p.world.$("app"), overlay = p.world.$("overlay"), opener = new Node("button");
@@ -549,7 +559,7 @@ await group("the dialog", () => {
   let tick;
   p.world.setInterval = (fn) => { tick = fn; return 1; };
   p.world.advance = () => { p.world.turns++; };
-  for (const line of html.match(/^  \$\("spotlight"\)\.addEventListener\("mouse(?:enter|leave)".*$/gm)) p.run(line);
+  for (const line of html.match(/^  \$\("spotlight"\)\.addEventListener\("(?:mouseenter|mouseleave|touchstart)".*$/gm)) p.run(line);
   const pointer = (ev) => p.world.$("spotlight").on[ev].forEach((fn) => fn()), turned = () => { p.world.turns = 0; tick(); return p.world.turns; };
   p.run(fnText("resetAuto") + "; resetAuto()");
   check(turned() === 1, "the auto wheel turns with nothing holding it");
@@ -561,6 +571,18 @@ await group("the dialog", () => {
   check(turned() === 1, "and closing the dialog lets it go");
   pointer("mouseenter"); p.run("openOverlay('five', node())"); p.run("closeOverlay()");
   check(turned() === 0, "a pointer still on the card holds it after a dialog closes");
+  // A tap sends touchstart and then mouseenter, and no mouseleave follows until a tap lands elsewhere.
+  pointer("mouseleave");
+  check(!!p.world.$("spotlight").on.touchstart, "the card hears a touch begin");
+  pointer("touchstart"); pointer("mouseenter");
+  check(turned() === 0, "a tap on the card holds the wheel as a pointer does");
+  p.run("openOverlay('six', node())"); p.run("closeOverlay()");
+  check(turned() === 1, "and a dialog closed on a touch screen lets it go");
+  pointer("mouseenter"); p.run("openOverlay('seven', node())"); p.run("closeOverlay()");
+  check(turned() === 0, "a pointer that came after the touch still holds it");
+  pointer("mouseleave"); pointer("touchstart"); pointer("mouseenter"); pointer("mouseleave");
+  pointer("mouseenter"); p.run("openOverlay('eight', node())"); p.run("closeOverlay()");
+  check(turned() === 0, "and so does one that came after a tap had moved off the card");
 });
 
 // 17. The strip never scrolls, and its two cut-off cards are no tab stops.
@@ -1294,6 +1316,143 @@ await group("rows with nowhere to go", () => {
   p.run("openLensBig()");
   const cells = p.world.shown.querySelectorAll(".lg-cell");
   check(cells.length === 2 && !!cells[0].on.click && !cells[1].on.click, "a retired project's cell in the enlarged lens grid takes no click");
+});
+
+// Dollars from 100 up are whole, with a comma at each thousand, from both of the page's formatters.
+// One printed $115963 and the other $1,831 for the same kind of figure.
+await group("dollars", () => {
+  const p = enrichWorld();
+  p.run(fnText("fmtUSD"));
+  for (const [n, want] of [[115963.06, "$115,963"], [1831.4, "$1,831"], [999.5, "$1,000"], [1234567.2, "$1,234,567"], [100, "$100"], [99.5, "$99.50"], [0.356, "$0.36"], [0, "$0.00"]]) {
+    const got = [p.run("fmtUSD(" + n + ")"), p.run("fUSD(" + n + ")")];
+    check(got[0] === want && got[1] === want, n + " prints " + want + " from both (" + got + ")");
+  }
+  check(p.run("fmtUSD(null)") === "$0.00" && p.run("fmtUSD(NaN)") === "$0.00", "nothing to print is still zero dollars");
+  check(!/toLocaleString\(\)/.test(html), "no figure is left to the reader's own locale");
+});
+
+// A retired project can still have use on a day, and the tile counts it. The ring, its centre and
+// the enlarged core then carry one row for the retired ones, so all three say what the tile says.
+await group("retired use today", () => {
+  const p = chromeOf({ Gnosis: reviewed(1, 0) });
+  const live = p.world.PROJECTS;
+  p.world.PROJECTS = [...live, { id: "Lexi", tag: "Lexi", displayName: "Yes& Lexi", hue: "#9aa4b2", usageOnly: true, retired: "2026-07-12" }, { id: "Ring", tag: "Ring", displayName: "Yes& Ring", hue: "#ff5e7e", usageOnly: true, retired: "2026-11-10" }];
+  p.world.LIVE_PROJECTS = live;
+  p.world.REGISTERED_IDS.Lexi = p.world.REGISTERED_IDS.Ring = true;
+  const use = (rows) => { p.world.LAST.usage.projects.Lexi = { sessions: 1, daily: rows, allTime: { input: 9000, costUSD: 9 } }; };
+  const draw = (view, filter) => { Object.assign(p.world, { VIEW: view, FILTER: filter || "ALL" }); p.run("renderTotals(LAST.usage, LAST.statuses); renderCore(LAST.usage)"); };
+  const centre = () => p.world.CORE.centerT.textContent, tile = (i) => p.world.TOT[i].n.textContent;
+  const legend = () => p.world.$("core-legend").kids.map((k) => k.textContent), note = () => p.world.$("core-legend").querySelector(".rosternote");
+  use([{ d: "2026-12-22", input: 400, costUSD: 4 }]);
+  draw("flow");
+  check(centre() === "10.0k" && p.world.CORE.rows.length === 1 && p.world.CORE.arcs.length === 1, "a day with no retired use draws the live rows alone (" + centre() + ", " + p.world.CORE.rows.length + ")");
+  check(note().textContent === "Lexi, Ring retired" && !/today/.test(note().title), "and the roster note names no figure (" + note().textContent + ")");
+  use([{ d: "2026-12-23", input: 2000, output: 500, costUSD: 0.5 }, { d: "2026-12-22", input: 400, costUSD: 4 }]);
+  draw("flow");
+  check(tile(0) === "12.5ktok" && centre() === "12.5k", "with retired use, the centre is the tile's tokens today (" + tile(0) + ", " + centre() + ")");
+  const rows = p.world.CORE.rows, last = rows[rows.length - 1];
+  check(rows.length === 2 && last.retired === true && last.val === 2500 && last.inT === 2000 && last.outT === 500, "the retired ones share one last row (" + JSON.stringify(last) + ")");
+  check(rows.reduce((s, r) => s + r.val, 0) === 12500, "and the rows sum to the tile");
+  check(p.world.CYCLE.indexOf(last.id) < 0 && !live.some((x) => x.id === last.id), "which is no project and has no slot on the wheel");
+  check(legend().length === live.length + 1 && legend().includes("Gnosis 10.0k \u00b7 80%"), "the small legend keeps its rows, with shares of the whole day (" + legend().join("; ") + ")");
+  check(note().textContent === "2.5k today from Lexi, Ring retired" && /account for 2\.5k of today/.test(note().title), "the roster note carries the figure (" + note().textContent + "; " + note().title + ")");
+  const arcTitle = p.world.CORE.arcs.length === 2 && p.world.$("core").all().filter((n) => n.tag === "title").map((n) => n.textContent)[1];
+  check(arcTitle === "retired: 2.5k today (20% of portfolio)", "the ring has an arc for it (" + arcTitle + ")");
+  draw("cost");
+  check(tile(1) === "$3.50est" && centre() === "$3.50", "the cost view agrees with the cost tile (" + tile(1) + ", " + centre() + ")");
+  draw("flow", "Gnosis");
+  check(centre() === "10.0k", "one project's centre is its own figure still (" + centre() + ")");
+  draw("flow");
+  p.run("openCoreBig()");
+  const keys = p.world.shown.querySelectorAll(".keyrow"), gone = keys.find((n) => /retired projects/.test(n.textContent));
+  check(keys.length === 2 && !!gone && /20% of today/.test(gone.textContent) && /in 2\.0k \/ out 500/.test(gone.textContent) && /\$0\.50 est/.test(gone.textContent), "the enlarged core lists it with its share, split and cost (" + (gone && gone.textContent) + ")");
+  check(!!gone && gone.getAttribute("role") === null && !gone.on.click && !gone.title && !gone.classList.contains("kr-link"), "as a plain row that jumps nowhere");
+  p.world.VIEW = "health";
+  check(p.run("coreRows(LAST.usage)").every((r) => !r.retired), "the findings view, which counts no tokens, has no such row");
+});
+
+// The bars under all-time cost stopped at seven projects and said nothing of the rest, so with
+// fifteen projects they fell short of the headline above them.
+await group("all-time cost bars", () => {
+  const bars = (n) => {
+    const p = boardOf({});
+    p.world.LAST.usage.projects = Object.fromEntries(Array.from({ length: n }, (_, i) => ["P" + i, { sessions: 1, daily: [], allTime: { input: 1000, costUSD: (i + 1) * 100 } }]));
+    p.run("openStats()");
+    const block = p.world.shown.all().find((x) => x.className === "blabel" && x.textContent === "all-time cost").parentNode;
+    const rows = block.querySelectorAll(".meterrow").map((r) => ({ name: r.querySelector(".mid").textContent, cost: r.querySelector(".mval").textContent, title: r.title, hue: r.querySelector(".mf").style.background }));
+    const dollars = (t) => +t.replace(/[^\d.]/g, "");
+    return { rows, head: dollars(block.querySelector(".bnum").textContent), sum: rows.reduce((s, r) => s + dollars(r.cost), 0) };
+  };
+  const nine = bars(9), last = nine.rows[nine.rows.length - 1];
+  check(nine.rows.length === 8 && last.name === "2 more" && last.cost === "$300", "nine projects draw seven bars and one for the other two (" + JSON.stringify(last) + ")");
+  check(nine.head === 4500 && nine.sum === nine.head, "and the rows sum to the headline (" + nine.sum + " of " + nine.head + ")");
+  check(last.title === "P1 $200, P0 $100" && last.hue === "#8b95a3", "the last row names who is in it, in a grey the page already uses (" + last.title + ", " + last.hue + ")");
+  const seven = bars(7), eight = bars(8);
+  check(seven.rows.length === 7 && seven.rows.every((r) => !/more$/.test(r.name)) && seven.sum === seven.head, "seven projects draw seven bars and no more (" + seven.rows.length + ")");
+  check(eight.rows.length === 8 && eight.rows[7].name === "1 more" && eight.sum === eight.head, "eight draw the eighth as one more (" + eight.rows.map((r) => r.name) + ")");
+});
+
+// A published count of zero stands. Cattery publishes none left beside one sentence that says it
+// is retired, and the list printed "1 condition left" from the sentence.
+await group("conditions left", () => {
+  const p = boardOf({});
+  const row = (itemsLeft) => { p.world.s = { completion: { pct: 84 }, itemsLeft }; const r = p.run("buildListRow('done', { id: 'Cattery', tag: 'Cattery', hue: '#fff' }, s)"); return { meta: r.querySelectorAll(".list-meta").map((n) => n.textContent).join(), items: r.querySelectorAll(".li-title").map((n) => n.textContent) }; };
+  const zero = row({ gates: 0, items: ["Retired: the five launch gates closed unmet."] });
+  check(zero.meta === "" && zero.items.length === 1, "zero left beside one sentence prints the sentence and no count (" + zero.meta + ")");
+  check(row({ count: 0, items: ["Princess Donut has shipped."] }).meta === "", "in the newer shape of the file too");
+  const none = row({ items: ["one", "two"] });
+  check(/^2 conditions left/.test(none.meta) && none.items.length === 2, "a list with no count is counted by its rows (" + none.meta + ")");
+  check(/^3 conditions left/.test(row({ count: 3, items: ["one"] }).meta) && /^1 condition left/.test(row({ gates: 1, items: [] }).meta), "and a published count is printed as it is");
+});
+
+// A long project name in a tile's label is cut at the tile's edge instead of running past it, and
+// the whole label is its title for as long as it is cut.
+await group("tile labels", () => {
+  const rule = /^  \.total \.label \{([^}]*)\}/m.exec(html)[1];
+  check(/white-space: nowrap/.test(rule) && /overflow: hidden/.test(rule) && /text-overflow: ellipsis/.test(rule), "a label too long for its tile is cut short inside it (" + rule.trim() + ")");
+  // the narrowest tile has nine pixels of padding, so six of them lent to the label leave it inside the border
+  const pads = [...html.matchAll(/^\s*\.total \{ padding: \d+px (\d+)px; \}/gm)].map((m) => +m[1]), lent = -(/margin-right: (-?\d+)px/.exec(rule) || [0, 1])[1];
+  check(pads.length === 3 && lent > 0 && lent < Math.min(...pads), "it borrows less of the right padding than the narrowest tile has (" + lent + " of " + pads + ")");
+  const p = boardOf({});
+  p.world.FILTER = "Gnosis"; p.run("renderTotals(LAST.usage, LAST.statuses)");
+  const label = p.world.TOT[6].l, hover = () => label.on.mouseenter.forEach((fn) => fn());
+  check(label.textContent === "review actions (Gnosis)", "the label names the project (" + label.textContent + ")");
+  Object.assign(label, { scrollWidth: 207, clientWidth: 158 }); hover();
+  check(label.getAttribute("title") === "review actions (Gnosis)", "a cut label's title is the whole label (" + label.getAttribute("title") + ")");
+  Object.assign(label, { scrollWidth: 158, clientWidth: 158 }); hover();
+  check(label.getAttribute("title") === null, "one that fits has none, so the tile's own title shows");
+});
+
+// The sky set a new colour string for every link on every step. One colour and a number each now.
+await group("sky links", () => {
+  const ctx = { sets: [], strokes: [], globalAlpha: 1, set strokeStyle(v) { this.sets.push(v); }, beginPath() {}, moveTo() {}, lineTo() {}, stroke() { this.strokes.push(this.globalAlpha); } };
+  const p = makeWorld("2026-12-23T18:00:00Z", { ctx, LINKD: 150, stars: [{ x: 0, y: 0 }, { x: 75, y: 0 }, { x: 0, y: 30 }, { x: 900, y: 900 }] });
+  const block = cut("sky-links");
+  p.run(block);
+  check(ctx.sets.join() === "rgb(2,164,211)", "the colour is set once a step (" + ctx.sets.join("; ") + ")");
+  check(ctx.strokes.join() === "0.15,0.24,0.138", "each link within reach is drawn at its own strength, to a thousandth (" + ctx.strokes.join() + ")");
+  check(ctx.globalAlpha === 1, "and what is drawn after the links is at full strength again");
+  check(!/rgba\(/.test(block.replace(/\/\*[\s\S]*?\*\//, "")), "no colour string is built inside the loop");
+});
+
+// The titles' figures wait for the board's own feed. A call 400 milliseconds after the board
+// showed found nothing on a slower load and fetched the usage feed a second time.
+await group("one usage fetch", () => {
+  const start = (published) => {
+    const heard = [], timers = [];
+    const p = makeWorld("2026-12-23T18:00:00Z", { window: { __YAE_USAGE__: published, addEventListener: (ev, fn) => heard.push([ev, fn]) }, setTimeout: (fn, ms) => timers.push(ms), calls: 0 });
+    p.run("function go() { calls++; }");
+    p.run(cut("enrich-start"));
+    return { p, heard, timers };
+  };
+  const slow = start(null);
+  check(slow.p.world.calls === 0 && slow.timers.length === 0, "with no feed in yet, nothing is fetched and no timer is set (" + slow.p.world.calls + ", " + slow.timers + ")");
+  check(slow.heard.length === 1 && slow.heard[0][0] === "yae:usage", "it listens for the board's feed");
+  slow.heard[0][1]();
+  check(slow.p.world.calls === 1, "and reads it when the board says it is in");
+  const quick = start({ projects: {} });
+  check(quick.p.world.calls === 1 && quick.heard.length === 1, "a feed that was in before it started is read at once");
+  check(!/setTimeout\(go\b/.test(html), "no timed call is left in the page");
 });
 
 if (failed) { console.log(failed + " failed"); process.exit(1); }

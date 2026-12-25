@@ -58,7 +58,8 @@ def fmt_tok(n):
 
 def fmt_usd(n):
     n = n or 0
-    return "$" + (to_fixed(n, 0) if n >= 100 else to_fixed(n, 2))
+    # fmtUSD in dashboard/index.html: whole dollars with a comma at each thousand from 100 up
+    return "$" + ("{:,}".format(int(to_fixed(n, 0))) if n >= 100 else to_fixed(n, 2))
 
 
 def total_tok(r):
@@ -429,9 +430,10 @@ def dashboard_rows(cap, usage, statuses, constellation, backfill, reg):
             row("dashboard", "legend " + pid, m.group(2), "private")
             continue
         tok = per_today.get(pid, 0)
-        # the legend shares out only the live roster: retired projects (Lexi, Scheduler) are off the core
-        live_tok = sum(v for k, v in per_today.items() if k not in RETIRED)
-        row("dashboard", "legend " + pid, m.group(2), "%s · %d%%" % (fmt_tok(tok), int(round(tok / live_tok * 100)) if live_tok else 0))
+        # coreRows in dashboard/index.html: the live roster has the legend's rows, and a retired
+        # project's use today is one more row of the ring, so a share is of every project in the registry
+        core_tok = sum(v for k, v in per_today.items() if k in live_ids or k in RETIRED)
+        row("dashboard", "legend " + pid, m.group(2), "%s · %d%%" % (fmt_tok(tok), math.floor(tok / core_tok * 100 + 0.5) if core_tok else 0))
     # Coverage for the legend, the radar, and the strip, as for the spotlight cards below: a line
     # that stops matching fails here instead of dropping its row. Expected names follow the page.
     row("dashboard", "legend names read", ", ".join(sorted(legend_read)), ", ".join(sorted(live_ids)), note="the live roster in data/projects.json")
@@ -494,7 +496,7 @@ def dashboard_rows(cap, usage, statuses, constellation, backfill, reg):
             wheel_seen.append((int(m.group(3)), disp))
         pid = next((k for k, v in names_shown.items() if v == disp), None)
         if disp == "All Projects":
-            mm = re.search(r"today (\S+) \((\$[\d.]+)\) / all-time (\S+) \((\$[\d.]+)\) / (\d+) sessions", t)
+            mm = re.search(r"today (\S+) \((\$[\d.,]+)\) / all-time (\S+) \((\$[\d.,]+)\) / (\d+) sessions", t)
             got = mm.groups() if mm else ("?",) * 5
             row("dashboard", "spotlight ALL today", got[0] + " " + got[1], fmt_tok(t_tok) + " " + fmt_usd(t_cost))
             row("dashboard", "spotlight ALL all-time", got[2] + " " + got[3], fmt_tok(a_tok + (bf.get("estTokens") or 0)) + " " + fmt_usd(a_cost + (bf.get("estCostUSD") or 0)))
@@ -510,11 +512,11 @@ def dashboard_rows(cap, usage, statuses, constellation, backfill, reg):
         if pid in withheld:
             row("dashboard", "spotlight %s today" % pid, "private" if "today private" in t else "number", "private")
         else:
-            mm = re.search(r"today (\S+) \((\$[\d.]+)\)", t)
+            mm = re.search(r"today (\S+) \((\$[\d.,]+)\)", t)
             cost = sum((d.get("costUSD") or 0) for d in (u.get("daily") or []) if d.get("d") == today)
             row("dashboard", "spotlight %s today" % pid, mm.group(1) + " " + mm.group(2) if mm else "?", fmt_tok(per_today.get(pid, 0)) + " " + fmt_usd(cost))
             sums_row(pid, pid, t)
-        mm = re.search(r"all-time (\S+) \((\$[\d.]+)\)(?: / (\d+) sessions)?", t)
+        mm = re.search(r"all-time (\S+) \((\$[\d.,]+)\)(?: / (\d+) sessions)?", t)
         row("dashboard", "spotlight %s all-time" % pid, mm.group(1) + " " + mm.group(2) if mm else "?", fmt_tok(total_tok(at) + (bfp.get("estTokens") or 0)) + " " + fmt_usd((at.get("costUSD") or 0) + (bfp.get("estCostUSD") or 0)))
         # the page prints a count of sessions only when there are any
         row("dashboard", "spotlight %s sessions" % pid, (mm.group(3) or "none") if mm else "?", u.get("sessions") or "none")
