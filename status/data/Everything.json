@@ -20,86 +20,144 @@
     }
   },
   "barRaise": {
-    "latestReportPath": "docs/BAR_RAISE-2026-12-17.md",
-    "latestReportAt": "2026-12-18T00:39:44Z",
+    "latestReportPath": "docs/BAR_RAISE-2026-12-24.md",
+    "latestReportAt": "2026-12-25T00:47:31Z",
     "verdict": "working",
-    "topFinding": "Hub healthy at 91 across 18 lenses, verdict working, with no hard rule breached and no open action. The one medium action from 2026-12-10 is closed on evidence: the page audit's version rows no longer read a 40-commit-subject window (scripts/audit-dashboard-page.py, 7fb49ec8), and tonight's page audit reads 423 rows with 0 failing. The live check still exits 1 on a single line, the family-votes Worker running 0dbbc91f behind its source; that deploy is Kane's to run and sits in deferred. The only new medium finding is the Apothecary mirror's botanical illustrations, a retailer's art used without a license, which the Apothecary project owns and the hub only mirrors.",
-    "actionsOpen": 0,
+    "topFinding": "Hub healthy at 90 across 18 lenses, verdict working, with all four hard rules measured passing and the newest release live. Three medium actions are new: the three secret scans hold different pattern lists, a late offline edit can overwrite newer rows on one family page, and one page needs its figures rounded. One high item waits on a ruling from Nick. Three Worker deploys are also his to run, and the live check stays red until they land.",
+    "actionsOpen": 3,
     "actionsClosed": 115,
-    "actions": [],
+    "actions": [
+      {
+        "id": "architecture-02",
+        "severity": "MED",
+        "title": "Keep the secret patterns in one file that the hook, the push script and the deploy scan all read, with a self-test that feeds every shape to all three.",
+        "lens": "architecture",
+        "priority": 15
+      },
+      {
+        "id": "data-integrity-04",
+        "severity": "MED",
+        "title": "Send only the changed rows in an edit made offline, merge them in the Worker, and hold a late edit against the values it replaced.",
+        "lens": "data-integrity",
+        "priority": 12
+      },
+      {
+        "id": "compliance-data-steward-05",
+        "severity": "MED",
+        "title": "Round or drop the figures listed under compliance-data-steward-05 in the 2026-12-24 review, and extend the self-test to hold them.",
+        "lens": "compliance-data-steward",
+        "priority": 9
+      }
+    ],
     "deferred": [
+      {
+        "id": "compliance-data-steward-04",
+        "severity": "HIGH",
+        "title": "Rule on compliance-data-steward-04 from the 2026-12-24 review.",
+        "lens": "compliance-data-steward",
+        "reason": "blocked on Kane: the ruling is his, and the evidence is in the local report"
+      },
       {
         "id": "skill-suite-health-01",
         "severity": "HIGH",
-        "lens": "skill-suite-health",
         "title": "Republish the personal-skills plugin from current source, then re-run check-plugin-snapshot.ps1.",
+        "lens": "skill-suite-health",
         "reason": "blocked on Kane: the plugin upload is his hands (queue row bar-raise-2026-08-26-scheduler-skill-suite-health-01, blocked-on-user)"
       },
       {
         "id": "observability-05",
         "severity": "MED",
+        "title": "REDACTED: this text named a project that is private by rule. Full detail is in the canonical copy under X:\\PortfolioOps.",
         "lens": "observability",
-        "title": "Deploy the family-votes Worker so the live check reads 0dbbc91f's successor and exits 0.",
-        "reason": "blocked on Kane: the deploy was refused by the automatic-approval layer and is his to run (OPEN-LOOPS.md, asked 2026-12-10)"
+        "reason": "blocked on Kane: each deploy was refused by the automatic-approval layer and is his to run (OPEN-LOOPS.md, 2026-12-20 and 2026-12-23)"
       }
     ],
-    "health": 91,
+    "health": 90,
     "lensScores": {
       "architecture": 88,
-      "reliability": 90,
-      "security": 92,
+      "reliability": 91,
+      "security": 87,
       "performance": 90,
-      "data-integrity": 93,
-      "maintainability": 90,
-      "solo-tool-ux": 88,
-      "cost-economics": 91,
+      "data-integrity": 89,
+      "maintainability": 87,
+      "solo-tool-ux": 89,
+      "cost-economics": 93,
       "dependency": 91,
-      "observability": 88,
+      "observability": 89,
       "strategic-kill-this": 88,
-      "compliance-data-steward": 80,
-      "static-site-build-config": 96,
-      "static-site-page-weight": 88,
+      "compliance-data-steward": 66,
+      "static-site-build-config": 95,
+      "static-site-page-weight": 89,
       "static-site-link-rot": 96,
-      "static-site-gh-pages-quirks": 95,
-      "static-site-seo-and-open-graph": 96,
-      "static-site-accessibility-baseline": 91
+      "static-site-gh-pages-quirks": 96,
+      "static-site-seo-and-open-graph": 97,
+      "static-site-accessibility-baseline": 93
     },
-    "openFindings": [],
+    "openFindings": [
+      {
+        "id": "architecture-02",
+        "severity": "MED",
+        "priority": 15,
+        "runsOpen": 1,
+        "firstSeen": "2026-12-24"
+      },
+      {
+        "id": "data-integrity-04",
+        "severity": "MED",
+        "priority": 12,
+        "runsOpen": 1,
+        "firstSeen": "2026-12-24"
+      },
+      {
+        "id": "compliance-data-steward-05",
+        "severity": "MED",
+        "priority": 9,
+        "runsOpen": 1,
+        "firstSeen": "2026-12-24"
+      }
+    ],
     "tensionsOpen": [
       {
         "lenses": [
           "compliance-data-steward",
           "solo-tool-ux"
         ],
-        "runsSeen": 7
+        "runsSeen": 1
       },
       {
         "lenses": [
-          "static-site-page-weight",
+          "data-integrity",
           "solo-tool-ux"
         ],
-        "runsSeen": 6
+        "runsSeen": 1
+      },
+      {
+        "lenses": [
+          "compliance-data-steward",
+          "reliability"
+        ],
+        "runsSeen": 1
       },
       {
         "lenses": [
           "observability",
           "maintainability"
         ],
-        "runsSeen": 2
+        "runsSeen": 3
       },
       {
         "lenses": [
           "dependency",
           "maintainability"
         ],
-        "runsSeen": 1
+        "runsSeen": 2
       },
       {
         "lenses": [
           "strategic-kill-this",
           "maintainability"
         ],
-        "runsSeen": 1
+        "runsSeen": 2
       }
     ],
     "closedLog": [
@@ -362,10 +420,8 @@
         "evidence": "scripts/audit-dashboard-page.py repo_names() lines 165-190 no longer read the last 40 commit subjects (7fb49ec8); docs/DASHBOARD_AUDIT-2026-12-17.md:5 reads Rows 423, Failing 0."
       }
     ],
-    "closedThisRun": [
-      "observability-03"
-    ],
-    "reconcileNote": "2026-12-17: observability-03 closed on code and run evidence: audit-dashboard-page.py lines 165-190 search every commit subject plus version-file history (7fb49ec8), and the 2026-12-17 page audit reads 423 rows, 0 failing. Queue row bar-raise-2026-12-10-everything-observability-03 completed with that note. The remaining live-check red is the family-votes deploy, deferred as observability-05 on Kane's hands.",
+    "closedThisRun": [],
+    "reconcileNote": "2026-12-24: no open finding carried in, so nothing to close. The archive and closedLog were read before new ids were assigned.",
     "constellationNote": "2026-11-22 constellation closed usage-collector-stalled-01 on the live feed"
   },
   "stale": false,
