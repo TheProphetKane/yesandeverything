@@ -1,6 +1,6 @@
 # The floor plans for the new house
 
-The main and upper floors are Burkemper Homes' own Rockport drawing, taken from its 2007 brochure and laid over the county's measured outline one square to the foot. The basement below them is Nick's layout on the same grid, so a spot on one floor sits right over the same spot on the floor below. Each room is colored by its use. Where the brochure prints a room's size, the plan carries it; every other size is read off the drawing and runs close, not exact. It is a sales drawing. An owner may have moved a wall since 2003, so the tape settles anything that matters.
+The main and upper floors are the builder's own drawing, taken from its brochure and laid over the county's measured outline one square to the foot. The basement below them is Nick's layout on the same grid, so a spot on one floor sits right over the same spot on the floor below. Each room is colored by its use. Where the brochure prints a room's size, the plan carries it; every other size is read off the drawing and runs close, not exact. It is a sales drawing. An owner may have moved a wall since it was built, so the tape settles anything that matters.
 
 The furniture is a first placement, there to be moved. Pieces the family owns are drawn at the size Nick gave, and the rest at a common size; the table under each plan says which is which.
 
@@ -18,7 +18,7 @@ The furniture is a first placement, there to be moved. Pieces the family owns ar
 | Foyer | About 120 square feet | The front door, the coat closet and the foot of the stair. |
 | Half bath | About 4.4 by 5 feet | Beside the stair, its door on the family room side. |
 | Laundry | About 11 by 9 feet | Between the kitchen and the garage, with a closet at its garage end. |
-| Garage | 557 square feet on the county record | Two cars, in an L around the laundry. The door code changes on move-in day. |
+| Garage | About 560 square feet | Two cars, in an L around the laundry. The door code changes on move-in day. |
 
 The stair splits. One flight climbs from the foyer and a second from the family room, both to one landing, and the run to the loft leaves from there. The basement door sits under the high end of that run.
 

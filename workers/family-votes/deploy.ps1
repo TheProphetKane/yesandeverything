@@ -27,7 +27,10 @@ if ($LASTEXITCODE -ne 0) { Write-Host "self-test failed; nothing deployed." -For
 
 Write-Host "==== deploy ====" -ForegroundColor Magenta
 $ErrorActionPreference = "Continue"
-$build = (& git rev-parse --short HEAD).Trim()
+# A hash of the files uploaded, not the last commit: this folder can hold an edit no commit has.
+# scripts/check-dashboard-live.ps1 compares it with the hash of the current source.
+$build = "$(& node build-hash.mjs)".Trim()
+if ($LASTEXITCODE -ne 0 -or -not $build) { Write-Host "could not hash the source; nothing deployed." -ForegroundColor Red; exit 1 }
 Write-Host "build $build"
 & npx --yes "wrangler@$WranglerVersion" deploy --var "BUILD_HASH:$build"
 if ($LASTEXITCODE -ne 0) { Write-Host "wrangler deploy failed." -ForegroundColor Red; exit 1 }

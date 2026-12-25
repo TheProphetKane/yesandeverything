@@ -12,13 +12,15 @@ work and a hazard. This script sets them aside first:
 
   1. refuses to start if the index is already unmerged or a rebase is running
   2. copies each locally changed generated file (dashboard/data/*, status/data/*)
-     to .git/pull-safe-backup/<timestamp>/, so nothing is ever lost
+     to .git/pull-safe-backup/<timestamp>/, so a copy survives this run
   3. restores those paths from HEAD (index and working tree), only those paths
   4. runs git pull --rebase --autostash, which now only ever carries
      hand-written files, never a generated one
   5. runs scripts/check-index-state.py and fails if the result is not clean
   6. in the main hub folder only, projects the status copies it set aside again from
      their canonical files, and fails if that fails
+  7. after a run that ends clean, keeps the newest ten backup folders and removes the
+     older ones; a run that fails removes none
 
 Anything outside the two generated folders is left to the autostash untouched.
 Step 6 is there because step 3 leaves those copies at their committed text, which can be
@@ -32,6 +34,7 @@ Usage: python scripts/pull-safe.py [--repo <folder>] [--remote origin] [--branch
 """
 import argparse
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -41,6 +44,8 @@ GENERATED = ("dashboard/data/", "status/data/")
 # The projector writes to this folder whatever it is run from.
 HUB = r"X:\YesAndEverything"
 PROJECTOR = r"X:\PortfolioOps\scripts\project-status.py"
+# Seventy-six folders had gathered by 2026-12-24, 63 megabytes of files that regenerate.
+KEEP_BACKUPS = 10
 
 
 def git(repo, *args, check=False):
@@ -56,6 +61,25 @@ def git(repo, *args, check=False):
 
 def same_folder(a, b):
     return os.path.normcase(os.path.realpath(a)) == os.path.normcase(os.path.realpath(b))
+
+
+def prune_backups(repo):
+    """Remove all but the newest backup folders. The names are timestamps, so they sort by age, and
+    anything named another way is left alone. Never fails the pull."""
+    root = os.path.join(git(repo, "rev-parse", "--absolute-git-dir").stdout.strip(), "pull-safe-backup")
+    try:
+        stamps = sorted(n for n in os.listdir(root) if re.fullmatch(r"\d{8}-\d{6}", n))
+    except OSError:
+        return
+    gone = 0
+    for name in stamps[:-KEEP_BACKUPS]:
+        try:
+            shutil.rmtree(os.path.join(root, name))
+            gone += 1
+        except OSError as e:
+            print("pull-safe: note, the old backup %s could not be removed: %s" % (name, e))
+    if gone:
+        print("pull-safe: removed %d old backup folder(s), the newest %d stay" % (gone, KEEP_BACKUPS))
 
 
 def main(argv=None):
@@ -113,6 +137,7 @@ def main(argv=None):
             print("pull-safe: FAILED; the pull landed, but the status copies were not projected again. "
                   "Run python %s %s" % (PROJECTOR, " ".join(status)))
             return 1
+    prune_backups(repo)
     return 0
 
 

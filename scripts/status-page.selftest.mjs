@@ -15,6 +15,10 @@
 // A third pass that day pinned the requests: one timer and none while hidden, no second download
 // on a quick return, and a file that never answers cut off after twenty seconds.
 //
+// A page left open takes the next build by itself. The code is the dashboard's, and
+// scripts/dashboard-newer-build.selftest.mjs tests it line by line. Here it has to match that
+// copy, start beside the refresh timer, reload once on a changed script, and never while hidden.
+//
 // The page's own script runs here whole, against a fake page, a fake network, and a clock that
 // moves only when a check moves it.
 
@@ -52,8 +56,10 @@ class Node {
 }
 const ids = ["Agents", "Apothecary", "Budget", "Cattery", "Chains", "Everything", "Gnosis", "Hordes", "Rising"];
 const card = (id) => ({ project: id, displayName: "Card " + id, version: "1.0.0", lastReleaseAt: "2026-12-22T12:00:00Z", barRaise: { verdict: "working", lensScores: { architecture: 90, security: 41 } } });
-const makePage = async (change, hidden = false) => {
-  const p = { now: Date.parse("2026-12-23T18:00:00Z"), nodes: {}, files: {}, asks: [], timers: new Map() };
+// `live` is the text the site answers with for the page's own address. Without it the browser has
+// no window.fetch, so the watch for a newer build stays off and the counts below are the cards' own.
+const makePage = async (change, hidden = false, live = null) => {
+  const p = { now: Date.parse("2026-12-23T18:00:00Z"), nodes: {}, files: {}, asks: [], timers: new Map(), live, reads: [], reloads: 0, store: new Map(), onWindow: {} };
   p.files["usage-today"] = { day: "2026-12-23", projects: { Gnosis: { input: 1000, output: 500 } } };
   p.files.usage = { projects: {} };
   p.files.constellation = { portfolioVerdict: "working", generatedAt: "2026-12-22", summary: "held summary" };
@@ -84,10 +90,19 @@ const makePage = async (change, hidden = false) => {
     if (typeof f === "number") return { ok: false, status: f, statusText: "refused" };
     return { ok: true, status: 200, json: async () => JSON.parse(f === "torn" ? '{"a":' : JSON.stringify(f)) };
   };
+  const window = { addEventListener(ev, fn) { (p.onWindow[ev] ||= []).push(fn); } };
+  if (live !== null) window.fetch = fetch;
+  const site = async (path, opts) => {
+    if (path !== "/status/") return fetch(path, opts);
+    p.reads.push(opts.cache);
+    return { ok: true, status: 200, text: async () => p.live };
+  };
+  const location = { pathname: "/status/", reload() { p.reloads++; } };
+  const sessionStorage = { getItem: (k) => p.store.get(k) ?? null, setItem(k, v) { p.store.set(k, String(v)); } };
   let last = 0;
   const arm = (every) => (fn, ms) => { p.timers.set(++last, { fn, ms, at: p.now + ms, every }); return last; };
   const disarm = (id) => { p.timers.delete(id); };
-  vm.runInNewContext(code, { Date: FakeDate, Intl, console: { warn() {} }, document: doc, fetch, AbortController, setTimeout: arm(false), clearTimeout: disarm, setInterval: arm(true), clearInterval: disarm });
+  vm.runInNewContext(code, { Date: FakeDate, Intl, console: { warn() {} }, document: doc, window, location, sessionStorage, fetch: site, AbortController, setTimeout: arm(false), clearTimeout: disarm, setInterval: arm(true), clearInterval: disarm });
   const settle = async () => { for (let i = 0; i < 12; i++) await new Promise((r) => setImmediate(r)); };
   await settle();
   p.refresh = async () => { p.nodes["refresh-btn"].on.click[0](); await settle(); };
@@ -352,6 +367,65 @@ await group("a stalled refresh ends after a newer good one", async () => {
   check(/Newer Rising/.test(p.text("grid")) && p.banner() === "", "the button draws the page while the first load waits");
   await p.tick(10000);
   check(/Newer Rising/.test(p.text("grid")) && p.banner() === "" && p.text("last-refreshed") === time, "the late one changes nothing (" + p.banner() + ")");
+});
+
+const newerBlock = (page, name) => {
+  const start = page.indexOf("(newer-build:start)"), end = page.indexOf("/* (newer-build:end) */");
+  if (!(start > 0 && end > start)) throw new Error("the newer-build block's two markers are not in " + name);
+  return page.slice(page.indexOf("*/", start) + 2, end);
+};
+
+await group("the newer-build block is the dashboard's", async () => {
+  // Whole-line comments go, and the storage key. Every other character has to match.
+  const KEY = /BUILD_KEY = "(\w+)"/;
+  const read = (page, name) => {
+    const block = newerBlock(page, name);
+    return { key: (KEY.exec(block) || [])[1], code: block.replace(/^[ \t]*\/\/.*\r?\n/gm, "").replace(KEY, "BUILD_KEY = KEY").replace(/\r\n/g, "\n").trim() };
+  };
+  const mine = read(html, "status/index.html"), theirs = read(readFileSync(join(root, "dashboard/index.html"), "utf8"), "dashboard/index.html");
+  check(mine.code.length > 1000 && mine.code === theirs.code, "the code matches the dashboard's block");
+  check(mine.key && theirs.key && mine.key !== theirs.key, "each page remembers its reload under a key of its own (" + mine.key + ", " + theirs.key + ")");
+  check(html.split("buildWatch()").length - 1 === 2, "the watch is named once and started once");
+});
+
+const cut = html.lastIndexOf("</script>");
+const nextBuild = html.slice(0, cut) + "var later = 1;\n" + html.slice(cut);
+
+await group("a page left open takes a newer build once", async () => {
+  const p = await makePage(null, false, html);
+  check(p.reads.join() === "force-cache", "on opening, the page reads the copy the browser kept (" + p.reads + ")");
+  const was = p.asks.length;
+  await p.tick(1800000);
+  check(p.reads.join() === "force-cache,no-cache,no-cache,no-cache", "it asks the site every ten minutes (" + p.reads + ")");
+  check(p.reloads === 0, "the same build reloads nothing");
+  check(p.asks.length === was * 7, "the cards still refresh every five minutes (" + p.asks.length + ")");
+  p.live = nextBuild;
+  await p.tick(600000);
+  check(p.reloads === 1, "a changed script reloads the page (" + p.reloads + ")");
+  await p.tick(10800000);
+  check(p.reloads === 1, "three more hours on the same answer do not reload it again (" + p.reloads + ")");
+});
+
+await group("a hidden page never reloads", async () => {
+  const p = await makePage(null, false, html);
+  await p.show(false);
+  p.live = nextBuild;
+  const was = p.asks.length;
+  await p.tick(7200000);
+  check(p.reloads === 0 && p.reads.length === 1 && p.asks.length === was, "two hours hidden ask for nothing and reload nothing (" + p.reads + ")");
+  await p.show(true);
+  check(p.reloads === 1, "shown again, it takes the build at once (" + p.reloads + ")");
+});
+
+await group("somebody reading holds the reload", async () => {
+  const p = await makePage(null, false, html);
+  p.live = nextBuild;
+  await p.tick(540000);
+  p.onWindow.pointermove[0]();
+  await p.tick(60000);
+  check(p.reads.length === 2 && p.reloads === 0, "a pointer moved a minute ago holds it");
+  await p.tick(120000);
+  check(p.reloads === 1, "two quiet minutes later it reloads (" + p.reloads + ")");
 });
 
 await group("layout rules", async () => {

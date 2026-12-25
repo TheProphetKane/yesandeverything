@@ -76,6 +76,10 @@ if (Test-Path $JsonPath) {
 }
 
 $msg = $head[2]
+# The family's pages are unlisted, and this line is printed on the public status page and in the
+# dashboard ticker, so a subject naming one is replaced whole. The version and date stay, so the
+# dashboard audit still finds the same commit.
+if ($msg -match '^house\s*:|\b(house[ -](plan|site|search)s?|beer[ -]boards?|guzzlers?|thanksgiving|family[ -]votes?)\b') { $msg = "Site update" }
 if ($msg -and $msg.Length -gt 160) { $msg = $msg.Substring(0, 157) + "..." }
 
 # observability-05 (2026-09-23): stale used to be a literal false, so the

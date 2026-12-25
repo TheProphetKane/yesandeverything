@@ -144,8 +144,14 @@ const open = [
   [{ project: "cross-cutting" }, true, "a cross-cutting action stays"],
 ];
 
+// The All Projects card sums every open backlog row, where a project publishes a count of part of them.
+cases.push(
+  ["a backlog summed over its totals", (D, f) => { f.statuses.Gnosis.backlog = { count: 1, totalOpen: 23 }; f.statuses.Cattery.backlog = { count: 5 }; f.statuses.Everything.backlog = { count: 0, totalOpen: null }; spots(D, "+ 0 backlog", "+ 28 backlog"); }, []],
+  ["a backlog summed over its counts", (D, f) => { f.statuses.Gnosis.backlog = { count: 1, totalOpen: 23 }; spots(D, "+ 0 backlog", "+ 1 backlog"); }, ["backlog"]],
+);
+
 const got = run({
-  pages: cases.map(([, change]) => { const f = fixture(); change(f.cap.dashboard); return f; }),
+  pages: cases.map(([, change]) => { const f = fixture(); change(f.cap.dashboard, f); return f; }),
   tokens: tokens.map(([, l, f, card]) => ({ lean: l, full: f, card, today: "2026-12-23" })),
   open: open.map(([a]) => a), statuses,
 });

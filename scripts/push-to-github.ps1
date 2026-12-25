@@ -278,6 +278,16 @@ if ([string]::IsNullOrWhiteSpace($staged)) {
     exit 0
 }
 
+# The scan above ran before anything was staged and reads tracked files only, so a new file was not
+# in it. The gate just above has no rule for a hexadecimal key, and git shows a UTF-16 file as
+# binary, so nothing here stopped either shape in a new file (found 2026-12-24). The staged files
+# are tracked now, and the scan reads UTF-16 by its byte order mark.
+& (Join-Path $here "check-secret-exposure.ps1")
+if ($LASTEXITCODE -ne 0) {
+    Write-Host "Aborting push: a staged file holds a secret shape. Nothing was committed. Unstage it with: git restore --staged <file>" -ForegroundColor Red
+    exit $LASTEXITCODE
+}
+
 # Compose a commit message from the changed paths.
 $paths = @($staged -split "`n" | Where-Object { $_ } | ForEach-Object { $_.Trim() })
 $count = $paths.Count

@@ -7,7 +7,7 @@
 // Each case runs a copy of stage-site.mjs inside a scratch repository of its own.
 
 import { execFileSync, spawnSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -63,5 +63,15 @@ try {
   rmSync(repo, { recursive: true, force: true });
 }
 
-console.log(failed ? `${failed} check(s) failed` : "stage-site: 5 checks pass");
+// The upload action leaves out every name that starts with a dot unless it is told not to, which
+// would take /.well-known/security.txt off the site without a failed step.
+{
+  const listed = /"\.well-known"/.test(readFileSync(join(here, "stage-site.mjs"), "utf8"));
+  const flow = readFileSync(join(here, "..", ".github", "workflows", "deploy-pages.yml"), "utf8").replace(/\r\n/g, "\n");
+  const upload = flow.split(/\n(?=      - )/).find((s) => /uses: actions\/upload-pages-artifact@/.test(s)) || "";
+  expect("the upload step keeps names that start with a dot while .well-known is public",
+    !listed || /\n          include-hidden-files: true(?:\n|$)/.test(upload), upload);
+}
+
+console.log(failed ? `${failed} check(s) failed` : "stage-site: 6 checks pass");
 process.exit(failed ? 1 : 0);

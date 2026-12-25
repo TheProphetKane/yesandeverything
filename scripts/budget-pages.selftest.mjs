@@ -2,8 +2,8 @@
 //
 //   node scripts/budget-pages.selftest.mjs
 //
-// Each block holds one fault found on 2026-12-23 shut. The last one reads the page of every
-// stalled or retired project, since a finished milestone can be called current on any of them.
+// Each block holds a fault found on 2026-12-23 or 2026-12-24 shut. One of them reads the page of
+// every stalled or retired project, since a finished milestone can be called current on any of them.
 
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -22,9 +22,13 @@ const PRE_INSTALL = "projects/budget/pre-install/index.html";
 const NOTICES = "projects/budget/security-notices/index.html";
 const KEY = "projects/budget/security/pgp-key/index.html";
 const DESIGN = "projects/budget/design.html";
+const PRODUCT = "projects/budget/index.html";
+const LAUNCHER = "budget/index.html";
 
+// A phrase can wrap in the source, so every run of white space reads as one space.
+const flat = (text) => text.replace(/\s+/g, " ");
 const refuse = (page, phrases) => {
-  const text = read(page).toLowerCase();
+  const text = flat(read(page)).toLowerCase();
   for (const p of phrases) if (text.includes(p.toLowerCase())) fail(page, `the page says "${p}"`);
 };
 
@@ -39,6 +43,38 @@ for (const page of [PRIVACY, SECURITY]) {
     if (!text.includes(record) || !term.test(text)) fail(page, `the relay's ${record} record and how long it lasts are not stated`);
 }
 refuse(SECURITY, ["block the release script", "only outbound network traffic"]);
+
+// The paragraph that says the data stays on the machine names the relay too (Budget decision D-014).
+for (const [page, claim] of [[PRODUCT, "Your data stays on your machine"], [LAUNCHER, "The database lives on your machine"]]) {
+  const passage = (flat(read(page)).match(/<p\b.*?<\/p>/g) || []).find((p) => p.includes(claim));
+  if (!passage) fail(page, `no paragraph says "${claim}", so the relay check looked at nothing`);
+  else if (!passage.includes("webhooks.yesandeverything.com")) fail(page, "the local-only paragraph does not name the webhook relay");
+}
+refuse(PRODUCT, ["one outbound path"]);
+
+// The Plaid host follows the configured environment, and Sandbox is the default.
+for (const page of [PRIVACY, SECURITY, PRE_INSTALL]) {
+  const text = read(page);
+  if (!text.includes("production.plaid.com")) fail(page, "Plaid's production host is not named");
+  if (!text.includes("sandbox.plaid.com")) fail(page, "Plaid's Sandbox host, the default, is not named");
+}
+const egress = (flat(read(PRE_INSTALL)).match(/<li>.*?<\/li>/g) || []).find((li) => li.includes("Network egress filtering"));
+for (const host of ["sandbox.plaid.com", "production.plaid.com", "webhooks.yesandeverything.com"])
+  if (!egress || !egress.includes(host)) fail(PRE_INSTALL, `the firewall line does not allow ${host}`);
+
+// Categorization is rules alone: no language model fallback was built.
+// Whole word, because "installment" holds the same three letters.
+for (const page of [PRODUCT, DESIGN])
+  if (/\bLLMs?\b|\blanguage model/i.test(flat(read(page)))) fail(page, "the page describes a language model fallback");
+
+// The insight addresses are not counted by hand, and the optional app lock is a sign-in of its own.
+refuse(DESIGN, ["Ten /api/insights", "no auth beyond the laptop"]);
+
+// The decision log keeps growing, so the policy gives no range.
+refuse(SECURITY, ["through D-011"]);
+
+// The design documents are gated on the server, so the launcher's soft gate is not the same pattern.
+refuse(LAUNCHER, ["GDD mirror"]);
 
 // The relay and the optional database encryption both shipped in v0.13.0.
 for (const page of [DESIGN, SECURITY]) refuse(page, ["future hardening step", "Plaid Phase 2"]);

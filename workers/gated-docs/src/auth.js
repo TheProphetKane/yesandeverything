@@ -69,6 +69,10 @@ export async function roleFor(submitted, doc, env) {
 // The cookie is stateless and signed: "<expiry>.<role>.<signature>". The signature covers the
 // document key as well as the expiry and role, so a session for one document is not a session
 // for another. Nothing in it is secret; it cannot be forged without SESSION_SECRET.
+//
+// SameSite=Lax, not Strict: a browser withholds a Strict cookie when a link on another site is
+// followed, so a signed-in reader got the password form. Lax is sent on that page request and
+// never on another site's form post, and no signed-in request here changes anything.
 export async function issueCookie(doc, role, env) {
   const exp = String(Date.now() + TTL_MS);
   const payload = `${doc.key}.${exp}.${role}`;
@@ -78,7 +82,7 @@ export async function issueCookie(doc, role, env) {
     "Path=" + doc.prefix,
     "HttpOnly",
     "Secure",
-    "SameSite=Strict",
+    "SameSite=Lax",
     `Max-Age=${TTL_MS / 1000}`,
   ].join("; ");
 }
@@ -106,7 +110,7 @@ export async function sessionRole(request, doc, env) {
 }
 
 export function clearCookie(doc) {
-  return `${COOKIE_PREFIX}${doc.cookie}=; Path=${doc.prefix}; HttpOnly; Secure; SameSite=Strict; Max-Age=0`;
+  return `${COOKIE_PREFIX}${doc.cookie}=; Path=${doc.prefix}; HttpOnly; Secure; SameSite=Lax; Max-Age=0`;
 }
 
 /**

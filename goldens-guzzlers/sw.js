@@ -1,13 +1,15 @@
 // Golden's Guzzlers, the app shell. The board always comes from the network. This worker only lets
 // the page open when the connection is slow or gone, and lets a phone keep the page as an app.
-const SHELL = 'goldens-guzzlers-shell-v3';
+const SHELL = 'goldens-guzzlers-shell-v4';
 // How long the network has to answer before the kept page opens instead.
 const SLOW_MS = 4000;
 const PAGE = /^\/goldens-guzzlers\/(index\.html)?$/;
 const FILES = ['./', 'manifest.json', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'apple-touch-icon.png'];
 
+// Each file is asked for past the browser's own copy, which can be hours old. A changed icon or manifest
+// needs a new SHELL name, or a phone keeps the old one.
 self.addEventListener('install', event => {
-  event.waitUntil(caches.open(SHELL).then(cache => cache.addAll(FILES)).then(() => self.skipWaiting()));
+  event.waitUntil(caches.open(SHELL).then(cache => cache.addAll(FILES.map(f => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', event => {

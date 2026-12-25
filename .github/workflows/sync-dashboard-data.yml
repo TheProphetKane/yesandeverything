@@ -35,14 +35,23 @@ jobs:
   sync:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
+      # Three tries. A last answer other than 200 goes to the step output and the step still
+      # ends clean, so the health row below goes out; a step near the end turns the run red.
       - name: Fetch the live usage payload
+        id: fetch
         run: |
           set -euo pipefail
-          code=$(curl -s -o /tmp/usage.json -w '%{http_code}' "https://usage.yesandeverything.com/usage.json")
+          for try in 1 2 3; do
+            code=$(curl -s -o /tmp/usage.json -w '%{http_code}' "https://usage.yesandeverything.com/usage.json") || code="no complete answer"
+            if [ "$code" = "200" ]; then break; fi
+            echo "try $try: live endpoint returned $code"
+            if [ "$try" != 3 ]; then sleep 10; fi
+          done
           if [ "$code" != "200" ]; then
-            echo "live endpoint returned $code; leaving dashboard/data/usage.json untouched"
+            echo "leaving dashboard/data/usage.json untouched"
+            echo "refused=$code" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           # Parsed and written out indented, whatever spacing the live copy carries, so the
@@ -121,7 +130,20 @@ jobs:
             exit 0
           fi
           git commit -m "dashboard data sync: pick up the live KV payload" -- dashboard/data/usage.json dashboard/data/usage-today.json dashboard/data/health-trend.json
-          git push
+          # Another writer can land on main after the checkout, and GitHub now and then turns a
+          # good push down. Either one used to throw the commit away until the next scheduled run.
+          # The rebase keeps the subject, which the deploy step below compares.
+          for try in 1 2 3; do
+            if git push; then exit 0; fi
+            if [ "$try" = 3 ]; then break; fi
+            sleep 10
+            if git fetch origin main && ! git rebase FETCH_HEAD; then
+              echo "::error::the synced files conflict with a newer commit on main"
+              exit 1
+            fi
+          done
+          echo "::error::the push was refused three times"
+          exit 1
 
       # A push made with the workflow's own token never starts another workflow, so the
       # commit above landed on main every four hours and the Pages deploy never ran for
@@ -137,6 +159,12 @@ jobs:
           if [ "$(git log -1 --pretty=%s)" = "dashboard data sync: pick up the live KV payload" ]; then
             gh workflow run deploy-pages.yml --ref main
           fi
+
+      - name: Fail the run when the live endpoint refused the payload
+        if: always() && steps.fetch.outputs.refused != ''
+        run: |
+          echo "::error::the live usage endpoint did not answer 200; its last answer is in the fetch step above"
+          exit 1
 
       - name: Fail the run when the health trend row was not written
         if: always() && steps.health.outcome == 'failure'

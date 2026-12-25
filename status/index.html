@@ -845,6 +845,75 @@
       startRefresh();
     }
   });
+
+  /* ---------- A page left open takes the next build by itself (newer-build:start) ----------
+     The timer above brings new data, and an open page keeps the code it loaded. On 2026-12-23
+     a release moved the dates on the cards to the Central day, and a tab opened before it kept
+     printing the wrong day for an evening release. So the page reads its own address every ten
+     minutes while it shows. It compares the styles and scripts in that answer with the ones in
+     the copy it was built from, and reloads when they differ, after two minutes with no pointer,
+     key, wheel, touch, or scroll. A reload shuts any lens list that was open.
+     This is the dashboard's block, copied whole, under a storage key of its own. Change both
+     together: scripts/status-page.selftest.mjs fails when the code differs.
+     Three brakes keep a wrong comparison from becoming a loop: one reload a build, one reload an
+     hour, and none where storage cannot be written to remember either. Both copies are read off
+     the wire and never off the running page, so what a browser extension adds to the page cannot
+     pass for a new build. A build that changes only markup is not seen. */
+  var BUILD_CHECK_MS = 600000, BUILD_QUIET_MS = 120000, BUILD_REST_MS = 3600000, BUILD_KEY = "statusBuildTaken";
+  var buildMine = null, buildNext = null, buildTouch = 0, buildChecked = 0, buildRetry = null;
+  // The styles and scripts written into a copy of the page, as one short mark: their length and a
+  // hash. A script loaded from another address is not the page's own. Neither is one the network
+  // in front of the site writes in, which carries a fresh token on every answer.
+  function buildOf(html) {
+    var re = /<(script|style)\b([^>]*)>([\s\S]*?)<\/\1\s*>/gi, m, s, i, n = 0, h = 2166136261;
+    html = String(html || "").replace(/\r\n?/g, "\n");
+    while ((m = re.exec(html))) {
+      s = m[3];
+      if (m[1].toLowerCase() === "script" && (/\bsrc\s*=/i.test(m[2]) || /__CF\$cv\$params|\/cdn-cgi\//.test(s))) continue;
+      for (i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619);
+      h = Math.imul(h ^ 65535, 16777619);
+      n += s.length + 1;
+    }
+    return n ? n + ":" + (h >>> 0) : "";
+  }
+  function buildRead(mode) {
+    return fetch(location.pathname, { cache: mode }).then(function (r) { return r.ok ? r.text() : ""; }).then(buildOf);
+  }
+  function buildTake() {
+    var kept, now = Date.now();
+    buildRetry = null;
+    if (!buildNext || document.hidden) return;
+    if (now - buildTouch < BUILD_QUIET_MS) { buildRetry = setTimeout(buildTake, BUILD_QUIET_MS - (now - buildTouch) + 1000); return; }
+    try {
+      kept = String(sessionStorage.getItem(BUILD_KEY) || "").split("@");
+      if (kept[0] === buildNext || now - Number(kept[1] || 0) < BUILD_REST_MS) return;
+      sessionStorage.setItem(BUILD_KEY, buildNext + "@" + now);
+    } catch (e) { return; }
+    location.reload();
+  }
+  function buildCheck() {
+    var now = Date.now();
+    if (document.hidden || now - buildChecked < BUILD_CHECK_MS - 5000) return;
+    buildChecked = now;
+    buildRead("no-cache").then(function (theirs) {
+      if (!theirs) return;
+      if (!buildMine) { buildMine = theirs; return; }
+      buildNext = theirs === buildMine ? null : theirs;
+      if (buildNext && !buildRetry) buildTake();
+    }).catch(function () {});
+  }
+  function buildWatch() {
+    var touched = function () { buildTouch = Date.now(); };
+    if (!window.fetch || (window.matchMedia && window.matchMedia("(prefers-reduced-data: reduce)").matches)) return;
+    ["pointermove", "pointerdown", "keydown", "wheel", "touchstart"].forEach(function (ev) { window.addEventListener(ev, touched, { passive: true }); });
+    document.addEventListener("scroll", touched, { passive: true, capture: true });
+    document.addEventListener("visibilitychange", buildCheck);
+    // the copy this page was built from is the one the browser kept; with none kept, the first answer stands in
+    buildRead("force-cache").then(function (mine) { buildMine = buildMine || mine || null; }).catch(function () {});
+    setInterval(buildCheck, BUILD_CHECK_MS);
+  }
+  /* (newer-build:end) */
+  buildWatch();
 })();
 </script>
 </body>

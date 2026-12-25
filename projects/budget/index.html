@@ -265,10 +265,14 @@
     bank statements, get rule-based categorization, and see where the money is
     actually going. Designed for solo use and close-friends sharing - each
     person runs their own local copy. <em>Your data stays on your machine</em>:
-    no cloud, no multi-tenant, no server of mine ever sees a transaction. The
-    one outbound path is optional - connect a bank through Plaid and the app
-    pulls your transactions from Plaid straight into the local database. Skip
-    it and nothing leaves the machine at all. See the
+    no cloud, no multi-tenant, no server of mine ever sees a transaction.
+    Linking a bank is optional and opens two outbound paths. The first is Plaid
+    itself: the app pulls your transactions from Plaid straight into the local
+    database. The second is a small relay, a Cloudflare Worker at
+    <code>webhooks.yesandeverything.com</code> that lets Plaid reach a machine
+    with no public address. It holds an item identifier and a relay key; no
+    transaction, balance, access token, or bank credential ever reaches it. If
+    you never link a bank, nothing leaves the machine at all. See the
     <a href="/projects/budget/privacy/">privacy page</a> for exactly what goes
     over the network.
   </p>
@@ -340,9 +344,7 @@
 
   <h2>Privacy stance</h2>
   <p class="blurb">
-    Hard line: raw transactions never leave the machine. The optional LLM
-    categorization fallback (post-MVP) is opt-in and sees only normalized merchant
-    strings - no amounts, no dates, no account identifiers. No telemetry. No
+    Hard line: raw transactions never leave the machine. No telemetry. No
     analytics. No outbound calls with bank data.
   </p>
 

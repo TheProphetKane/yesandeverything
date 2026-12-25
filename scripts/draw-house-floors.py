@@ -5,7 +5,7 @@
 
 Feet throughout, on the basement layout's grid: x runs from the house's garage-side wall toward the far
 wall, so the garage sits at negative x, and y runs from the rear wall toward the street. The rooms are the
-builder's Rockport drawing (Burkemper Homes, brochure 02/07), read off a 1-foot grid laid over it and fitted
+builder's own drawing, read off a 1-foot grid laid over it and fitted
 to the county's measured outline: a 36 by 33 block with a 12 by 2 projection at the front door. Where the
 brochure prints a room's size, the label carries it; every other size is measured off the drawing. The
 upper floor departs from the drawing in one place, on Nick's word: the loft is floored to the front wall,
@@ -362,7 +362,7 @@ def main_floor():
     p.room("Pantry", "storage", [(9.25, 12.8, 12.1, 16.15)], (10.7, 15.0), compact=True, line2="")
     p.room("Laundry", "utility", [(-11.2, 7.6, -0.4, 16.3)], (-4.0, 13.0), compact=True)
     p.room("Two-car garage", "utility", [(-20.9, 16.7, -0.4, 37.6), (-20.9, 7.6, -11.6, 16.7)], (-10.6, 26.0),
-           line2="L-shaped, 557 sq ft on the county record")
+           line2="L-shaped, about 560 sq ft")
     p.room("Landing", "stair", [(12.4, 12.8, 15.2, 19.0)], (13.8, 15.6), compact=True, line2="")
 
     # outside walls: the house block, the two rear bays, the projection at the front door, the garage and laundry wing

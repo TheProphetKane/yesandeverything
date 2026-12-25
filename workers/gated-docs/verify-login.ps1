@@ -30,15 +30,25 @@ $cases = @(
        flag='brackish-access-mode' }
 )
 
+# The self-test runs what sits between the two markers against a stand-in request.
+# sign-in passes: begin
 foreach ($c in $cases) {
     Write-Host ""
     Write-Host "==== $($c.name) ====" -ForegroundColor Magenta
 
     foreach ($role in @('viewer','editor')) {
         $session = New-Object Microsoft.PowerShell.Commands.WebRequestSession
-        $login = Invoke-WebRequest -Uri "$($c.url)/login" -Method POST -Body @{ password = $c[$role] } `
-            -WebSession $session -UseBasicParsing -MaximumRedirection 0 -ErrorAction SilentlyContinue
-        $code = [int]$login.StatusCode
+        # Cleared on every pass: a request that throws assigns nothing, so the pass before it
+        # would be read in its place and a refused phrase would print as accepted.
+        $login = $null
+        $doc = $null
+        # At zero redirects the 303 is a non-terminating error and the response is returned. A
+        # refusal throws, and its status is on the exception.
+        try {
+            $login = Invoke-WebRequest -Uri "$($c.url)/login" -Method POST -Body @{ password = $c[$role] } `
+                -WebSession $session -UseBasicParsing -MaximumRedirection 0 -ErrorAction SilentlyContinue
+        } catch { $login = $_.Exception.Response }
+        $code = if ($login) { [int]$login.StatusCode } else { 0 }
         Check "$($c.name) [$role]: login accepted" ($code -eq 303) "got $code"
 
         $doc = Invoke-WebRequest -Uri "$($c.url)/" -WebSession $session -UseBasicParsing -ErrorAction SilentlyContinue
@@ -48,6 +58,7 @@ foreach ($c in $cases) {
         Check "$($c.name) [$role]: access mode stamped as $role" ($doc.Content -match ([regex]::Escape($c.flag) + '","' + $role + '"')) "flag not stamped"
     }
 }
+# sign-in passes: end
 
 Write-Host ""
 if ($fails -eq 0) { Write-Host "=== OVERALL: PASS ===" -ForegroundColor Green; exit 0 }

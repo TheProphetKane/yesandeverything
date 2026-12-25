@@ -284,6 +284,21 @@ try {
     ok(audit.status === 0 && audit.stdout.trim() === `${hand} hand`, "the audit's rule names hand commit B under 61 status publishes", `exit ${audit.status}, ${(audit.stdout + audit.stderr).trim()}`);
   });
 
+  // The family's pages are unlisted, and the card's release line is public.
+  for (const [subject, want] of [
+    ["The dashboard loads faster, and the beer board keeps its votes", "Site update"],
+    ["house-plan: the shelves are priced", "Site update"],
+    ["Golden\u2019s Guzzlers fits a phone", "Site update"],
+    ["x".repeat(170) + " Family Votes", "Site update"],
+    ["house: the shelves are priced", "Site update"],
+    ["Hub: the status board plans one house style for votes", "Hub: the status board plans one house style for votes"],
+  ]) {
+    writerCase("a release subject: " + subject.slice(0, 60), stockList, (commit) => { commit("a.txt", "Pages: hand commit A"); return commit("b.txt", subject); }, ({ made: hand, run, doc, hub, why }) => {
+      ok(run.status === 0 && doc && doc.version === hand && doc.lastReleaseMessage === want && hub().stdout.trim() === `${hand} hand`,
+        `the card reads "${want}" for the subject "${subject.slice(-50)}" and names the same commit`, `${why}, read ${JSON.stringify(doc && doc.lastReleaseMessage)}`);
+    });
+  }
+
   // The review and audit blocks live only in the file being rewritten. A damaged file once read
   // as no file, and the write that followed dropped both.
   const card = JSON.stringify({ project: "Everything", audit: { lastRunAt: "2026-12-01T00:00:00Z" }, barRaise: { health: 80 } }, null, 2) + "\n";

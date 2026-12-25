@@ -1,6 +1,11 @@
 // Offline self-test for the family vote Worker and its VoteBox, against stand-in stores.
 //     node workers/family-votes/src/worker.selftest.mjs
 import { pbkdf2Sync } from "node:crypto";
+import { spawnSync } from "node:child_process";
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import familyVotes, { VoteBox, HouseMarks, PlanState, PLAN_ROUTE, PLAN_WRITES, PLAN_MAX_JOBS, PLAN_NEW_JOBS, callerOf, cleanDevice, cleanName, rateStep, ROUTE, KV_PREFIX, IP_NEW_DEVICES, IP_WINDOW_MS, HOUSE_ROUTE, HOUSE_WRITES, HOUSE_MAX_SLUGS, BeerBoard, BEER_ROUTE, BEER_LIVE_ROUTE, BEER_WRITES, BEER_MAX_POURS, BEER_ADMIN_FAILS, BEER_ADMIN_FAILS_ALL, BEER_LABEL_READS, BEER_COPY_WRITES, BEER_PHOTO_MAX, beerText, beerKey, beerAdminKey, beerIsAdmin, beerAdminPassword } from "./worker.js";
 
 // Every request below goes through here, so every answer the test provokes is held to both headers:
@@ -953,6 +958,29 @@ check("the house marks never reach the Thanksgiving vote", !("17-savoy-dr" in j.
   check("a too-many-changes answer carries the noindex and https-only headers", last.status === 429 && marked(last) && Number(last.headers.get("retry-after")) > 0);
 }
 check("every answer in this test carried both headers" + (unmarked.size ? ", except: " + [...unmarked].join("; ") : ""), unmarked.size === 0);
+
+// The build stamp: a hash of what a deploy uploads, taken here in a scratch copy of the folder.
+{
+  const home = join(dirname(fileURLToPath(import.meta.url)), ".."), copy = mkdtempSync(join(tmpdir(), "family-votes-hash-"));
+  try {
+    const parts = ["build-hash.mjs", "src/worker.js", "wrangler.jsonc"];
+    const lay = () => { mkdirSync(join(copy, "src"), { recursive: true }); for (const f of parts) copyFileSync(join(home, f), join(copy, f)); };
+    const hash = folder => spawnSync(process.execPath, [join(folder, "build-hash.mjs")], { encoding: "utf8" }).stdout.trim();
+    const edit = (f, change) => writeFileSync(join(copy, f), change(readFileSync(join(copy, f), "utf8")));
+    lay();
+    const base = hash(home);
+    check("the build hash is sixteen characters and repeats", /^[0-9a-f]{16}$/.test(base) && hash(home) === base && hash(copy) === base);
+    for (const f of parts.slice(1)) edit(f, t => t.replace(/\r?\n/g, "\r\n"));
+    check("line endings leave the build hash alone", hash(copy) === base);
+    for (const f of parts.slice(1)) {
+      lay();
+      edit(f, t => t + "// edited\n");
+      check("an edit to " + f + " changes the build hash", /^[0-9a-f]{16}$/.test(hash(copy)) && hash(copy) !== base);
+    }
+  } finally {
+    rmSync(copy, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  }
+}
 
 if (failed) { console.error(failed + " failed"); process.exit(1); }
 console.log("family-votes self-test passed");

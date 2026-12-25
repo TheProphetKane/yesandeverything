@@ -11,7 +11,12 @@
 //   a document read that fails answers a page saying so, and never throws
 //   the plain http address serves nothing and compares no phrase
 //   the form ties its message to the field, and marks the field wrong only for a refused phrase
+//   verify-login.ps1 reports a refused phrase as refused, never as the sign-in before it
 
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import worker from "./worker.js";
 import { issueCookie } from "./auth.js";
 import { ATTEMPT_MAX } from "./attempts.mjs";
@@ -76,8 +81,8 @@ console.log("the right phrase and a wrong one");
 const viewer = await login("/hordes", "made-up hordes viewer");
 is(viewer.status, 303, "the viewer phrase signs in");
 is(viewer.location, "/hordes/", "and goes to the document");
-is(/HttpOnly/.test(viewer.full) && /Secure/.test(viewer.full) && /SameSite=Strict/.test(viewer.full) && /Path=\/hordes(;|$)/.test(viewer.full), true,
-   "with a cookie kept to that document, away from scripts and off plain http");
+is(/HttpOnly/.test(viewer.full) && /Secure/.test(viewer.full) && /SameSite=Lax(;|$)/.test(viewer.full) && /Path=\/hordes(;|$)/.test(viewer.full), true,
+   "with a cookie kept to that document, away from scripts and off plain http, and sent when a link on another site is followed");
 const asViewer = await get("/hordes/", viewer.cookie);
 is(asViewer.body.includes("HORDES-DOCUMENT"), true, "the document opens");
 is(asViewer.body.includes('setItem("htbh-access-mode","viewer")'), true, "stamped as a viewer");
@@ -114,7 +119,9 @@ is(isForm(await get("/hordes/", viewer.cookie, { ...env, SESSION_SECRET: undefin
 is(isForm(await get("/hordes/", viewer.cookie, { ...env, SESSION_SECRET: "rotated" })), true, "a rotated secret ends every session");
 
 console.log("signing out, and a document that is not there");
-is((await get("/hordes/logout", viewer.cookie)).headers.get("set-cookie").includes("Max-Age=0"), true, "signing out clears the cookie");
+const cleared = (await get("/hordes/logout", viewer.cookie)).headers.get("set-cookie");
+is(cleared.includes("Max-Age=0"), true, "signing out clears the cookie");
+is(/;\s*SameSite=Lax(;|$)/.test(cleared), true, "with the same site rule it was set under");
 {
   const bare = makeEnv();
   bare.store.delete("hordes");
@@ -180,6 +187,48 @@ console.log("what the sign-in form tells a screen reader");
   is(fieldOf(plain).wrong, false, "and is not marked wrong");
   is(/<main>\s*<form [\s\S]*<\/form>\s*<\/main>/.test(plain), true, "the form sits in the page's main landmark");
   is((plain.match(/<h1[^>]*>([^<]*)<\/h1>/) || [])[1], "Here Be Hordes: Game Design Document: confidential", "and the page has a heading");
+}
+
+console.log("the sign-in check, verify-login.ps1");
+{
+  // Only the loop between the markers runs, over a made-up case and a stand-in for the request,
+  // so this never opens the phrases file and never reaches the network. The first pass is
+  // answered, its sign-in with a 303. Both requests of the second are refused the way Windows
+  // PowerShell reports a refusal: an error that carries the response, with nothing returned.
+  const script = readFileSync(new URL("../verify-login.ps1", import.meta.url), "utf8");
+  const between = (script.match(/^# sign-in passes: begin\r?\n([\s\S]*?)^# sign-in passes: end/m) || [])[1] || "";
+  const loop = /Get-Content|\.secrets/.test(between) ? "" : between; // one that opens a file is never run
+  is(loop !== "", true, "the loop sits between its markers and reads no file");
+  const run = (refusal) => {
+    const dir = mkdtempSync(join(tmpdir(), "verify-login-"));
+    try {
+      const file = join(dir, "passes.ps1");
+      writeFileSync(file, `$ErrorActionPreference = "Continue"
+$script:pass = 0
+function Check($label, $cond, $detail) {
+    if ($cond) { Write-Host ("PASS  " + $label) } else { Write-Host ("FAIL  " + $label + "  " + $detail) }
+}
+function Invoke-WebRequest {
+    [CmdletBinding()]
+    param($Uri, $Method, $Body, $WebSession, [switch]$UseBasicParsing, $MaximumRedirection)
+    if ($Method -eq "POST") { $script:pass++ }
+    if ($script:pass -eq 1) { return [pscustomobject]@{ StatusCode = 303; Content = "m" } }
+    $e = New-Object Exception "refused by the stand-in"
+    ${refusal}
+    $PSCmdlet.ThrowTerminatingError((New-Object Management.Automation.ErrorRecord $e, "standin", "InvalidOperation", $null))
+}
+$cases = @( @{ name = "Made up"; url = "https://example.test/doc"; marker = "m"; viewer = "one"; editor = "two"; flag = "f" } )
+${loop}`);
+      const r = spawnSync("powershell", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", file], { encoding: "utf8" });
+      return (r.stdout || "").split(/\r?\n/).filter((l) => /login accepted|the real document/.test(l));
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  };
+  const refused = run('$e | Add-Member NoteProperty Response ([pscustomobject]@{ StatusCode = 401 })');
+  is(refused[0], "PASS  Made up [viewer]: login accepted", "an accepted phrase passes");
+  is(refused[1], "PASS  Made up [viewer]: it is the real document", "and so does the document it opens");
+  is(refused[2], "FAIL  Made up [editor]: login accepted  got 401", "a refused phrase after it fails, and says 401");
+  is(refused[3], "FAIL  Made up [editor]: it is the real document  marker not found", "and the document before it is not read again in its place");
+  is(run("")[2], "FAIL  Made up [editor]: login accepted  got 0", "a sign-in that got no answer fails too");
 }
 
 console.log(failed ? `\n${failed} failure(s)` : "\nselftest passed");

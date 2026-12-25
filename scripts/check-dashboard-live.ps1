@@ -311,15 +311,27 @@ foreach ($feed in @("usage.json", "statuses.json")) {
 }
 
 # ----- family-votes Worker build stamp -----------------------------------------
-# workers\family-votes\deploy.ps1 stamps the git short hash of HEAD at deploy time and
-# /thanksgiving-2026/api/version reports it. The Worker is behind the code when the files under
-# workers\family-votes changed after that commit. The house plan state route has to answer too.
+# workers\family-votes\deploy.ps1 stamps a hash of the source it uploads, sixteen characters, and
+# /thanksgiving-2026/api/version reports it. An older deploy stamped a commit name
+# instead, and that one is behind when the files under workers\family-votes changed after the
+# commit. The house plan state route has to answer too.
+# scripts/check-dashboard-live.selftest.mjs runs the lines between the two markers alone.
 try {
   $resp = Invoke-WebRequest -Uri "https://yesandeverything.com/thanksgiving-2026/api/version" -UseBasicParsing -TimeoutSec 20
   $live = $null
   try { $live = ($resp.Content | ConvertFrom-Json).build } catch { }
+  # block:votes:begin
   if (-not $live -or $live -eq "dev") {
     $fail += "family-votes Worker reports no build stamp ('$live'): it was deployed without one or predates the version route; the fix is a deploy, run workers\family-votes\deploy.ps1"
+  } elseif ($live -match '^[0-9a-f]{16}$') {
+    $want = ((& node (Join-Path $PSScriptRoot "..\workers\family-votes\build-hash.mjs")) | Out-String).Trim()
+    if (-not $want) {
+      $fail += "could not compute the family-votes source hash (node build-hash.mjs printed nothing)"
+    } elseif ($live -ne $want) {
+      $fail += "family-votes Worker does not match the source (live $live, source $want); the fix is a deploy, run workers\family-votes\deploy.ps1"
+    } else {
+      $note += "family-votes Worker build $live matches the source"
+    }
   } else {
     Push-Location (Split-Path $PSScriptRoot -Parent)
     try {
@@ -338,6 +350,7 @@ try {
       Pop-Location
     }
   }
+  # block:votes:end
 } catch {
   $fail += "family-votes version route unreachable: $($_.Exception.Message)"
 }

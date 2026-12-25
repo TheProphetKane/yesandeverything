@@ -7,9 +7,9 @@
 // too: it once read one day too high on a row written after noon. A card that could not be read once
 // dropped its project from the day's row without a word.
 
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, copyFileSync, rmSync, existsSync } from "node:fs";
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, copyFileSync, rmSync, existsSync, chmodSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, dirname } from "node:path";
+import { join, dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
 
@@ -155,6 +155,113 @@ print(json.dumps({
   } finally {
     rmSync(tree, { recursive: true, force: true });
   }
+
+  // A step's own script, run whole by bash. The stand-ins replace the network and the waits.
+  const script = (step) => ((step || "").match(/\n        run: \|\n([\s\S]*)$/) || [, ""])[1].replace(/^ {10}/gm, "");
+  // A git hook sets GIT_DIR and its relatives, which would point the scratch repositories at the real one.
+  const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.toUpperCase().startsWith("GIT_")));
+  // Windows can name another bash first, so the one that came with git is used there.
+  const bash = process.platform === "win32"
+    ? resolve(spawnSync("git", ["--exec-path"], { encoding: "utf8" }).stdout.trim(), "../../../bin/bash.exe") : "bash";
+  const STANDINS = 'sleep() { :; }\npython3() { python "$@"; }\n';
+  const sh = (cwd, text) => {
+    const r = spawnSync(bash, ["-c", STANDINS + text], { cwd, env: { ...env, GITHUB_OUTPUT: "output.txt" }, encoding: "utf8", timeout: 120000 });
+    return { status: r.status, out: (r.stdout || "") + (r.stderr || "") + (r.error || "") };
+  };
+
+  // The live endpoint: each answer is a code, and "cut" is a connection lost partway through a 200.
+  const fetchAt = at(/name: Fetch the live usage payload/);
+  const refusal = at(/if: always\(\) && steps\.fetch\.outputs\.refused != ''/);
+  const ask = (answers) => {
+    const dir = mkdtempSync(join(tmpdir(), "yae-sync-fetch-"));
+    try {
+      mkdirSync(join(dir, "dashboard/data"), { recursive: true });
+      writeFileSync(join(dir, "dashboard/data/usage.json"), "old\n");
+      writeFileSync(join(dir, "answers.txt"), answers.join("\n") + "\n");
+      writeFileSync(join(dir, "output.txt"), "");
+      const curl = `curl() {
+  local a; a=$(head -n 1 answers.txt); sed -i 1d answers.txt; echo x >> calls.txt
+  if [ "$a" = cut ]; then printf '{"generatedAt"' > live.json; printf 200; return 18; fi
+  if [ "$a" = 200 ]; then printf '{"generatedAt":"new"}' > live.json; else printf 'refused' > live.json; fi
+  printf '%s' "$a"
+}
+`;
+      const r = sh(dir, curl + script(steps[fetchAt]).replaceAll("/tmp/usage.json", "live.json"));
+      const read = (p) => (existsSync(join(dir, p)) ? readFileSync(join(dir, p), "utf8") : "");
+      return { ...r, usage: read("dashboard/data/usage.json"), output: read("output.txt").trim(), calls: read("calls.txt").split("x").length - 1 };
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  };
+  const said = (r) => `exit ${r.status}, ${r.calls} calls, output "${r.output}": ${r.out}`;
+  const no = ask(["403", "403", "403", "200"]);
+  ok(no.status === 0 && no.usage === "old\n" && no.output === "refused=403" && no.calls === 3,
+    "an endpoint that keeps answering 403 is asked three times, usage.json is untouched, and the code goes to the step output", said(no));
+  const late = ask(["503", "200"]);
+  ok(late.status === 0 && /"new"/.test(late.usage) && late.output === "" && late.calls === 2, "a 200 on the second try is taken and nothing is reported", said(late));
+  const cut = ask(["cut", "cut", "cut"]);
+  ok(cut.status === 0 && cut.usage === "old\n" && /^refused=./.test(cut.output), "a 200 whose connection was lost is refused, not read", said(cut));
+  ok(fetchAt >= 0 && /\n        id: fetch\n/.test(steps[fetchAt]) && refusal > publish && refusal === red - 1,
+    "the refused fetch turns the run red after the health row is out, just before the health failure step");
+  ok(refusal >= 0 && sh(HERE, script(steps[refusal])).status === 1, "the refused fetch's own step exits 1");
+
+  // The push: another writer can land on main between the checkout and the push.
+  const subject = ((steps[at(/name: Start the Pages deploy for the commit just pushed/)] || "").match(/%s\)" = "([^"]+)"/) || [, "?"])[1];
+  const FILES = ["usage.json", "usage-today.json", "health-trend.json"].map((f) => "dashboard/data/" + f);
+  // other: the file the second writer changes, or null for no second writer. refuse: pushes the server turns down.
+  const push = (other, refuse) => {
+    const dir = mkdtempSync(join(tmpdir(), "yae-sync-push-"));
+    try {
+      const git = (cwd, ...args) => {
+        const r = spawnSync("git", ["-c", "core.autocrlf=false", "-c", "user.name=t", "-c", "user.email=t@example.com", ...args], { cwd, env, encoding: "utf8" });
+        if (r.status !== 0) throw new Error("git " + args.join(" ") + ": " + r.stderr);
+        return r.stdout.trim();
+      };
+      const bare = join(dir, "main.git"), theirs = join(dir, "theirs"), runner = join(dir, "runner");
+      const url = "file://" + (process.platform === "win32" ? "/" : "") + bare.replace(/\\/g, "/");
+      git(dir, "init", "-q", "--bare", "-b", "main", bare);
+      git(dir, "clone", "-q", url, theirs);
+      git(theirs, "checkout", "-q", "-B", "main");
+      mkdirSync(join(theirs, "dashboard/data"), { recursive: true });
+      for (const f of [...FILES, "page.html"]) writeFileSync(join(theirs, f), "one\n");
+      git(theirs, "add", "-A");
+      git(theirs, "commit", "-q", "-m", "first");
+      git(theirs, "push", "-q", "origin", "main");
+      git(dir, "clone", "-q", "--depth", "1", url, runner);
+      git(runner, "config", "core.autocrlf", "false");
+      if (other) {
+        writeFileSync(join(theirs, other), "theirs\n");
+        git(theirs, "commit", "-q", "-a", "-m", "their release");
+        git(theirs, "push", "-q", "origin", "main");
+      }
+      const hook = join(bare, "hooks", "pre-receive");
+      writeFileSync(hook, `#!/bin/sh\necho x >> tries.txt\n[ "$(wc -l < tries.txt)" -gt ${refuse} ]\n`);
+      chmodSync(hook, 0o755);
+      writeFileSync(join(runner, FILES[0]), "synced\n");
+      const r = sh(runner, script(steps[publish]));
+      const tries = join(bare, "tries.txt");
+      return {
+        ...r, tries: existsSync(tries) ? readFileSync(tries, "utf8").split("x").length - 1 : 0,
+        log: git(bare, "log", "--pretty=%s", "main").split("\n"), head: git(runner, "log", "-1", "--pretty=%s"),
+        usage: git(bare, "show", "main:" + FILES[0]),
+      };
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  };
+  const told = (r) => `exit ${r.status}, main holds ${JSON.stringify(r.log)}: ${r.out}`;
+  const clean = push(null, 0);
+  ok(clean.status === 0 && clean.log[0] === subject && clean.tries === 1, "an undisturbed sync pushes once", told(clean));
+  const raced = push("page.html", 0);
+  ok(raced.status === 0 && raced.log.join("|") === [subject, "their release", "first"].join("|") && raced.usage === "synced",
+    "a sync that lost the race lands its commit on top of the other one", told(raced));
+  ok(raced.status === 0 && raced.head === subject, "the subject the deploy step compares survives the rebase", raced.head);
+  const blip = push(null, 1);
+  ok(blip.status === 0 && blip.log[0] === subject && blip.tries === 2, "a push the server turned down once is sent again", told(blip));
+  const clash = push(FILES[0], 0);
+  ok(clash.status > 0 && clash.log[0] === "their release" && clash.usage === "theirs", "a conflicting change stops the run and leaves main alone", told(clash));
+  const shut = push(null, 99);
+  ok(shut.status > 0 && shut.tries === 3 && shut.log.length === 1, "a push refused three times fails the run", told(shut));
 }
 
 if (failed) { console.log("\nselftest FAILED: " + failed); process.exit(1); }

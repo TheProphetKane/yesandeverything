@@ -570,7 +570,9 @@ def dashboard_rows(cap, usage, statuses, constellation, backfill, reg):
     backlog = 0
     for s in statuses.values():
         b = s.get("backlog")
-        backlog += (b.get("count") if isinstance(b, dict) else (b or 0)) or 0
+        n = (b.get("count") if isinstance(b, dict) else b) or 0
+        # as backlogTotalOf in dashboard/index.html: count can be one milestone's rows, totalOpen is all
+        backlog += max(n, (b.get("totalOpen") if isinstance(b, dict) else 0) or 0)
     mb = re.search(r"\+ (\d+) backlog", bucket_txt)
     row("dashboard", "backlog", mb.group(1) if mb else "?", backlog)
     parked = sum(len(s["barRaise"]["deferred"]) for s in statuses.values() if isinstance((s.get("barRaise") or {}).get("deferred"), list))

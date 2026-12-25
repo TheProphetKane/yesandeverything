@@ -182,6 +182,7 @@ try {
         "scripts\check-public-pills.selftest.py",
         "scripts\check-index-state.selftest.mjs",
         "scripts\check-dashboard-live.selftest.mjs",
+        "scripts\check-board-stamp.selftest.mjs",
         "scripts\audit-dashboard-page.selftest.mjs",
         "scripts\robots.selftest.mjs",
         "scripts\rotate-gate-phrase.selftest.mjs",
@@ -213,6 +214,19 @@ try {
     & node (Join-Path $here "stage-site.mjs") --check
     if ($LASTEXITCODE -ne 0) {
         Write-Host "Aborting release: classify the entry in scripts/stage-site.mjs as public or private." -ForegroundColor Red
+        exit 1
+    }
+
+    # An open beer board offers a newer page only when the date stamp in its head sorts later, and
+    # that stamp is typed by hand. A scoped release that leaves the page's edits out sends the
+    # committed copy, so that copy is the one read, and another session's unfinished edit stops
+    # nothing.
+    Write-Host "==== Step 2.7/6: beer board stamp ====" -ForegroundColor Magenta
+    $boardArgs = @()
+    if ($Path.Count -gt 0 -and @(Get-ChangedFile $root $Path) -notcontains "goldens-guzzlers/index.html") { $boardArgs = @("--committed") }
+    & node (Join-Path $here "check-board-stamp.mjs") @boardArgs
+    if ($LASTEXITCODE -ne 0) {
+        Write-Host "Aborting release: the beer board changed and an open copy would never be offered it." -ForegroundColor Red
         exit 1
     }
 

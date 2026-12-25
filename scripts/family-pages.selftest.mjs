@@ -6,6 +6,7 @@
 // The page's own script runs here against a fake page and a fake clock. The board behind it is the
 // Worker's own beerApply, so the two are held to the same rules, and nothing touches the network.
 
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -27,7 +28,7 @@ const start = html.lastIndexOf("<script>") + "<script>".length;
 const script = html.slice(start, html.indexOf("</script>", start)).trimEnd();
 if (!script.endsWith("})();")) throw new Error("the board's script no longer ends the way this test expects");
 const SCRIPT = script.slice(0, -"})();".length) + `
-  globalThis.gg = { UI, LOG, ROSTER, adopt, doVote, newPour, startEdit, saveEdit, saveLogEdit, loadLibrary, poll, renderLog, toggleBringBack, send, setFocus, checkBuild,
+  globalThis.gg = { UI, LOG, ROSTER, adopt, doVote, newPour, startEdit, saveEdit, saveLogEdit, loadLibrary, poll, renderLog, toggleBringBack, send, setFocus, checkBuild, dropAdmin, isAdmin,
     get S() { return S; }, get outbox() { return outbox; } };
 })();`;
 
@@ -68,9 +69,9 @@ const element = () => {
 };
 
 // One open copy of the page. Two copies on one phone share a storage.
-const openPage = async (server, { storage = new Map(), search = "", online = true, tree = null } = {}) => {
+const openPage = async (server, { storage = new Map(), search = "", online = true, tree = null, tweak = null } = {}) => {
   const els = new Map(), events = {}, toasts = [];
-  const page = { online, toasts, storage, events, active: null };
+  const page = { online, toasts, storage, events, document: null, active: null };
   const on = (type, fn) => { (events[type] = events[type] || []).push(fn); };
   const logBody = element();
   const toastEl = element();
@@ -95,6 +96,7 @@ const openPage = async (server, { storage = new Map(), search = "", online = tru
       return els.get(sel);
     },
   };
+  page.document = document;
   if (tree) tree(page, els);
   const store = map => ({ getItem: k => (map.has(k) ? map.get(k) : null), setItem: (k, v) => map.set(k, String(v)), removeItem: k => map.delete(k) });
   class Clock extends Date {
@@ -121,6 +123,7 @@ const openPage = async (server, { storage = new Map(), search = "", online = tru
       return { ok: status < 400, status, json: async () => JSON.parse(text), text: async () => text };
     },
   };
+  if (tweak) tweak(ctx);
   vm.createContext(ctx);
   vm.runInContext(SCRIPT, ctx);
   await settle();
@@ -313,6 +316,165 @@ const offlinePour = async page => {
   check(same(server.board.pours[0].votes, { Bill: "down", Nick: "up" }), "two copies: the change left by a closed copy was lost");
 }
 
+// A copy that stays open sends what a closed copy left, once the list has stood since an earlier poll.
+{
+  const server = makeBoard(night([pour("aaaa", 1)]));
+  const storage = new Map();
+  const closed = await openPage(server, { storage }), open = await openPage(server, { storage });
+  const poll = async () => { await open.gg.poll(); await settle(); };
+  closed.online = false;
+  await closed.vote("aaaa", "Nick", "up");
+  await poll();
+  await poll();
+  check(server.posts.length === 0, "closed copy: its change was taken by two polls in the same moment, before it could send its own");
+  // Another change from the copy that is still open starts the wait again.
+  server.now += 21000;
+  await closed.vote("aaaa", "AJ", "side");
+  await poll();
+  check(server.posts.length === 0, "closed copy: changes were taken while the other copy was still making them");
+  server.now += 21000;
+  await poll();
+  check(same(server.board.pours[0].votes, { Nick: "up", AJ: "side" }), "closed copy: the open copy did not send what it left: " + JSON.stringify(server.board.pours[0].votes));
+  check(server.posts.length === 2 && closed.stored().length === 0, `closed copy: ${server.posts.length} posts, and ${closed.stored().length} changes still stored`);
+  check(open.el("#sync").dataset.state === "live" && same(open.gg.S.pours[0].votes, { Nick: "up", AJ: "side" }), "closed copy: the open copy does not show what it sent");
+  server.now += 21000;
+  await poll();
+  await poll();
+  check(server.posts.length === 2, "closed copy: a change already sent was sent again");
+  // The copy was only asleep: its own late send is a repeat and changes nothing.
+  await closed.reconnect();
+  check(same(server.board.pours[0].votes, { Nick: "up", AJ: "side" }) && closed.gg.outbox.length === 0, "closed copy: waking it changed the board or left its list full");
+}
+
+// A storage that refuses writes keeps a change after it was sent or turned away, and the page sends it once.
+for (const pid of ["aaaa", "gone"]) {
+  const server = makeBoard(night([pour("aaaa", 1)]));
+  const storage = new Map();
+  const page = await openPage(server, { storage, tweak: ctx => { ctx.localStorage.setItem = () => { throw new Error("QuotaExceededError"); }; } });
+  storage.set("goldens-guzzlers-outbox", JSON.stringify([{ op: "vote", pid, name: "Nick", v: "up", y: 2026, opId: "LEFTBEHIND" }]));
+  for (let i = 0; i < 6; i++) { server.now += 21000; await page.gg.poll(); await settle(); }
+  check(server.posts.length === 1 && page.toasts.length === (pid === "gone" ? 1 : 0), `closed copy: a change storage kept was sent ${server.posts.length} times, with ${page.toasts.length} messages`);
+}
+
+// What a closed copy left goes out in the order it was made, a pour before the votes on it.
+{
+  const server = makeBoard(night([]));
+  const storage = new Map();
+  const closed = await openPage(server, { storage }), open = await openPage(server, { storage });
+  closed.online = open.online = false;
+  closed.gg.newPour("Mike");
+  await settle();
+  await closed.vote(closed.gg.S.pours[0].id, "Nick", "up");
+  await open.gg.poll();
+  open.online = true;
+  for (let i = 0; i < 2; i++) { server.now += 21000; await open.gg.poll(); await settle(); }
+  check(same(server.posts.map(o => o.op), ["pour", "vote"]) && server.board.pours.length === 1 && server.board.pours[0].votes.Nick === "up", "closed copy: the pour and its vote did not both land: " + JSON.stringify(server.board.pours));
+}
+
+// Both copies are open and offline, and another phone pulls the same beer. When the phone reconnects, the
+// copy that made the changes still sends them, so its vote moves to the pour the board kept.
+{
+  const server = makeBoard(night([]));
+  const storage = new Map();
+  const one = await openPage(server, { storage }), two = await openPage(server, { storage });
+  one.online = two.online = false;
+  one.gg.newPour("Mike");
+  await settle();
+  await one.vote(one.gg.S.pours[0].id, "Nick", "up");
+  server.apply({ op: "pour", pid: "bbbb" });
+  for (let i = 0; i < 4; i++) { server.now += 21000; await two.gg.poll(); await settle(); }
+  await two.reconnect();
+  check(server.posts.length === 0 && two.gg.outbox.length === 0, "both offline: the second copy took the first one's changes as soon as it reconnected");
+  await one.reconnect();
+  check(server.board.pours.length === 1 && server.board.pours[0].votes.Nick === "up", "both offline: the vote did not follow its pour: " + JSON.stringify(server.board.pours));
+}
+
+// With storage full, an offline change lasts only as long as the page, and the page says so.
+{
+  const full = ctx => { ctx.localStorage.setItem = () => { throw new Error("QuotaExceededError"); }; };
+  for (const [name, tweak, want] of [["full", full, /Keep this page open/], ["working", null, /Changes stay on this phone/]]) {
+    const line = element(), says = element();
+    line.querySelector = () => says;
+    const server = makeBoard(night([pour("aaaa", 1)]));
+    const page = await openPage(server, { tweak, tree(page, els) { els.set("#sync", line); } });
+    page.online = false;
+    await page.gg.poll();
+    check(/Changes stay on this phone/.test(says.textContent), `storage ${name}: with nothing waiting the offline line is: ${says.textContent}`);
+    await page.vote("aaaa", "Nick", "up");
+    check(want.test(says.textContent), `storage ${name}: with a change waiting the offline line is: ${says.textContent}`);
+    // Every rule that colours the offline line colours this one too.
+    const state = line.dataset.state;
+    const rules = html.match(/^\.sync\[data-state="offline"\].*$/gm) || [];
+    check(rules.length === 2 && rules.every(r => r.split("{")[0].includes(`[data-state="${state}"]`)), `storage ${name}: a rule for the offline line leaves out ${state}`);
+    await page.reconnect();
+    check(line.dataset.state === "live" && server.board.pours[0].votes.Nick === "up", `storage ${name}: the change did not land after reconnecting`);
+  }
+}
+
+// A browser that refuses storage throws at the name itself. The board still opens and asks who is here.
+{
+  const refuse = ctx => {
+    for (const name of ["localStorage", "sessionStorage"]) {
+      Object.defineProperty(ctx, name, { configurable: true, get() { throw new Error("SecurityError"); } });
+    }
+  };
+  const server = makeBoard(night([beer("aaaa", 1)]));
+  const added = [];
+  let page = null, problem = "";
+  try {
+    page = await openPage(server, { tweak: refuse, tree(page, els) { els.get("body").appendChild = el => added.push(el.id); } });
+  } catch (e) { problem = e.message; }
+  check(!!page && server.reads > 0, "storage refused: the page did not read the board: " + problem);
+  check(!!page && page.gg.S.pours.length === 1 && page.el("#board-list").innerHTML.includes("Beer 1"), "storage refused: the pours are not drawn");
+  check(added.includes("gate"), "storage refused: the name dialog did not open");
+}
+
+// Locking the admin in one copy locks the other copy on the phone.
+{
+  const KEY = "goldens-guzzlers-admin";
+  const key = "1900000000000." + "a".repeat(64);
+  const wake = async page => { page.events.visibilitychange.forEach(fn => fn({})); await settle(); };
+  const event = async (page, k) => { (page.events.storage || []).forEach(fn => fn({ key: k })); await settle(); };
+  for (const [how, tell] of [["the event", p => event(p, KEY)], ["a full clear", p => event(p, null)], ["coming to the front", wake]]) {
+    const storage = new Map([[KEY, key]]);
+    const server = makeBoard(night([beer("aaaa", 1)]));
+    const one = await openPage(server, { storage }), two = await openPage(server, { storage });
+    await event(two, "goldens-guzzlers-outbox");
+    await wake(two);
+    check(one.gg.isAdmin() && two.gg.isAdmin(), "admin: a copy was locked with the key still stored");
+    one.gg.dropAdmin();
+    await tell(two);
+    check(!two.gg.isAdmin() && two.el("#admin-btn").textContent === "Admin", `admin: the other copy stayed unlocked after ${how}`);
+  }
+  // A key this phone would not store lasts for the visit.
+  const page = await openPage(makeBoard(night([])), { tweak: ctx => {
+    ctx.localStorage.setItem = () => { throw new Error("QuotaExceededError"); };
+    const answer = ctx.fetch;
+    ctx.fetch = async (url, init = {}) => (String(init.body).includes("admin-login") ? { ok: true, status: 200, json: async () => ({ ok: true, admin: key }) } : answer(url, init));
+  } });
+  let form;
+  const make = page.document.createElement;
+  page.document.createElement = tag => {
+    const el = make(tag), parts = new Map();
+    const fake = element();
+    fake.value = "stand-in";
+    fake.querySelector = sel => { if (!parts.has(sel)) parts.set(sel, Object.assign(element(), { value: "stand-in", select() {} })); return parts.get(sel); };
+    fake.addEventListener = (type, fn) => { if (type === "submit") form = fn; };
+    el.querySelector = () => fake;
+    return el;
+  };
+  const tap = element();
+  tap.dataset = { act: "admin" };
+  tap.closest = sel => (sel.includes("data-act") ? tap : null);
+  page.events.click.forEach(fn => fn({ target: tap, preventDefault() {}, stopPropagation() {} }));
+  await settle();
+  if (form) await form({ preventDefault() {}, stopPropagation() {} });
+  await settle();
+  check(page.gg.isAdmin(), "admin: the stand-in password did not unlock the page");
+  await wake(page);
+  check(page.gg.isAdmin(), "admin: a key that could not be stored was dropped when the page came to the front");
+}
+
 // The tasters count past nights as soon as the lists load.
 {
   const past = night([beer("aaaa", 1, { votes: { Nick: "up", Bill: "down" } })]);
@@ -386,6 +548,18 @@ for (const [search, want] of [["", 2027], ["?board=test", 2026]]) {
   page.gg.adopt(night([beer("aaaa", 1)], { rev: 90 }));
   await settle();
   check(page.gg.S.year === want, `year: the ${search ? "test" : "real"} board shows ${page.gg.S.year} after an answer from 2026`);
+}
+
+// Wiping the test board starts its count again from 0, and an open page follows. The real board still
+// refuses an answer older than the one it shows.
+for (const [search, want] of [["", 1], ["?board=test", 0]]) {
+  const server = makeBoard(night([beer("aaaa", 1)], { rev: 40 }));
+  const page = await openPage(server, { search });
+  check(page.gg.S.pours.length === 1, "wipe: the page did not take the board at 40");
+  server.board = night([], { rev: 0 });
+  await page.gg.poll();
+  await settle();
+  check(page.gg.S.pours.length === want, `wipe: the ${search ? "test" : "real"} board shows ${page.gg.S.pours.length} pours after an answer at 0`);
 }
 
 // Keyboard focus. These checks need a page whose buttons are really replaced by a redraw, so this one
@@ -578,14 +752,32 @@ const treePage = async (server, opts) => {
 {
   const cacheStore = new Map([["./", "KEPT PAGE"]]);
   const timers = [];
-  let handler, net;
-  const cache = { put: async (k, r) => { cacheStore.set(k, await r.text()); }, addAll: async () => {} };
+  let handler, install, net;
+  const asked = [];
+  const cache = { put: async (k, r) => { cacheStore.set(k, await r.text()); }, addAll: async list => { asked.push(...list); } };
   vm.runInNewContext(swSource, {
-    self: { addEventListener: (t, f) => { if (t === "fetch") handler = f; }, location: { origin: "https://h" } },
+    self: { addEventListener: (t, f) => { if (t === "fetch") handler = f; if (t === "install") install = f; }, skipWaiting: async () => {}, location: { origin: "https://h" } },
     caches: { open: async () => cache, match: async k => (cacheStore.has(k) ? new Response(cacheStore.get(k)) : undefined) },
     fetch: (...a) => net(...a), setTimeout: (fn, ms) => { timers.push({ fn, ms }); return timers.length; }, clearTimeout() {},
     URL, Date, Response, Promise,
+    // Node's own Request refuses an address with no site in front.
+    Request: class { constructor(url, init = {}) { this.url = url; this.cache = init.cache; } },
   });
+  // The store fills from the site itself, never from the browser's own copy.
+  const ICONS = ["manifest.json", "icon-192.png", "icon-512.png", "icon-maskable-512.png", "apple-touch-icon.png"];
+  let filled = Promise.reject(new Error("no install"));
+  filled.catch(() => {});
+  install({ waitUntil: p => { filled = p; } });
+  await filled;
+  check(same(asked.map(r => r.url), ["./", ...ICONS]), "offline store: it is filled with " + JSON.stringify(asked));
+  check(asked.length > 0 && asked.every(r => r.cache === "reload"), "offline store: a file can come from the browser's own copy");
+  // The icons are served from the store first, so new ones need a new SHELL name. When this fails,
+  // raise SHELL in sw.js and write both values here.
+  const bytes = createHash("sha256");
+  ICONS.forEach(f => bytes.update(readFileSync(join(root, "goldens-guzzlers", f))));
+  const shell = (/^const SHELL = '([^']+)';$/m.exec(swSource) || [])[1];
+  const pinned = [shell, bytes.digest("hex").slice(0, 16)];
+  check(same(pinned, ["goldens-guzzlers-shell-v4", "867fa0f607cbe0bc"]), "offline store: the icons and the SHELL name did not change together: " + pinned.join(" "));
   const PAGE = "https://h/goldens-guzzlers/";
   // Opens an address. `wait` runs the timers, as if the seconds had passed.
   const open = async (url, wait) => {

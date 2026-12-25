@@ -182,8 +182,21 @@ refuse("projects/gnosis/design.html", ["never reaches a player-visible surface",
 
 refuse("projects/brackish-rising/design.html", ["32x16", "NavigationAgent2D", "three zoom tiers", "M0 to M3 are done", "mute-MVP"],
   "the game's own design document says otherwise");
+for (const page of ["projects/brackish-rising/index.html", "projects/brackish-rising/design.html"])
+  refuse(page, ["optional sorties", "only victory condition"], "sorties are required to expand, and a campaign mission may add an objective");
+
+// The course library lives in the store behind the app. No data file ships with it.
+for (const page of ["index.html", "projects/chains/index.html", "projects/chains/design.html"])
+  refuse(page, ["6,300"], "the live library holds roughly 13,000 courses");
+refuse("projects/chains/design.html", ["course_data.json"], "that file was deleted in Chains 1.8.0");
+
+refuse("index.html", ["Everything runs on the same system"], "only the active projects still get the morning check");
+refuse("projects/here-be-hordes/index.html", ["every night"], "the game has no day and night cycle");
 
 refuse("projects/apothecary/index.html", ["current focus is symbol and label polish"], "that milestone shipped as v1.0");
+refuse("index.html", ["five print-exact"], "the tool has eight sizes across two label kinds");
+for (const page of ["projects/apothecary/index.html", "projects/apothecary/design.html"])
+  refuse(page, ["Five label sizes"], "the tool has five jar sizes and three square tea tin sizes");
 const apothecaryNext = /<h3>Next<\/h3>([\s\S]*?)<\/ul>/.exec(read("projects/apothecary/design.html"));
 if (!apothecaryNext) fail("projects/apothecary/design.html", "no Next list found");
 else if (/\btea\b/i.test(apothecaryNext[1])) fail("projects/apothecary/design.html", "the tea label is listed as next and shipped in v1.4.0");

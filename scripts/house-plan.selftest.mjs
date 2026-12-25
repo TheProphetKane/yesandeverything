@@ -12,11 +12,13 @@
 // name may hold a digit, since the repository is public.
 //
 // Later checks cover the list of recent changes, the wording for a count of one, the font sheet, which
-// stylesheet parts each page carries, and the labels on two drawings.
+// stylesheet parts each page carries, and the labels on two drawings. After those come a newly set name,
+// the rounding of the totals, the offer of a newer version, and the facts no page may print.
 //
 // The script is cut out of the built page and run against a small fake document, with its job
 // cards read from the page, so the test runs the code that ships.
 
+import { createHash } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -26,6 +28,8 @@ const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const page = readFileSync(join(root, "house-plan", "index.html"), "utf8").replace(/\r\n/g, "\n");
 const from = page.indexOf("(() => {\n  const cards = ");
 const script = from < 0 ? "" : page.slice(from, page.indexOf("</script>", from));
+
+const BUILD = (/<meta name="house-plan-build" content="([^"]*)">/.exec(page) || [])[1] || "";
 
 let failed = 0, ran = 0;
 const check = (ok, what) => { ran++; if (!ok) { failed++; console.log("  FAIL  " + what); } };
@@ -87,7 +91,8 @@ const list = document => {
 const cardTags = [...page.matchAll(/<article [^>]*data-job="[^>]*>/g)].map(m => m[0]);
 
 // Opens the page. Every request waits in `asked` until the test answers it.
-const open = ({ storedName = "Jane", withList = false } = {}) => {
+const open = ({ storedName = "Jane", withList = false, typed = "Jane" } = {}) => {
+  const pages = [], clock = { now: 1e12, reloads: 0 };
   const asked = [], cards = [], boxes = {}, switches = {};
   for (const tag of cardTags) {
     const card = element();
@@ -98,28 +103,36 @@ const open = ({ storedName = "Jane", withList = false } = {}) => {
     switches[card.dataset.job] = parts["button.switch"];
     cards.push(card);
   }
-  const note = element(), progress = element(), log = listElement(), controls = element(), doc = element(), win = element();
+  const note = element(), progress = element(), log = listElement(), controls = element(), doc = element(), win = element(), newer = element();
+  let nameButton = null;
+  const whoBar = Object.assign(element(), { appendChild: b => { nameButton = b; } });
+  class Clock extends Date { static now() { return clock.now; } }
   const document = Object.assign(doc, {
     visibilityState: "visible",
-    getElementById: id => ({ "plan-note": note, "plan-progress": progress, "plan-log": log })[id] || null,
+    getElementById: id => ({ "plan-note": note, "plan-progress": progress, "plan-log": log, "who-bar": whoBar, "newer-build": newer })[id] || null,
     querySelectorAll: sel => (sel.startsWith("article.job") ? cards : sel.startsWith(".controls") ? [controls]
       : table && sel === "tr[data-job]" ? table.rows.filter(r => r.dataset.job)
       : table && sel === "tr[data-group]" ? table.rows.filter(r => r.dataset.group) : []),
     createElement: element,
+    querySelector: sel => (sel === 'meta[name="house-plan-build"]' && BUILD ? { content: BUILD } : null),
   });
   const table = withList ? list(document) : null;
-  const window = Object.assign(win, { prompt: () => "Jane" });
+  const window = Object.assign(win, { prompt: () => typed });
   vm.runInNewContext(script, {
-    document, window, console,
+    document, window, console, Date: Clock,
+    location: { pathname: "/house-plan/", reload: () => { clock.reloads++; } },
     localStorage: { getItem: () => storedName, setItem() {} },
-    fetch: (url, opts = {}) => new Promise((resolve, reject) => asked.push({
+    fetch: (url, opts = {}) => new Promise((resolve, reject) => (url === "/house-plan/" ? pages : asked).push({
+      cache: opts.cache, viewer: (opts.headers || {})["x-viewer-name"],
+      page: async (html, status = 200) => { resolve({ ok: status < 400, status, text: async () => html }); await settle(); },
       post: opts.method === "POST", body: opts.body ? JSON.parse(opts.body) : null,
       answer: async (j, status = 200) => { resolve({ ok: status < 400, status, json: async () => j }); await settle(); },
       fail: async () => { reject(new Error("Failed to fetch")); await settle(); },
     })),
   });
   return {
-    asked, boxes, switches, note, progress, log, controls, table, document,
+    asked, boxes, switches, note, progress, log, controls, table, document, pages, clock, newer,
+    setName: async () => { nameButton.fire("click"); await settle(); },
     tick: async (id, want) => { boxes[id].checked = want; boxes[id].fire("change"); await settle(); },
     flip: async id => { switches[id].fire("click"); await settle(); },
     show: async () => { document.visibilityState = "visible"; document.fire("visibilitychange"); await settle(); },
@@ -381,6 +394,114 @@ check(!/the one replacements|The (?:1|one) jobs/.test(page), "the budget note an
   const shelf = drawing("bins", "box-shelf.svg"), room = drawing("dnd-room", "dnd-room.svg");
   check(shelf.includes("1/2 in OSB") && shelf.includes("73-1/2 in tall") && shelf.includes(">19 in clear") && !shelf.includes("23/32"), "the box shelf drawing is for 1/2-inch boards");
   check(room.includes("R-13 fiberglass") && !room.includes("mineral wool"), "the D&D room drawing names the fiberglass");
+}
+
+// 11. A name set from the page is sent at once, so Recent changes names people without waiting for the
+// next read. A cancelled prompt reads nothing.
+{
+  const saved = { job: A, field: "done", to: true, at: 1 };
+  const p = open({ storedName: "", typed: "Jane" });
+  await p.asked[0].answer(plan({}, { log: [saved] }));
+  check(p.asked[0].viewer === undefined && p.log.lines()[0].startsWith("Someone marked "), "a reader with no name sees Someone");
+  await p.setName();
+  check(p.asked.length === 2 && !p.asked[1].post && p.asked[1].viewer === "Jane", "setting a name reads again under that name");
+  await p.asked[1]?.answer(plan({}, { log: [{ ...saved, name: "Jane" }] }));
+  check(p.log.lines()[0].startsWith("Jane marked "), "Recent changes names people once a name is set");
+  const q = open({ storedName: "", typed: null });
+  await q.asked[0].answer(plan());
+  await q.setName();
+  check(q.asked.length === 1, "a cancelled name reads nothing");
+}
+
+// 12. The totals say they are rounded, since the lines do not always add up.
+check(page.includes("Each total is rounded outward to the hundred on its own, so the lines can differ from their sum by $100."), "the plan says how its totals are rounded");
+
+// 13. A plan left open offers a newer version once two reads more than ten minutes apart both differ, and
+// never reloads by itself.
+{
+  const MINUTE = 60000, built = b => `<meta name="house-plan-build" content="${b}">`;
+  const bare = page.replace(/<meta name="house-plan-build"[^>]*>\n/, "");
+  check(BUILD === createHash("sha256").update(bare).digest("hex").slice(0, 16), "the build mark is the hash of the page without it");
+  check(/<button [^>]*id="newer-build" hidden>/.test(page), "the newer version button is built hidden");
+  const visit = async (p, minutes, html, status) => {
+    p.clock.now += minutes * MINUTE;
+    await p.show();
+    if (html === null) await p.pages.at(-1)?.fail(); else await p.pages.at(-1)?.page(html, status);
+  };
+  const same = open();
+  check(same.pages.length === 0, "opening the plan reads no second copy of it");
+  await visit(same, 1, page);
+  await visit(same, 20, page);
+  check(same.pages.length === 2 && same.pages[0].cache === "no-cache" && same.newer.hidden, "the same version offers nothing");
+  await same.hide();
+  check(same.pages.length === 2, "a plan going out of sight reads no copy");
+
+  const p = open();
+  await visit(p, 1, built("aa11"));
+  check(p.newer.hidden, "one differing read offers nothing");
+  await visit(p, 5, built("aa11"));
+  check(p.newer.hidden, "a second differing read inside ten minutes offers nothing");
+  await visit(p, 6, built("aa11"));
+  check(!p.newer.hidden, "a differing read more than ten minutes after the first offers the newer version");
+  check(p.clock.reloads === 0, "the plan never reloads by itself");
+  p.newer.fire("click");
+  await settle();
+  check(p.clock.reloads === 1, "pressing the button loads the newer version");
+
+  const old = open();
+  await visit(old, 1, built("aa11"));
+  await visit(old, 11, page);
+  await visit(old, 11, built("aa11"));
+  check(old.pages.length === 3 && old.newer.hidden, "a matching read between two differing ones starts the wait again");
+
+  const bad = open();
+  await visit(bad, 1, null);
+  await visit(bad, 11, "Not found", 404);
+  await visit(bad, 11, "<p>No mark here</p>");
+  await visit(bad, 11, built("aa11"));
+  check(bad.pages.length === 4 && bad.newer.hidden && bad.clock.reloads === 0, "a failed read or a page with no mark counts for nothing");
+
+  const busy = open();
+  await busy.asked[0].answer(plan());
+  await visit(busy, 1, built("aa11"));
+  await visit(busy, 11, built("aa11"));
+  await busy.tick(A, true);
+  busy.newer.fire("click");
+  await settle();
+  check(busy.clock.reloads === 0, "the button waits for a change still on its way");
+  await busy.asked.at(-1).answer(plan({ [A]: { done: true } }));
+  check(busy.clock.reloads === 1, "the newer version loads once the change is answered");
+}
+
+// 14. The pages call it the new house, so nothing on them may pick it out of a listing or a county record.
+// The removed names stay out of this file, because the repository is public: the checks look for the
+// headings and phrases that carried them, and one word is compared by its hash.
+{
+  const WORD = "f57dbb83bc838bda3c0cf7d6091e9a3c16f824cef7ebef8faad554bf5ebc7ad4";
+  const carries = text => [...new Set(text.toLowerCase().match(/[\p{L}\p{N}]+/gu) || [])]
+    .some(w => createHash("sha256").update(w).digest("hex") === WORD);
+  const files = ["", "floors", "basement", "bins", "dnd-room", "done"].map(n => ["house-plan", n, "index.html"])
+    .concat(readdirSync(join(root, "docs")).filter(n => /^HOUSE-PLAN-.*\.md$/i.test(n)).map(n => ["docs", n]));
+  for (const parts of files) {
+    const text = readFileSync(join(root, ...parts), "utf8").replace(/\r\n/g, "\n"), at = parts.filter(Boolean).join("/");
+    check(!/sale[ -]record|record of the sale/i.test(text), `${at}: no sale record`);
+    check(!/\bListed at\b|\bSold new by\b/i.test(text), `${at}: no listing price and no first sale`);
+    check(!carries(text), `${at}: the owner is named Nick`);
+  }
+  // The drawings show on the same pages, so neither a drawing nor its page quotes a size off the county record.
+  for (const dir of ["floors", "basement", "bins", "dnd-room"]) {
+    for (const n of readdirSync(join(root, "house-plan", dir)).filter(n => /\.(svg|html)$/.test(n)))
+      check(!/county record/i.test(readFileSync(join(root, "house-plan", dir, n), "utf8")), `${dir}/${n}: no size off the county record`);
+  }
+  // The association row gives round dues and no name: no capital past the first letter of a sentence.
+  const row = (/<td [^>]*data-label="Item">Association<\/td>\s*<td [^>]*data-label="Fact">([^<]*)<\/td>/.exec(page) || [])[1];
+  check(!!row && !/[^.] +[A-Z]/.test(row) && /^About \$/.test(row), "the association row names no subdivision");
+  // The rows a county record or a listing would match carry round figures, and the ownership row no price.
+  const fact = item => (new RegExp(`data-label="Item">${item}</td>\\s*<td [^>]*data-label="Fact">([^<]*)</td>`).exec(page) || [])[1] || "";
+  const round = text => (text.match(/\d+,\d+|\$\d[\d,]*/g) || []).every(n => /[05]0$/.test(n));
+  check(/^Built in the early /.test(fact("The house")) && round(fact("The house")), "the house row gives no exact size and no plan name");
+  check(!!fact("Ownership") && !fact("Ownership").includes("$"), "the ownership row gives no price");
+  check(/^About \$/.test(fact("Taxes")) && round(fact("Taxes")) && !/\$\d{3},/.test(fact("Taxes")), "the tax row gives round figures and no county value");
 }
 
 if (failed) { console.log(`house-plan self-test: ${failed} of ${ran} checks failed`); process.exit(1); }

@@ -125,7 +125,7 @@
 <div class="crumb"><a href="/">yes and... everything</a> / <a href="/projects/budget/">budget</a> / Privacy policy</div>
 <h1>Privacy policy</h1>
 
-<p class="lede">YesAndBudget is a local-first personal-finance application. This page describes what data the application handles, where it lives, and how to delete it. <em>Last updated 2026-12-23.</em></p>
+<p class="lede">YesAndBudget is a local-first personal-finance application. This page describes what data the application handles, where it lives, and how to delete it. <em>Last updated 2026-12-24.</em></p>
 
 <h2>What I collect</h2>
 <p><strong>No financial data.</strong> YesAndBudget does not collect, store, or transmit consumer financial data to any operator-controlled server. There is no telemetry. There is no analytics SDK. There is no backend service that receives a copy of your data. If you link a bank, one small relay of mine handles notification metadata, described under <a href="#network">what goes out over the network</a>.</p>
@@ -142,7 +142,7 @@
 <p>All of the above resides on the encrypted volume of your own machine. None of it is copied to a server I run.</p>
 
 <h2 id="network">What goes out over the network</h2>
-<p>Only when you connect a bank via Plaid, the application's local server calls two outside hosts over HTTPS. The first is <code>production.plaid.com</code>, using your Plaid credentials. These calls retrieve your bank transactions from Plaid into your local database. Plaid's own privacy policy applies to your relationship with Plaid: <a href="https://plaid.com/legal/" target="_blank" rel="noopener">plaid.com/legal</a>.</p>
+<p>Only when you connect a bank via Plaid, the application's local server calls two outside hosts over HTTPS. The first is Plaid, using your Plaid credentials. The host follows the environment you configure: <code>sandbox.plaid.com</code> by default, <code>production.plaid.com</code> for real banks. These calls retrieve your bank transactions from Plaid into your local database. Plaid's own privacy policy applies to your relationship with Plaid: <a href="https://plaid.com/legal/" target="_blank" rel="noopener">plaid.com/legal</a>.</p>
 <p>The second is <code>webhooks.yesandeverything.com</code>, a small relay of mine built on Cloudflare Workers. Plaid sends its notifications (for example, "new transactions are available") only to a public address, and your computer does not have one. The application registers each linked bank with the relay, asks it for waiting notifications, and removes the registration when you unlink. If you never link a bank, the application never contacts it.</p>
 <p>The relay is built to store three records, each of which expires on its own:</p>
 <ul>
@@ -172,6 +172,7 @@
 <h2>Changes to this page</h2>
 <p>I note material changes at the bottom of this page with a date and a summary.</p>
 <p>2026-12-23: named the relay's address and listed what it is built to store. The earlier text said it kept no records, which was wrong.</p>
+<p>2026-12-24: named both Plaid hosts. The earlier text named only the production one.</p>
 <div class="meta">Mirrored from the source repository, <code>TheProphetKane/yesandbudget</code>, which is private. Material changes are noted in the CHANGELOG of that repo.</div>
 </div>
 </body>

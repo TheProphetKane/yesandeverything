@@ -1,5 +1,5 @@
-// Self-test for two blocks of check-dashboard-live.ps1: the sync with origin, and the gate on
-// the design documents.
+// Self-test for three blocks of check-dashboard-live.ps1: the sync with origin, the family-votes
+// build stamp, and the gate on the design documents.
 //
 //   node scripts/check-dashboard-live.selftest.mjs
 //
@@ -7,7 +7,7 @@
 // alone, in a scratch repository or beside a stand-in verify script. Nothing here uses the network.
 
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -29,13 +29,14 @@ const git = (...args) => {
 };
 
 // Runs one block as scripts/block.ps1 under root and returns what it added to the two lists.
-const block = (name, root) => {
+// before: lines the block needs in front of it.
+const block = (name, root, before = []) => {
   const cut = source.match(new RegExp(`# block:${name}:begin\\r?\\n([\\s\\S]*?)# block:${name}:end`));
   if (!cut) return { fail: [], note: [], raw: `no ${name} block between markers` };
   mkdirSync(join(root, "scripts"), { recursive: true });
   const file = join(root, "scripts", "block.ps1");
   writeFileSync(file, [
-    '$ErrorActionPreference = "Continue"', "$MaxUnsyncedHours = 6", "$fail = @()", "$note = @()",
+    '$ErrorActionPreference = "Continue"', "$MaxUnsyncedHours = 6", "$fail = @()", "$note = @()", ...before,
     cut[1],
     '"RESULT " + (ConvertTo-Json -Compress -InputObject @{ fail = @($fail); note = @($note) })', "",
   ].join("\n"));
@@ -61,6 +62,53 @@ try {
     const bad = block("sync", root);
     ok(bad.fail.length === 1 && /git fetch origin failed .*last successful fetch/.test(bad.fail[0]), "a fetch that fails is a failure", bad);
     ok(bad.note.some((n) => /0 ahead and 0 behind/.test(n)), "the counts are still taken after a failed fetch", bad);
+  }
+
+  // The family-votes stamp, in a repository holding the Worker's own source and hash script.
+  {
+    const root = join(scratch, "votes"), folder = join(root, "workers", "family-votes");
+    const inRepo = (...a) => git("-C", root, "-c", "user.name=Test", "-c", "user.email=test@example.invalid", "-c", "commit.gpgsign=false", ...a);
+    mkdirSync(join(folder, "src"), { recursive: true });
+    for (const f of ["build-hash.mjs", "wrangler.jsonc", "src/worker.js"]) copyFileSync(join(here, "..", "workers", "family-votes", f), join(folder, f));
+    git("init", "-q", "-b", "main", root);
+    inRepo("add", "workers");
+    inRepo("commit", "-q", "-m", "first");
+    const said = (cmd, args) => spawnSync(cmd, args, { encoding: "utf8", env }).stdout.trim();
+    const hash = said("node", [join(folder, "build-hash.mjs")]), commit = said("git", ["-C", root, "rev-parse", "--short", "HEAD"]);
+    // What a deploy stamps: deploy.ps1's own lines from the hash to the line that prints it, run in
+    // the folder it would upload. The cut cannot reach npx, so nothing here deploys.
+    const lines = /^\$build = (?:(?!npx)[\s\S])*?^Write-Host "build \$build"/m.exec(readFileSync(join(here, "..", "workers", "family-votes", "deploy.ps1"), "utf8"));
+    writeFileSync(join(root, "stamp.ps1"), `Set-Location (Join-Path $PSScriptRoot "workers/family-votes")\n${lines}\n`);
+    const deploy = () => spawnSync("powershell", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", join(root, "stamp.ps1")], { encoding: "utf8", env });
+    const stamped = (live) => block("votes", root, [`$live = '${live}'`]);
+    const passes = (r) => r.fail.length === 0 && r.note.some((n) => /matches the source/.test(n));
+    const fails = (r, why) => r.fail.length === 1 && why.test(r.fail[0]) && /family-votes\\deploy\.ps1/.test(r.fail[0]);
+
+    let r = stamped(hash);
+    ok(passes(r), "a vote Worker stamped with the source's hash matches", r);
+    r = stamped(commit);
+    ok(passes(r), "one stamped with a commit name, before the hash, still matches when nothing changed since", r);
+    r = stamped("dev");
+    ok(fails(r, /no build stamp/), "one with no stamp is a failure", r);
+
+    // A test alone leaves the hash as it was. An edit that never reached a commit does not.
+    writeFileSync(join(folder, "src", "worker.selftest.mjs"), "// a test\n");
+    inRepo("add", "workers");
+    inRepo("commit", "-q", "-m", "a test");
+    r = stamped(hash);
+    ok(passes(r), "a change to its test alone does not call the live Worker behind", r);
+    r = stamped(commit);
+    ok(fails(r, /behind the source/), "a commit name is still held to every file in the folder", r);
+    writeFileSync(join(folder, "src", "worker.js"), readFileSync(join(folder, "src", "worker.js"), "utf8") + "// not committed\n");
+    const loose = deploy().stdout.trim().replace(/^build /, "");
+    inRepo("restore", "workers");
+    r = stamped(loose);
+    ok(loose !== hash && fails(r, /does not match the source/), "live code from an edit that was never committed and then dropped is a failure", r);
+    rmSync(join(folder, "wrangler.jsonc"));
+    r = stamped(hash);
+    ok(r.fail.length === 1 && /could not compute/.test(r.fail[0]), "a source that cannot be hashed is a failure", r);
+    const halted = deploy();
+    ok(halted.status === 1 && /nothing deployed/.test(halted.stdout), "and a deploy stops on it", { status: halted.status, said: halted.stdout + halted.stderr });
   }
 
   // The gate on the design documents, with verify.ps1 replaced.

@@ -125,7 +125,7 @@
 <div class="crumb"><a href="/">yes and... everything</a> / <a href="/projects/budget/">budget</a> / Security policy</div>
 <h1>Security policy</h1>
 
-<p class="lede">Consolidated security and privacy policy. Reflects locked decisions D-001 through D-011 in narrative form for review. Read together with the <a href="/projects/budget/privacy/">privacy policy</a> and the <a href="/projects/budget/pre-install/">pre-install checklist</a>.</p>
+<p class="lede">Consolidated security and privacy policy. Reflects the locked decisions in the project's decision log in narrative form for review. Read together with the <a href="/projects/budget/privacy/">privacy policy</a> and the <a href="/projects/budget/pre-install/">pre-install checklist</a>.</p>
 
 <h2>1. Threat model</h2>
 <p>YesAndBudget runs as a single-user desktop application on the consumer's own device. The threats it protects against:</p>
@@ -155,7 +155,7 @@
   </tbody>
 </table>
 </div>
-<p>None of the data in this table is transmitted to any operator-controlled server. The application's local server calls two outside hosts, and only when the consumer links a bank. The first is <code>production.plaid.com</code> (HTTPS, TLS 1.2+) under the consumer's Plaid credentials. The second is <code>webhooks.yesandeverything.com</code>, a webhook relay built on Cloudflare Workers, where the application registers each linked bank and collects Plaid's notifications.</p>
+<p>None of the data in this table is transmitted to any operator-controlled server. The application's local server calls two outside hosts, and only when the consumer links a bank. The first is Plaid (HTTPS, TLS 1.2+) under the consumer's Plaid credentials, at the host for the configured environment: <code>sandbox.plaid.com</code> by default, <code>production.plaid.com</code> for real banks. The second is <code>webhooks.yesandeverything.com</code>, a webhook relay built on Cloudflare Workers, where the application registers each linked bank and collects Plaid's notifications.</p>
 <p>The relay is built to store metadata only: a registration that pairs Plaid's item identifier with a random key (up to one year), a queue of waiting notifications (up to one hour), and a registration counter kept under the caller's network address (up to 20 minutes). It never receives transactions, account records, or Plaid tokens.</p>
 
 <h2>3. Access control</h2>
@@ -183,7 +183,7 @@
 <p>If a vulnerability is reported and confirmed, the fix ships in the next release with a CHANGELOG entry. If consumer data exposure is possible, a notice is posted at <a href="/projects/budget/security-notices/">security-notices</a> listing affected versions and the recommended user action. If a stored credential has been exposed, rotate it via the relevant dashboard and update <code>.plaid-token</code> accordingly.</p>
 
 <h2>9. Review</h2>
-<p>This policy is reviewed on every release. The locked decisions it consolidates (D-001 through D-011) require an ADR-promoter call to change.</p>
+<p>This policy is reviewed on every release. The locked decisions it consolidates, kept in the project's decision log, require an ADR-promoter call to change.</p>
 <div class="meta">Mirrored from the source repository, <code>TheProphetKane/yesandbudget</code>, which is private. Material changes are noted in the CHANGELOG of that repo.</div>
 </div>
 </body>

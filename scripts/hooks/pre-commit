@@ -23,8 +23,12 @@ pats="$pats|ghp${u}[A-Za-z0-9]{30}|github${u}pat${u}[A-Za-z0-9_]{30}|sk-ant-[A-Z
 pats="$pats|AKIA[0-9A-Z]{16}|xox[baprs]-[A-Za-z0-9-]{10,}|sbp${u}[a-f0-9]{40}"
 pats="$pats|\bre${u}[A-Za-z0-9]{24,}|discord(app)?\.com/api/webhooks/[0-9]"
 pats="$pats|-----BEGIN [A-Z ]*PRIVATE KEY-----"
-hits=$(git diff --cached -U0 --no-color --no-ext-diff | grep '^+' | grep -v '^+++' \
-       | grep -E -e "$pats" | cut -c1-120)
+# A hexadecimal value of 32 characters or more counts only behind a secret-shaped name, because a
+# bare one is usually a commit name. The name is read in either case, so it takes its own search.
+named="(secret|token|api[_-]?key|access[_-]?key|password|passwd)[\"'[:space:]]*[:=]"
+named="$named[\"'[:space:]]*[0-9a-f]{32,}"
+added() { git diff --cached -U0 --no-color --no-ext-diff | grep '^+' | grep -v '^+++'; }
+hits=$( { added | grep -E -e "$pats"; added | grep -iE -e "$named"; } | cut -c1-120)
 names=$(git diff --cached --name-only --diff-filter=ACMR \
         | grep -E -e '(^|/)\.env($|\.)|\.dev\.vars$|\.pem$|\.token$|(^|/)\.secrets/|\.cloudflare-token|\.github-pat|(^|/)id_(rsa|ed25519)$')
 if [ -n "$hits$names" ]; then

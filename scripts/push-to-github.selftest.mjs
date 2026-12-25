@@ -13,7 +13,9 @@
 //   5. a run behind the origin committed first and was rejected after;
 //   6. a folder removed with git rm could not go through -Path;
 //   7. a push of status copies alone took a release's subject;
-//   8. so did a push of status copies with files the release rewrote, the prose floor among them.
+//   8. so did a push of status copies with files the release rewrote, the prose floor among them;
+//   9. a new file holding a hexadecimal key, or a token saved as UTF-16, was pushed, because the
+//      whole-file scan ran before the file was staged.
 
 import { spawnSync } from "node:child_process";
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -25,8 +27,8 @@ const here = dirname(fileURLToPath(import.meta.url));
 const scratch = mkdtempSync(join(tmpdir(), "hub-push-"));
 
 // A caller's git variables would point these repositories at the wrong place, and the
-// override switch would turn one of the checks off.
-const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(GIT_|YAE_ALLOW)/i.test(k)));
+// override switches would turn some of the checks off.
+const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(GIT_|YAE_ALLOW|GUARD_OVERRIDE)/i.test(k)));
 const run = (cmd, args) => spawnSync(cmd, args, { encoding: "utf8", env });
 
 let failed = 0;
@@ -134,6 +136,36 @@ try {
     r.write("page.txt", "key sk-" + kind + "-" + "A1b2C3d4E5".repeat(4) + "\n");
     const out = r.push();
     check(out.status === 1 && r.remote() === before, `a new file holding an sk-${kind} key is refused`, out);
+  }
+
+  // The shapes only the whole-file scan reads. The made-up values are put together here, so this
+  // file never matches the scan itself.
+  const hexKey = "api_key: " + "0123456789abcdef".repeat(3) + "\n";
+  for (const [kind, body] of [["a hexadecimal key", hexKey], ["a UTF-16 token", Buffer.from("\ufeffghp" + "_" + "A1b2C3d4E5".repeat(4) + "\r\n", "utf16le")]]) {
+    for (const scoped of [false, true]) {
+      const r = makeRepo((kind.includes("hex") ? "hex" : "wide") + (scoped ? "-scoped" : "")), before = r.remote(), head = r.head();
+      r.write("page.txt", body);
+      const out = r.push(...(scoped ? ["-Path", "page.txt"] : []));
+      check(out.status === 2 && r.remote() === before && r.head() === head && /page\.txt: contents look like a live secret/.test(out.stdout),
+        `a new file holding ${kind} is refused before the commit${scoped ? " under -Path" : ""}`, out);
+    }
+  }
+
+  // The commit hook, run by itself. Its later checks need files and tools outside this scratch
+  // repository, so only what the secret scan prints is read.
+  {
+    const r = makeRepo("hook"), hooks = join(here, "hooks").replace(/\\/g, "/");
+    const said = (text) => {
+      r.write("page.txt", text);
+      r.git("add", "page.txt");
+      // Git starts the hook with its own shell and sends what it prints to the error stream.
+      return r.git("-c", "core.hooksPath=" + hooks, "hook", "run", "pre-commit");
+    };
+    const lower = said(hexKey), upper = said(hexKey.toUpperCase());
+    check(lower.status === 1 && /carries a secret shape/.test(lower.stderr), "the commit hook refuses a hexadecimal key behind a secret name", lower);
+    check(upper.status === 1 && /carries a secret shape/.test(upper.stderr), "the commit hook reads that name in capitals too", upper);
+    const plain = said("built from commit " + "0123456789abcdef".repeat(3).slice(0, 40) + "\n");
+    check(plain.status !== null && !/carries a secret shape/.test(plain.stderr), "the commit hook passes a bare commit name", plain);
   }
 
   // ---- 5. a run that cannot ship is refused before it stages or commits --------------------
@@ -250,5 +282,5 @@ try {
   rmSync(scratch, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
 }
 
-console.log(failed ? `${failed} fault(s) in the push guards` : "  ok    the push guards refuse a design document, a push that cannot ship, an unmerged file, and a provider key");
+console.log(failed ? `${failed} fault(s) in the push guards` : "  ok    the push guards refuse a design document, a push that cannot ship, an unmerged file, and a secret in a new file");
 process.exit(failed ? 1 : 0);

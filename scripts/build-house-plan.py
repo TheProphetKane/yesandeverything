@@ -127,11 +127,14 @@ PAGES = [
     {
         "src": ROOT / "docs" / "HOUSE-PLAN-DONE.md",
         "out": ROOT / "house-plan" / "done" / "index.html",
-        "eyebrow": "Closed work and the record of the sale",
+        "eyebrow": "Closed work and the inspection record",
         "description": "Work on the new house that is finished, closed at the sale, or paid for outside the plan, with the inspection record.",
         "status_first": False,
     },
 ]
+
+# The plan carries a hash of itself in this tag, and an open plan compares it with the page the site serves now.
+BUILD_META = "house-plan-build"
 
 # The page loads this sheet as a print sheet, then switches it on, so a slow font server cannot hold back
 # the first paint.
@@ -502,7 +505,7 @@ PLAN_SCRIPT = r"""
     b.type = 'button';
     b.className = 'linkish';
     b.textContent = name ? 'Not you? Change the name' : 'Set your name now';
-    b.addEventListener('click', () => { askName(true); });
+    b.addEventListener('click', () => { if (askName(true)) load(); });
     whoBar.appendChild(b);
   }
   function askName(force) {
@@ -576,6 +579,30 @@ PLAN_SCRIPT = r"""
         warn('load', 'The saved changes did not load, so finished jobs may show as open.');
       });
   }
+  // The jobs and prices are written into the page, so an open plan keeps the ones it loaded. It compares
+  // its own build mark with the one the site serves now and offers the newer page, never reloading by
+  // itself. The site's cache can answer ten minutes old, so one differing read is not enough: a second,
+  // more than ten minutes later, has to differ too.
+  const BUILD_WAIT = 600000;
+  const buildTag = document.querySelector('meta[name="house-plan-build"]');
+  const mine = buildTag ? buildTag.content : '';
+  const newer = document.getElementById('newer-build');
+  let differedAt = 0;
+  function checkBuild() {
+    if (!mine || !newer) return;
+    fetch(location.pathname, { cache: 'no-cache' })
+      .then(r => (r.ok ? r.text() : ''))
+      .then(text => {
+        const theirs = (/<meta name="house-plan-build" content="([0-9a-f]+)">/.exec(text) || [])[1];
+        if (!theirs) return;
+        if (theirs === mine) { differedAt = 0; newer.hidden = true; return; }
+        if (!differedAt) differedAt = Date.now();
+        else if (Date.now() - differedAt > BUILD_WAIT) newer.hidden = false;
+      })
+      .catch(() => { /* a failed read says nothing about the build */ });
+  }
+  // A change still on its way is answered before the page goes.
+  if (newer) newer.addEventListener('click', () => { queue.then(() => location.reload()); });
   cards.forEach(c => {
     const id = c.dataset.job;
     const box = c.querySelector('input.done-box');
@@ -591,7 +618,11 @@ PLAN_SCRIPT = r"""
   render();
   if (typeof fetch === 'function') {
     load();
-    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') load(); });
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState !== 'visible') return;
+      load();
+      checkBuild();
+    });
     window.addEventListener('online', () => load());
   }
 })();
@@ -1023,7 +1054,8 @@ def glance(need, want, fails):
             f'{tile("want", "Wanted", want)}{tile("all", "Everything", both)}</section>'
             f'<p class="glance-note">The family does every job, so every price is materials, tools and fees. With a '
             f'{CUSHION * 100:.0f} percent cushion on the high end, plan on up to {up(both[1])}. Anything needed only if a '
-            f'check calls for it{outside} outside these totals. <a href="#everything-on-one-list">Every job on one list</a> is at the bottom.</p>'
+            f'check calls for it{outside} outside these totals. Each total is rounded outward to the hundred on its own, '
+            f'so the lines can differ from their sum by $100. <a href="#everything-on-one-list">Every job on one list</a> is at the bottom.</p>'
             f'<p class="glance-note" id="plan-progress" hidden></p>'
             f'<p class="who-bar" id="who-bar" hidden>Every job has a Done box and a switch between Needed and Wanted. '
             f'A change saves for everyone who opens the page.</p>'
@@ -1135,7 +1167,10 @@ def build(page):
     here = "/" + page["out"].parent.relative_to(ROOT).as_posix() + "/"
     nav = "".join(f'<a href="{href}"{" aria-current=" + chr(34) + "page" + chr(34) if href == here else ""}>'
                   f'{html.escape(label)}</a>' for href, label in NAV)
-    return f"""<!doctype html>
+    is_plan = "{{summary}}" in text
+    if is_plan:
+        nav += '<button type="button" class="switch" id="newer-build" hidden>Load the newer version</button>'
+    page_html = f"""<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -1163,10 +1198,15 @@ def build(page):
 <div class="bar"><span class="title"></span><span><a class="full" href="#" target="_blank" rel="noopener">Full size</a> <button class="close" type="button">Close</button></span></div>
 <div class="pic"><img alt=""></div>
 </dialog>
-<script>{SCRIPT}{CLOSE_SCRIPT}{PLAN_SCRIPT if "{{summary}}" in text else ""}</script>
+<script>{SCRIPT}{CLOSE_SCRIPT}{PLAN_SCRIPT if is_plan else ""}</script>
 </body>
 </html>
 """
+    if is_plan:
+        # Hashed before the tag goes in, so a rebuild with nothing changed writes the same page.
+        mark = hashlib.sha256(page_html.encode("utf-8")).hexdigest()[:16]
+        page_html = page_html.replace("<title>", f'<meta name="{BUILD_META}" content="{mark}">\n<title>', 1)
+    return page_html
 
 
 def main():

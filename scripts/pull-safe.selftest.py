@@ -5,7 +5,8 @@
 
 Every pull runs in a scratch clone of a scratch origin, and a stand-in takes the projector's
 place, because the real one writes to the main hub folder. A pull once left the status copies it
-set aside at their committed text, and the next release stopped on them.
+set aside at their committed text, and the next release stopped on them. The backup folders were
+never removed either.
 """
 import contextlib
 import importlib.util
@@ -49,9 +50,11 @@ def write(folder, rel, text):
         f.write(text)
 
 
-def run(dirty, is_hub=True, code=0, remote="origin", worktree=False):
-    """Pull with the files in `dirty` changed on disk. Returns the exit code, the arguments of each
-    projector call, what was printed, and whether the new commit arrived."""
+def run(dirty, is_hub=True, code=0, remote="origin", worktree=False, backups=None):
+    """Pull with the files in `dirty` changed on disk. `backups` is a list of folder names to lay
+    under pull-safe-backup first, and it holds the names found there afterwards. Returns the exit
+    code, the arguments of each projector call, what was printed, and whether the new commit
+    arrived."""
     with tempfile.TemporaryDirectory(prefix="yae-pull-safe-", ignore_cleanup_errors=True) as tree:
         tree = os.path.realpath(tree)
         first, hub = os.path.join(tree, "first"), os.path.join(tree, "hub")
@@ -76,6 +79,9 @@ def run(dirty, is_hub=True, code=0, remote="origin", worktree=False):
         for rel in dirty:
             write(repo, rel, '{ "n": 2 }\n')
         write(tree, "projector/project-status.py", STAND_IN % code)
+        store = os.path.join(hub, ".git", "pull-safe-backup")
+        for name in backups or []:
+            write(store, name + "/status/data/Alpha.json", "{}\n")
 
         spec = importlib.util.spec_from_file_location("pull_safe", os.path.join(HERE, "pull-safe.py"))
         mod = importlib.util.module_from_spec(spec)
@@ -85,6 +91,8 @@ def run(dirty, is_hub=True, code=0, remote="origin", worktree=False):
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
             result = mod.main(["--repo", repo, "--remote", remote])
+        if backups is not None:
+            backups[:] = sorted(os.listdir(store))
         log = os.path.join(tree, "projector", "calls.jsonl")
         calls = []
         if os.path.exists(log):
@@ -117,6 +125,27 @@ ok(code == 1 and pulled and len(calls) == 1 and "FAILED" in out, "a failed proje
 
 code, calls, out, pulled = run(STATUS, remote="absent")
 ok(code == 1 and not pulled and calls == [], "a failed pull never reaches the projector", "exit %s, calls %s\n%s" % (code, calls, out))
+
+OLD = ["202601%02d-120000" % day for day in range(1, 13)]
+
+kept = OLD + ["by-hand"]
+code, calls, out, pulled = run([], backups=kept)
+ok(code == 0 and pulled and kept == OLD[2:] + ["by-hand"] and "removed 2 old backup" in out,
+   "a clean pull keeps the newest ten backups and a folder named another way", "exit %s, kept %s\n%s" % (code, kept, out))
+
+kept = list(OLD)
+code, calls, out, pulled = run(STATUS, backups=kept)
+ok(code == 0 and len(kept) == 10 and kept[:9] == OLD[3:] and kept[9] not in OLD,
+   "the backup a pull just made is one of the ten", "exit %s, kept %s\n%s" % (code, kept, out))
+
+kept = OLD[:3]
+code, calls, out, pulled = run([], backups=kept)
+ok(code == 0 and kept == OLD[:3] and "removed" not in out, "ten or fewer backups all stay, without a word", "exit %s, kept %s\n%s" % (code, kept, out))
+
+for what, how in (("pull", {"remote": "absent"}), ("projection", {"code": 3})):
+    kept = list(OLD)
+    code, calls, out, pulled = run(STATUS, backups=kept, **how)
+    ok(code == 1 and kept[:12] == OLD and len(kept) == 13, "a failed %s removes no backup" % what, "exit %s, kept %s\n%s" % (code, kept, out))
 
 if failed:
     print("\nselftest FAILED: %d" % failed)
