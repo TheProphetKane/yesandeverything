@@ -768,8 +768,11 @@ export function beerLibApply(lib, op, now) {
       if (op.on === true) {
         if (marks.banned[key]) return { lib, changed: false };
         marks.banned[key] = { name, brewery, style: beerText(op.style, 60), at: now };
-        // A banned beer never comes back.
-        delete marks.bringBack[key];
+        // A banned beer never comes back, so every mark this ban matches goes, a blank brewery on
+        // either side included.
+        for (const [k, m] of Object.entries(marks.bringBack)) {
+          if (beerBanHit({ [key]: marks.banned[key] }, m.name, m.brewery)) delete marks.bringBack[k];
+        }
       } else if (op.on === false) {
         if (!marks.banned[key]) return { lib, changed: false };
         delete marks.banned[key];
@@ -972,6 +975,8 @@ export function beerApply(board, op, now) {
     case "edit": {
       const p = find(op.pid);
       if (!p) return { error: "That pour is not on the board." };
+      // The first reveal stands. A later one, from a form left open or sent late, would blank its words.
+      if (op.op === "reveal" && p.revealed) return { error: "Another phone already put this beer on the board." };
       const name = beerText(op.name, 80);
       if (!name) return { error: "A revealed beer needs its name." };
       p.name = name;

@@ -18,7 +18,7 @@ param(
     # Files release.ps1 rewrote itself and nobody had edited. They ship like any other path, but
     # the commit subject does not count them as a release. This stages nothing by itself.
     [string[]]$OwnWrite = @(),
-    # Run the branch and origin checks, then stop. release.ps1 asks this before Step 1.
+    # Run the branch, origin, and staged-file checks, then stop. release.ps1 asks this before Step 1.
     [switch]$CheckOnly
 )
 
@@ -83,12 +83,47 @@ function Assert-Shipped($commit) {
     }
 }
 
+# Unscoped-commit guard (D5). An unscoped commit here takes the WHOLE index, and
+# unattended routines commit in this repository constantly, so the window where
+# somebody else has work staged is not rare. The script already carried a comment
+# warning about this, and the warning was not enough: it bit twice in one week.
+#
+# -Path is deliberately NOT made mandatory. The unscoped form is right when a release
+# really does mean the whole tree, and a flag nobody can avoid is one people learn to
+# pass without reading. What is checked instead is whether anything is staged that this
+# run did not stage, which is the difference the old comment could not express.
+#
+# -CheckOnly asks this too, because release.ps1 rewrites its own files before the push.
+function Get-Staged {
+    $names = @(Invoke-Git diff --cached --name-only | Where-Object { $_ })
+    Assert-GitOk "diff"
+    $names
+}
+function Assert-IndexMine([string[]]$Unexpected) {
+    if ($Path.Count -gt 0 -or $All -or $Unexpected.Count -eq 0) { return }
+    Write-Host ""
+    Write-Host "Refusing an unscoped commit: $($Unexpected.Count) file(s) were already staged before this run started." -ForegroundColor Red
+    foreach ($u in $Unexpected) { Write-Host "    $u" -ForegroundColor Red }
+    Write-Host ""
+    Write-Host "An unscoped commit takes the whole index, so these would ship inside this release" -ForegroundColor Red
+    Write-Host "under its message (decision D5). Either scope it, which takes a staged deletion too:" -ForegroundColor Red
+    Write-Host "    .\scripts\release.ps1 -Path <your files>" -ForegroundColor Red
+    Write-Host "or commit your files by hand with a pathspec, then run .\scripts\release.ps1." -ForegroundColor Red
+    Write-Host "Last resort, when every file above belongs in this commit. It skips the release checks:" -ForegroundColor Red
+    Write-Host "    .\scripts\push-to-github.ps1 -All" -ForegroundColor Red
+    exit 1
+}
+
 Assert-CanShip
-if ($CheckOnly) { exit 0 }
+if ($CheckOnly) {
+    Assert-IndexMine @(Get-Staged)
+    exit 0
+}
 
 # --- Integrity guards: stop bad pushes from going live. ---
-# 1. index.html must end with </html>. The umbrella landing page is the
-#    most visible artifact; a truncated index.html is silent breakage.
+# 1. Every page must end with </html>, because a truncated page is silent
+#    breakage. The pages read are the tracked ones and the new ones this run
+#    is about to stage. The deploy workflow reads every tracked page again.
 # 2. CNAME must contain exactly "yesandeverything.com". The domain itself is
 #    held in the repository's Pages settings, and a workflow deploy ignores
 #    this file. The deploy workflow compares it too, so a blank or altered
@@ -97,15 +132,17 @@ if ($CheckOnly) { exit 0 }
 #    gated-docs Worker serves both design documents, and this repository is
 #    public, so a page back at either path puts the document in public
 #    history. The deploy workflow holds the same rule, but only after the push.
-$indexPath = Join-Path $repoRoot "index.html"
-if (Test-Path $indexPath) {
-    $indexTail = ((Get-Content $indexPath -Tail 3) -join "`n").TrimEnd()
-    if (-not $indexTail.EndsWith("</html>")) {
-        Write-Host "INTEGRITY FAIL: index.html does not end with </html>. Tail was:" -ForegroundColor Red
-        Write-Host $indexTail -ForegroundColor Yellow
-        exit 1
-    }
-}
+$newSpec = @(if ($Path.Count -gt 0) { $Path } else { "*.html" })
+$pages = @(Invoke-Git -c core.quotepath=off ls-files "*.html")
+Assert-GitOk "ls-files"
+$pages += @(Invoke-Git -c core.quotepath=off ls-files --others --exclude-standard "--" @newSpec | Where-Object { $_ -like "*.html" })
+Assert-GitOk "ls-files"
+$cut = @($pages | Select-Object -Unique | Where-Object {
+    $file = Join-Path $repoRoot $_
+    (Test-Path -LiteralPath $file) -and -not [System.IO.File]::ReadAllText($file).TrimEnd().EndsWith("</html>", [System.StringComparison]::Ordinal)
+})
+foreach ($page in $cut) { Write-Host "INTEGRITY FAIL: $page does not end with </html>." -ForegroundColor Red }
+if ($cut.Count -gt 0) { exit 1 }
 
 $cnamePath = Join-Path $repoRoot "CNAME"
 if (Test-Path $cnamePath) {
@@ -147,6 +184,14 @@ if ($LASTEXITCODE -ne 0) {
     exit $LASTEXITCODE
 }
 
+# The scan above reads the files as they stand. Every waiting commit is published as well, and one
+# of them can hold a token that a later one took out.
+& (Join-Path $here "check-secret-exposure.ps1") -Since "refs/remotes/origin/main"
+if ($LASTEXITCODE -ne 0) {
+    Write-Host "Aborting push: the scan of the waiting commits failed. Nothing was staged." -ForegroundColor Red
+    exit $LASTEXITCODE
+}
+
 Write-Host "Integrity OK." -ForegroundColor Green
 Write-Host ""
 
@@ -159,37 +204,19 @@ Write-Host ""
 # there by somebody else, which is the only way to tell an ordinary release apart from one
 # that is about to sweep another session's work (decision D5). Measured before the add,
 # because `git add -A` below makes the two indistinguishable.
-$preStaged = @(& git diff --cached --name-only | Where-Object { $_ })
+$preStaged = @(Get-Staged)
 if ($preStaged.Count -gt 0) {
     Write-Host "Note: $($preStaged.Count) file(s) were already staged before this run." -ForegroundColor Yellow
 }
+Assert-IndexMine $preStaged
 
-# Unscoped-commit guard (D5). An unscoped commit here takes the WHOLE index, and
-# unattended routines commit in this repository constantly, so the window where
-# somebody else has work staged is not rare. The script already carried a comment
-# warning about this, and the warning was not enough: it bit twice in one week.
-#
-# -Path is deliberately NOT made mandatory. The unscoped form is right when a release
-# really does mean the whole tree, and a flag nobody can avoid is one people learn to
-# pass without reading. What is checked instead is whether anything is staged that this
-# run did not stage, which is the difference the old comment could not express.
-if ($Path.Count -eq 0 -and -not $All) {
-    $unexpected = @($preStaged)
-    if ($unexpected.Count -gt 0) {
-        Write-Host ""
-        Write-Host "Refusing an unscoped commit: $($unexpected.Count) file(s) were already staged before this run started." -ForegroundColor Red
-        foreach ($u in $unexpected) { Write-Host "    $u" -ForegroundColor Red }
-        Write-Host ""
-        Write-Host "An unscoped commit takes the whole index, so these would ship inside this release" -ForegroundColor Red
-        Write-Host "under its message (decision D5). Either scope it, which takes a staged deletion too:" -ForegroundColor Red
-        Write-Host "    .\scripts\release.ps1 -Path <your files>" -ForegroundColor Red
-        Write-Host "or commit your files by hand with a pathspec, then run .\scripts\release.ps1." -ForegroundColor Red
-        Write-Host "Last resort, when every file above belongs in this commit. It skips the release checks:" -ForegroundColor Red
-        Write-Host "    .\scripts\push-to-github.ps1 -All" -ForegroundColor Red
-        exit 1
-    }
+# A run that stops after its own "git add -A" puts the index back to empty, as it found it. The
+# next unscoped run would otherwise refuse the tree this one staged. The files are not touched.
+function Undo-Staging {
+    if ($Path.Count -gt 0 -or $preStaged.Count -gt 0) { return }
+    Invoke-Git reset -q
+    Write-Host "The files this run staged are unstaged again. The files themselves are unchanged." -ForegroundColor Yellow
 }
-
 
 # Stage. With -Path only those pathspecs go in, so a targeted edit cannot
 # sweep another session's staged work. Without it, stage everything and let
@@ -215,10 +242,12 @@ if ($Path.Count -gt 0) {
         Assert-GitOk "add"
     }
     $staged = git diff --cached --name-only -- @Path
+    $newNames = git diff --cached --name-only --no-renames --diff-filter=A -- @Path
 } else {
     Invoke-Git add -A
     Assert-GitOk "add"
     $staged = git diff --cached --name-only
+    $newNames = git diff --cached --name-only --no-renames --diff-filter=A
 }
 # Secret gate on what is actually staged: filename shapes (cheap, first) plus a
 # content scan of the ADDED lines in the staged diff, which is the check that
@@ -229,13 +258,17 @@ if ($Path.Count -gt 0) {
 # the portfolio (X:\HereBeHordes\scripts\check-secrets.ps1 and siblings).
 $secretShapes = @(
     '\.pem$', '\.key$', '\.p12$', '\.pfx$', '\.ppk$',
-    '(^|/)\.env($|\.)', '(^|/)id_rsa$', '(^|/)id_ed25519$',
-    'secret', 'credential', 'webhook', 'cloudflare-token', 'oauth'
+    '(^|/)\.env($|\.)', '(^|/)id_rsa$', '(^|/)id_ed25519$'
 )
+# These words are read in a name this commit adds. Seven tracked files here carry one, and an edit
+# to any of them used to need the override.
+$secretWords = @('secret', 'credential', 'webhook', 'cloudflare-token', 'oauth')
+$newNames = @($newNames -split "`n" | Where-Object { $_ } | ForEach-Object { $_.Trim() })
 $suspectNames = @($staged -split "`n" | Where-Object { $_ } | ForEach-Object { $_.Trim() } | Where-Object {
     $f = $_
     if ($f -match '\.example$' -or $f -match '(?i)SECURITY') { return $false }
     foreach ($shape in $secretShapes) { if ($f -match "(?i)$shape") { return $true } }
+    if ($newNames -contains $f) { foreach ($word in $secretWords) { if ($f -match "(?i)$word") { return $true } } }
     return $false
 })
 
@@ -262,10 +295,19 @@ if ($suspectNames.Count -gt 0 -or $suspectContent.Count -gt 0) {
     Write-Host "INTEGRITY FAIL: a staged change looks secret-shaped. This repo is PUBLIC." -ForegroundColor Red
     $suspectNames | ForEach-Object { Write-Host "  filename: $_" -ForegroundColor Yellow }
     $suspectContent | ForEach-Object { Write-Host $_ -ForegroundColor Yellow }
-    Write-Host "Secrets belong in X:\.secrets. Unstage these, or add an ignore rule." -ForegroundColor Yellow
-    Write-Host "To override deliberately: `$env:YAE_ALLOW_SECRET_SHAPE = '1'" -ForegroundColor DarkGray
-    if ($env:YAE_ALLOW_SECRET_SHAPE -ne "1") { exit 1 }
-    Write-Host "YAE_ALLOW_SECRET_SHAPE=1 set; continuing." -ForegroundColor DarkYellow
+    Write-Host "Secrets belong in X:\.secrets. Move these out of the repository, or add an ignore rule." -ForegroundColor Yellow
+    # Two switches, so an override for a harmless name never passes a key inside a file.
+    $blocked = $false
+    foreach ($gate in @(@("name", $suspectNames.Count, "YAE_ALLOW_SECRET_SHAPE"), @("content", $suspectContent.Count, "YAE_ALLOW_SECRET_CONTENT"))) {
+        if ($gate[1] -eq 0) { continue }
+        if ([Environment]::GetEnvironmentVariable($gate[2]) -eq "1") {
+            Write-Host "$($gate[2])=1 set; continuing past the $($gate[0]) match." -ForegroundColor DarkYellow
+        } else {
+            Write-Host "To override the $($gate[0]) match deliberately: `$env:$($gate[2]) = '1'" -ForegroundColor DarkGray
+            $blocked = $true
+        }
+    }
+    if ($blocked) { Undo-Staging; exit 1 }
 }
 
 if ([string]::IsNullOrWhiteSpace($staged)) {
@@ -284,8 +326,11 @@ if ([string]::IsNullOrWhiteSpace($staged)) {
 # are tracked now, and the scan reads UTF-16 by its byte order mark.
 & (Join-Path $here "check-secret-exposure.ps1")
 if ($LASTEXITCODE -ne 0) {
-    Write-Host "Aborting push: a staged file holds a secret shape. Nothing was committed. Unstage it with: git restore --staged <file>" -ForegroundColor Red
-    exit $LASTEXITCODE
+    $code = $LASTEXITCODE
+    Write-Host "Aborting push: a staged file holds a secret shape. Nothing was committed." -ForegroundColor Red
+    if ($Path.Count -gt 0) { Write-Host "Unstage it with: git restore --staged <file>" -ForegroundColor Red }
+    Undo-Staging
+    exit $code
 }
 
 # Compose a commit message from the changed paths.
@@ -327,7 +372,12 @@ if ($Path.Count -gt 0) {
 } else {
     Invoke-Git commit -m $summary
 }
-Assert-GitOk "commit"
+if ($LASTEXITCODE -ne 0) {
+    $code = $LASTEXITCODE
+    Write-Host "git commit failed (exit $code)." -ForegroundColor Red
+    Undo-Staging
+    exit $code
+}
 
 Write-Host ""
 Write-Host "Pushing to origin/main..." -ForegroundColor Cyan

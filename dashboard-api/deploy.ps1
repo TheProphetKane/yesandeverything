@@ -56,8 +56,12 @@ foreach ($i in 1..6) {
             $code = 0
             try { $code = [int](Invoke-WebRequest -UseBasicParsing -Uri "$LiveBase/usage.json" -Headers @{ "If-None-Match" = $tag } -TimeoutSec 45).StatusCode }
             catch { if ($_.Exception.Response) { $code = [int]$_.Exception.Response.StatusCode } }
-            if ($code -eq 304) { $ok = $true; break }
-            $why = "usage.json answered $code to its own entity tag, not 304"
+            # The browser asks permission before the page may send that tag from another host.
+            $asked = @{ Origin = "https://yesandeverything.com"; "Access-Control-Request-Method" = "GET"; "Access-Control-Request-Headers" = "if-none-match" }
+            $allowed = [string](Invoke-WebRequest -UseBasicParsing -Method Options -Uri "$LiveBase/usage.json" -Headers $asked -TimeoutSec 15).Headers["Access-Control-Allow-Headers"]
+            if ($code -ne 304) { $why = "usage.json answered $code to its own entity tag, not 304" }
+            elseif ($allowed -notmatch "If-None-Match") { $why = "usage.json does not allow the dashboard page to send an entity tag (allowed: '$allowed')" }
+            else { $ok = $true; break }
         }
     } catch { $why = $_.Exception.Message }
     Start-Sleep -Seconds 5

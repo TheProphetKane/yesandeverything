@@ -313,7 +313,7 @@
 
   <header class="page">
     <div>
-      <div class="crumb"><a href="/">yesandeverything</a> / status <span aria-hidden="true">&middot;</span> <a href="/sitemap/">sitemap</a></div>
+      <div class="crumb"><a href="/">yesandeverything</a> / status <span aria-hidden="true">&middot;</span> <a href="/dashboard/">dashboard</a> <span aria-hidden="true">&middot;</span> <a href="/sitemap/">sitemap</a></div>
       <h1>portfolio status</h1>
     </div>
     <div class="controls">
@@ -335,7 +335,7 @@
   <div class="grid" id="grid"></div>
 
   <footer class="page-foot">
-    Dashboard at <code>yesandeverything.com/status/</code>. Reads per-project JSON from <code>status/data/*.json</code>, written by each project's release script. No backend and no cookies. Cloudflare&rsquo;s web analytics beacon counts page views here, as on every page of the site.
+    Status page at <code>yesandeverything.com/status/</code>. Reads per-project JSON from <code>status/data/*.json</code>, written by each project's release script. No backend and no cookies. Cloudflare&rsquo;s web analytics beacon counts page views here, as on every page of the site.
   </footer>
 </div>
 
@@ -413,8 +413,10 @@
   // Everything's version is a commit hash, so only a dotted number takes the v.
   function fmtVersion(v) { return (/^\d+\./.test(v) ? "v" : "") + v; }
   // A milestone label opens with the milestone and may go on to a note for whoever keeps the
-  // project. The trim and the repeated-id test are copied from scripts/update-project-pages.mjs,
-  // so this page and the home page print the same words. A milestone may be a bare string.
+  // project. The trim and the repeated-id test are copied from scripts/update-project-pages.mjs.
+  // The home page card prints the trimmed label alone. This page adds the milestone's id in
+  // front and its status behind when the label does not already say them. A milestone may be a
+  // bare string.
   function fmtMilestone(m) {
     var isObj = m && typeof m === "object";
     var s = String((isObj ? (m.label || m.name || m.title || m.id) : m) || "").replace(/\s+/g, " ").trim()

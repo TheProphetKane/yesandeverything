@@ -214,7 +214,10 @@
   "use strict";
 
   var GATE_KEY = "yab-launcher-unlocked";
-  var PASSPHRASE = "MoneyMaker"; var PASSPHRASES = ["MoneyMaker", "KanesChosen"]; // D-005
+  var GATE_SHAS = [
+    "df0d43f89fc57940bbee69438f3c539d29bb9da843d1b55ccb4797553c9d6851",
+    "6e6bd0e08aeaf9947f3e15d70d306e4eb6b981741bda73bd1bfe4193b2018624"
+  ]; // D-005, hashed so the page source does not name a phrase
   var API_BASE = "http://localhost:8787";
   var WEB_BASE = "http://localhost:5173";
 
@@ -236,9 +239,14 @@
     probeApi();
   }
 
-  function tryUnlock() {
+  async function sha256hex(s) {
+    var b = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s));
+    return Array.from(new Uint8Array(b)).map(function (x) { return x.toString(16).padStart(2, "0"); }).join("");
+  }
+
+  async function tryUnlock() {
     var pw = pwEl.value.trim();
-    if (PASSPHRASES.indexOf(pw) !== -1) {
+    if (GATE_SHAS.indexOf(await sha256hex(pw)) !== -1) {
       try { sessionStorage.setItem(GATE_KEY, "1"); } catch (e) { /* sessionStorage may be unavailable */ }
       gateErr.textContent = "";
       showApp();

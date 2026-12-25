@@ -88,13 +88,19 @@ for (const name of PAGES) {
   const dir = mkdtempSync(join(tmpdir(), "hub-strip-"));
   try {
     mkdirSync(join(dir, "dashboard"));
-    const broken = page("\n// x\nvar = 1;\n");
+    // Markup inside a script is one of the shapes the step will not touch. The page itself is whole.
+    const odd = page("\n// x\nvar a = 1; // <!-- y\n");
     writeFileSync(join(dir, "index.html"), page("\n// x\nvar a = 1;\n"));
-    writeFileSync(join(dir, "dashboard/index.html"), broken);
+    writeFileSync(join(dir, "dashboard/index.html"), odd);
     const run = () => spawnSync(process.execPath, [join(here, "strip-page-comments.mjs"), dir], { encoding: "utf8" });
     const r = run();
     check(r.status === 0 && readFileSync(join(dir, "index.html"), "utf8") === page("\n\nvar a = 1;\n"), "the command rewrites a page in place");
-    check(readFileSync(join(dir, "dashboard/index.html"), "utf8") === broken && /WARN dashboard\/index\.html is served as committed/.test(r.stdout), "a page that fails a check is left as committed, and the log says so");
+    check(readFileSync(join(dir, "dashboard/index.html"), "utf8") === odd && /WARN dashboard\/index\.html is served as committed/.test(r.stdout), "a page that fails a check is left as committed, and the log says so");
+    for (const [what, text] of [["with a script that does not compile", page("\n// x\nvar = 1;\n")], ["that lost its end", page("var a = 1;", "", "")]]) {
+      writeFileSync(join(dir, "dashboard/index.html"), text);
+      const bad = run();
+      check(bad.status === 1 && /FAIL dashboard\/index\.html/.test(bad.stderr), `a page committed ${what} stops the deploy: ${bad.stdout}${bad.stderr}`);
+    }
     rmSync(join(dir, "dashboard/index.html"));
     check(run().status === 1, "a staged folder with a page missing fails");
   } finally {

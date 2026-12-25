@@ -37,7 +37,10 @@ const phraseText = (p) => [
 const USAGE = (projects = { Alpha: { totalCost: 1, daily: [{ d: "2026-12-01", cost: 1 }] } }, more = {}) =>
   JSON.stringify({ generatedAt: "2026-12-01T00:00:00Z", projects, ...more }, null, 2) + "\n";
 const TODAY = (...names) => JSON.stringify({ day: "2026-12-01", projects: Object.fromEntries(names.map((n) => [n, { input: 1 }])) }) + "\n";
-const BACKFILL = (...names) => JSON.stringify({ projects: Object.fromEntries(names.map((n) => [n, { perDay: [{ d: "2026-07-01", estCostUSD: 1 }] }])) }) + "\n";
+// The June 2026 estimate with all four token parts counted, at 1.51 dollars per million.
+const TOTALS = { estTokens: 2370571765, estCostUSD: 3568.53 };
+const BACKFILL_OF = (totals) => JSON.stringify({ totals, projects: {} }) + "\n";
+const BACKFILL = (...names) => JSON.stringify({ totals: TOTALS, projects: Object.fromEntries(names.map((n) => [n, { perDay: [{ d: "2026-07-01", estCostUSD: 1 }] }])) }) + "\n";
 const REGISTRY = (...projects) => JSON.stringify({ projects }) + "\n";
 
 // files: relative path -> text, or null to leave that file out. phrases: the phrases file's text, or null for no file.
@@ -115,8 +118,10 @@ const noPhrase = (g) => Object.values(PHRASES).every((p) => !g.out.includes(p));
 
 // A private project's spend.
 {
-  const daily = guard(tree({}, { "dashboard/data/usage.json": USAGE({ Skylight: { daily: [{ d: "2026-12-01", cost: 1 }] } }) }), null);
-  ok(daily.status === 1 && /usage\.json: projects\.Skylight\.daily/.test(daily.out), "a private daily row in usage.json fails", why(daily));
+  // Architecture was on no list, and its daily rows sat in the public feed until 2026-12-24.
+  const rows = { daily: [{ d: "2026-12-01", cost: 1 }] };
+  const daily = guard(tree({}, { "dashboard/data/usage.json": USAGE({ Skylight: rows, Architecture: rows }) }), null);
+  ok(daily.status === 1 && ["Skylight", "Architecture"].every((n) => daily.out.includes(`usage.json: projects.${n}.daily`)), "a private daily row in usage.json fails", why(daily));
   const total = guard(tree({}, { "dashboard/data/usage.json": USAGE({ Skylight: { totalCost: 1 } }) }), null);
   ok(total.status === 0, "a private project's all-time total in usage.json passes", why(total));
   const odd = guard(tree({}, { "dashboard/data/usage.json": USAGE(undefined, { spendAnomalies: [{ project: "Counselor" }] }) }), null);
@@ -127,6 +132,34 @@ const noPhrase = (g) => Object.values(PHRASES).every((p) => !g.out.includes(p));
   ok(back.status === 1 && /backfill\.json: projects\.Counselor/.test(back.out), "a private project in backfill.json fails", why(back));
   const cardless = guard(tree({}, { "dashboard/data/usage-today.json": TODAY("Alpha", "Beta") }), null);
   ok(cardless.status === 0 && /WARN: usage-today\.json .*Beta/.test(cardless.out), "a project with no card in usage-today.json is a warning, not a failure", why(cardless));
+}
+
+// The withheld list names only projects the feed holds.
+{
+  const feed = (...withheld) => tree({}, { "dashboard/data/usage.json":
+    USAGE({ Alpha: { totalCost: 1 }, Skylight: { totalCost: 1 } }, { dailyCurvesWithheld: withheld }) });
+  const held = guard(feed("Skylight"), null);
+  ok(held.status === 0, "a withheld list of projects the feed holds passes", why(held));
+  const stray = guard(feed("Counselor", "Skylight"), null);
+  ok(stray.status === 1 && /usage\.json: dailyCurvesWithheld names Counselor, and/.test(stray.out), "a withheld name missing from the feed fails, and only that name is printed", why(stray));
+  const cased = guard(feed("skylight"), null);
+  ok(cased.status === 1 && /dailyCurvesWithheld names skylight/.test(cased.out), "a withheld name in another case fails", why(cased));
+}
+
+// The backfill counts all four token parts, so its totals sit in a band of dollars per million.
+{
+  const back = (totals) => guard(tree({}, { "dashboard/data/backfill.json": BACKFILL_OF(totals) }), null);
+  const four = back(TOTALS);
+  ok(four.status === 0, "a backfill that counts all four token parts passes", why(four));
+  // The totals published in June 2026, which count input and output alone.
+  const two = back({ estTokens: 61519144, estCostUSD: 3568.53 });
+  ok(two.status === 1 && /backfill\.json: totals come to 58\.01 dollars per million/.test(two.out), "a backfill that leaves out cache fails and prints its price", why(two));
+  const cheap = back({ estTokens: 1e9, estCostUSD: 400 });
+  ok(cheap.status === 1 && /totals come to 0\.40 dollars per million/.test(cheap.out), "a backfill cheaper than a cache read fails", why(cheap));
+  for (const [totals, what] of [[undefined, "no totals"], [{ estTokens: 0, estCostUSD: 5 }, "no tokens"], [{ estTokens: 5 }, "no dollars"]]) {
+    const g = back(totals);
+    ok(g.status === 1 && /backfill\.json: totals\.estTokens and/.test(g.out), `a backfill with ${what} fails`, why(g));
+  }
 }
 
 // The phrase comparison.

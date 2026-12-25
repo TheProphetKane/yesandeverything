@@ -18,7 +18,9 @@ work and a hazard. This script sets them aside first:
      hand-written files, never a generated one
   5. runs scripts/check-index-state.py and fails if the result is not clean
   6. in the main hub folder only, projects the status copies it set aside again from
-     their canonical files, and fails if that fails
+     their canonical files, after a failed pull as well as a good one, and fails if that
+     fails; a pull that leaves a stuck state skips it and prints the command to run once
+     the state is repaired
   7. after a run that ends clean, keeps the newest ten backup folders and removes the
      older ones; a run that fails removes none
 
@@ -124,19 +126,27 @@ def main(argv=None):
     sys.stdout.write(p.stdout + p.stderr)
     post = subprocess.run([sys.executable, checker, "--repo", repo], capture_output=True, text=True)
     sys.stdout.write(post.stdout)
-    if p.returncode != 0 or post.returncode != 0:
-        print("pull-safe: FAILED; the backup above still holds the set-aside copies.")
-        return 1
+    failed = p.returncode != 0 or post.returncode != 0
+    if failed:
+        print("pull-safe: FAILED; any backup named above still holds the set-aside copies.")
 
     status = [rel.rsplit("/", 1)[1] for rel in changed if rel.startswith("status/data/") and rel.endswith(".json")]
     if status and same_folder(repo, HUB):
-        p = subprocess.run([sys.executable, PROJECTOR] + status, capture_output=True, text=True,
-                           encoding="utf-8", errors="replace")
-        sys.stdout.write(p.stdout + p.stderr)
-        if p.returncode != 0:
-            print("pull-safe: FAILED; the pull landed, but the status copies were not projected again. "
-                  "Run python %s %s" % (PROJECTOR, " ".join(status)))
+        command = "python %s %s" % (PROJECTOR, " ".join(status))
+        if post.returncode != 0:
+            # A rebase that stopped refuses to continue over an unstaged change, and these files
+            # may be the unmerged ones.
+            print("pull-safe: the status copies were not projected again. After the repair, run " + command)
             return 1
+        shown = subprocess.run([sys.executable, PROJECTOR] + status, capture_output=True, text=True,
+                               encoding="utf-8", errors="replace")
+        sys.stdout.write(shown.stdout + shown.stderr)
+        if shown.returncode != 0:
+            print("pull-safe: FAILED; the pull %s, and the status copies were not projected again. Run %s"
+                  % ("failed" if failed else "landed", command))
+            return 1
+    if failed:
+        return 1
     prune_backups(repo)
     return 0
 

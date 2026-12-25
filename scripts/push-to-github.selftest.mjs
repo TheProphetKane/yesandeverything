@@ -15,7 +15,13 @@
 //   7. a push of status copies alone took a release's subject;
 //   8. so did a push of status copies with files the release rewrote, the prose floor among them;
 //   9. a new file holding a hexadecimal key, or a token saved as UTF-16, was pushed, because the
-//      whole-file scan ran before the file was staged.
+//      whole-file scan ran before the file was staged;
+//  10. a truncated page other than the homepage was pushed;
+//  11. a token one waiting commit added and a later one removed was pushed with both;
+//  12. a file already staged was refused only after the release had rewritten its own files, and a
+//      run stopped after its own staging left the whole tree staged;
+//  13. an edit to a tracked file with secret in its name needed an override, and that override let
+//      a key inside any staged file through too.
 
 import { spawnSync } from "node:child_process";
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -29,7 +35,7 @@ const scratch = mkdtempSync(join(tmpdir(), "hub-push-"));
 // A caller's git variables would point these repositories at the wrong place, and the
 // override switches would turn some of the checks off.
 const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(GIT_|YAE_ALLOW|GUARD_OVERRIDE)/i.test(k)));
-const run = (cmd, args) => spawnSync(cmd, args, { encoding: "utf8", env });
+const run = (cmd, args, more = {}, cwd) => spawnSync(cmd, args, { encoding: "utf8", env: { ...env, ...more }, cwd });
 
 let failed = 0;
 const check = (ok, what, r) => {
@@ -56,10 +62,12 @@ function makeRepo(name) {
   git("add", "-A");
   git("commit", "-qm", "base");
   git("push", "-q", "origin", "main");
-  const pushFrom = (folder, ...a) => run("powershell", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", join(folder, "scripts", "push-to-github.ps1"), ...a]);
+  const pushWith = (more, folder, ...a) => run("powershell", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", join(folder, "scripts", "push-to-github.ps1"), ...a], more);
+  const pushFrom = (folder, ...a) => pushWith({}, folder, ...a);
   return {
     dir, origin, git, write, pushFrom,
     push: (...a) => pushFrom(dir, ...a),
+    pushSet: (more, ...a) => pushWith(more, dir, ...a),
     subject: () => git("log", "-1", "--format=%s").stdout.trim(),
     staged: () => git("diff", "--cached", "--name-only").stdout.trim(),
     // Another machine lands a commit on the origin, and this repository has not fetched it.
@@ -278,9 +286,127 @@ try {
     out = r.push();
     check(out.status === 0 && r.subject() === "yae: update projects/a", `a project page nobody named as stamped keeps the release subject, got "${r.subject()}"`, out);
   }
+
+  // ---- 9. a page that lost its end, here and in the deploy workflow ------------------------
+  {
+    const flow = readFileSync(join(here, "..", ".github", "workflows", "deploy-pages.yml"), "utf8").replace(/\r\n/g, "\n");
+    const guard = (/\n( +\$pages = @\(git [\s\S]*?)\n\n/.exec(flow) || [, ""])[1];
+    check(guard !== "", "the deploy workflow checks a list of pages");
+    const file = join(scratch, "guard.ps1");
+    writeFileSync(file, '$ErrorActionPreference = "Stop"\n' + guard + "\nexit 0\n");
+    const deploy = (r) => run("powershell", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", file], {}, r.dir);
+
+    const r = makeRepo("cut-page");
+    r.write("status/index.html", "<html>\nwhole\n</html>\n\n\n\n\n");
+    let out = r.push();
+    check(out.status === 0 && deploy(r).status === 0, "whole pages pass the push and the deploy", out);
+    const before = r.remote();
+    r.write("status/index.html", "<html>\ncut");
+    out = r.push();
+    check(out.status === 1 && r.remote() === before && r.staged() === "" && /status\/index\.html/.test(out.stdout), "a tracked page with no end is refused by name", out);
+    out = deploy(r);
+    check(out.status === 1 && /status\/index\.html/.test(out.stdout), "the deploy refuses that page by name", out);
+    r.write("status/index.html", "<html>\nmended\n</html>\n");
+    r.write("new/index.html", "<html>\ncut");
+    out = r.push();
+    check(out.status === 1 && r.remote() === before && /new\/index\.html/.test(out.stdout), "a new page with no end is refused", out);
+    out = r.push("-Path", "status/index.html");
+    check(out.status === 0 && r.remote() === r.head() && r.head() !== before, "a new page outside the scope stops nothing", out);
+  }
+
+  // ---- 10. a token that only the waiting commits still hold ----------------------------------
+  {
+    const token = "ghp" + "_" + "A1b2C3d4E5".repeat(4);
+    for (const [shape, body] of [["plain", "key " + token + "\n"], ["UTF-16", Buffer.from("\ufeffkey " + token + "\r\n", "utf16le")], ["behind plus signs", "++ b/x.example\n" + token + "\n"]]) {
+      const r = makeRepo("history-" + shape.replace(/ /g, "-")), before = r.remote();
+      r.write("page.txt", body);
+      r.git("add", "page.txt");
+      r.git("commit", "-qm", "adds it");
+      const named = r.git("rev-parse", "--short", "HEAD").stdout.trim();
+      r.write("page.txt", "clean\n");
+      r.git("commit", "-qam", "takes it out");
+      r.write("notes.txt", "one\ntwo\nthree\n");
+      const head = r.head(), out = r.push();
+      check(out.status === 2 && r.remote() === before && r.head() === head && r.staged() === "", `a token (${shape}) that a later commit removed is refused, and nothing is staged`, out);
+      check(out.stdout.includes(`commit ${named}, page.txt: `) && !(out.stdout + out.stderr).includes(token), `the refusal names the commit and the file and never the token (${shape})`, out);
+    }
+    const r = makeRepo("history-clean");
+    r.write("page.txt", "plain\n");
+    r.write("config.example", token + "\n");
+    r.git("add", "-A");
+    r.git("commit", "-qm", "waiting");
+    const out = r.push();
+    check(out.status === 0 && r.remote() === r.head(), "a clean waiting commit with a template beside it is pushed", out);
+  }
+
+  // ---- 11. a file already staged is found by -CheckOnly, and a stopped run leaves the index empty
+  {
+    const r = makeRepo("staged-early"), head = r.head(), before = r.remote();
+    r.write("other.txt", "another writer's\n");
+    r.git("add", "other.txt");
+    let out = r.push("-CheckOnly");
+    check(out.status === 1 && /Refusing an unscoped commit/.test(out.stdout) && r.staged() === "other.txt" && r.head() === head && r.remote() === before, "-CheckOnly refuses an unscoped run over a staged file and changes nothing", out);
+    out = r.push("-CheckOnly", "-Path", "notes.txt");
+    check(out.status === 0 && r.staged() === "other.txt", "-CheckOnly passes a scoped run over a staged file", out);
+  }
+  for (const [what, body, code] of [["the staged gate", "key sk-" + "ant-" + "A1b2C3d4E5".repeat(4) + "\n", 1], ["the whole-file scan", hexKey, 2]]) {
+    const r = makeRepo("undo-" + code), head = r.head();
+    r.write("page.txt", body);
+    r.write("notes.txt", "one\ntwo\nthree\n");
+    const out = r.push();
+    check(out.status === code && r.head() === head && r.staged() === "", `an unscoped run stopped by ${what} leaves the index empty`, out);
+    check(readFileSync(join(r.dir, "notes.txt"), "utf8") === "one\ntwo\nthree\n", `the edits stay on the disk after ${what} stops the run`);
+  }
+  {
+    const r = makeRepo("undo-hook");
+    const hook = join(r.dir, ".git", "hooks", "pre-commit");
+    mkdirSync(dirname(hook), { recursive: true });
+    writeFileSync(hook, "#!/bin/sh\nexit 1\n", { mode: 0o755 });
+    r.write("notes.txt", "one\ntwo\nthree\n");
+    let out = r.push();
+    check(out.status === 1 && r.staged() === "", "an unscoped run whose commit is refused leaves the index empty", out);
+    r.write("other.txt", "another writer's\n");
+    r.git("add", "other.txt");
+    out = r.push("-Path", "notes.txt");
+    check(out.status === 1 && r.staged().split(/\s+/).includes("other.txt"), "a scoped run whose commit is refused keeps another writer's staged file", out);
+  }
+
+  // ---- 12. the word shapes read new names only, and a name's override passes no content -------
+  {
+    const r = makeRepo("words");
+    r.write("scripts/check-webhook-names.ps1", "# one\n");
+    r.git("add", "-A");
+    r.git("commit", "-qm", "a tracked name");
+    r.git("push", "-q", "origin", "main");
+    r.write("scripts/check-webhook-names.ps1", "# two\n");
+    let out = r.push();
+    check(out.status === 0 && r.remote() === r.head(), "an edit to a tracked file with a word shape in its name ships with no override", out);
+    const before = r.remote();
+    r.write("my-secret.txt", "plain\n");
+    out = r.push();
+    check(out.status === 1 && r.remote() === before && /filename: my-secret\.txt/.test(out.stdout), "a new file with a word shape in its name is refused", out);
+    out = r.push("-Path", "my-secret.txt");
+    check(out.status === 1 && r.remote() === before, "a new file with a word shape in its name is refused under -Path", out);
+    r.git("restore", "--staged", ".");
+    // The signed web token shape, which no other check here reads.
+    r.write("page.txt", "eyJ" + "A1b2C3d4E5".repeat(3) + "." + "A1b2C3d4E5".repeat(2) + "\n");
+    out = r.pushSet({ YAE_ALLOW_SECRET_SHAPE: "1" });
+    check(out.status === 1 && r.remote() === before && /YAE_ALLOW_SECRET_CONTENT/.test(out.stdout), "the override for a name does not pass a token inside a file", out);
+    out = r.pushSet({ YAE_ALLOW_SECRET_CONTENT: "1" });
+    check(out.status === 1 && r.remote() === before, "the override for content does not pass a name", out);
+    out = r.pushSet({ YAE_ALLOW_SECRET_SHAPE: "1", YAE_ALLOW_SECRET_CONTENT: "1" });
+    check(out.status === 0 && r.remote() === r.head() && r.head() !== before, "both overrides together pass both", out);
+    r.write("server.pem", "plain\n");
+    r.git("add", "-A");
+    r.git("commit", "-qm", "tracked");
+    r.git("push", "-q", "origin", "main");
+    r.write("server.pem", "plainer\n");
+    out = r.push();
+    check(out.status === 1 && /filename: server\.pem/.test(out.stdout), "an edit to a tracked key file is still refused", out);
+  }
 } finally {
   rmSync(scratch, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
 }
 
-console.log(failed ? `${failed} fault(s) in the push guards` : "  ok    the push guards refuse a design document, a push that cannot ship, an unmerged file, and a secret in a new file");
+console.log(failed ? `${failed} fault(s) in the push guards` : "  ok    the push guards refuse a design document, a push that cannot ship, an unmerged file, a cut page, and a secret in a new file or a waiting commit");
 process.exit(failed ? 1 : 0);

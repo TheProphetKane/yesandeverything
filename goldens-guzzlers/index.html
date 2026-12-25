@@ -6,7 +6,7 @@
 <meta name="robots" content="noindex, nofollow">
 <meta name="color-scheme" content="dark">
 <meta name="theme-color" content="#070b17">
-<meta name="gg-build" content="2026-12-24-0120">
+<meta name="gg-build" content="2026-12-24-2130">
 <meta name="description" content="Golden&rsquo;s Guzzlers, the family's annual blind beer tasting: thumbs votes, reveals, standings and awards.">
 <title>Golden&rsquo;s Guzzlers · Beer Tasting Night</title>
 <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
@@ -1453,7 +1453,12 @@ Not quite beer|Hard Kombucha|kombucha
     if (Array.isArray(body.years)) META.years = body.years;
     if (typeof body.year === 'number') META.year = body.year;
     if (typeof body.libRev === 'number' && body.libRev !== META.libRev) { META.libRev = body.libRev; libStale = true; }
-    if (body.board) serverBoard = body.board;
+    // The answer to a change sent here can arrive after the live message for a later change. The later
+    // board is kept. The test board's count starts again from 0 when it is wiped, so it is not compared.
+    const b = body.board, held = serverBoard;
+    const older = !TEST && b && held && (b.year || FIRST_YEAR) === (held.year || FIRST_YEAR)
+      && typeof b.rev === 'number' && typeof held.rev === 'number' && b.rev < held.rev;
+    if (b && !older) serverBoard = b;
   }
 
   /* ---------- keyboard focus ---------- */
@@ -1514,10 +1519,7 @@ Not quite beer|Hard Kombucha|kombucha
     renderStyles(list);
     renderFinalButtons();
     if (!UI.editing) renderBoard(list);
-    const cur = current();
-    const form = $('#now .reveal-form');
-    if (UI.mode === 'reveal' && (!cur || !form || form.dataset.pid !== cur.id)) UI.mode = 'vote';
-    if (UI.mode !== 'reveal' && !busyIn('#now')) renderNow();
+    if (!revealOpen() && !nowHeld()) renderNow();
     if (!logBusy()) renderLog();
     renderProfiles();
     renderTV();
@@ -1525,6 +1527,22 @@ Not quite beer|Hard Kombucha|kombucha
   function busyIn(sel) {
     const a = document.activeElement;
     return !!(a && a.closest && a.closest(sel) && /^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName));
+  }
+
+  // The reveal form stays on screen only while it is for the pour still in its coozie. Drawn again, it
+  // would come back empty.
+  function revealOpen() {
+    const cur = current(), form = $('#now .reveal-form');
+    if (UI.mode === 'reveal' && (!cur || !form || form.dataset.pid !== cur.id)) UI.mode = 'vote';
+    return UI.mode === 'reveal';
+  }
+  // A field in use holds the card back only while the card would still show its pour, so a reveal or a
+  // new pull on another phone is always drawn.
+  function nowHeld() {
+    if (!busyIn('#now') || S.final) return false;
+    const box = document.activeElement.closest('[data-pid]');
+    const cur = current();
+    return !!box && box.dataset.pid === (cur ? cur.id : UI.justRevealed);
   }
 
   // An open form in the beer log is kept even when no field has the focus, as after the keyboard closes.
@@ -1854,11 +1872,11 @@ Not quite beer|Hard Kombucha|kombucha
     const sets = ROSTER.map(n => ({ n, beers: 0, u: 0, d: 0, split: 0, pts: 0 }));
     list.forEach(x => { const c = sets.find(c => c.n === x.p.provider); if (c) { c.beers++; c.u += x.t.u; c.d += x.t.d; c.split += Math.min(x.t.u, x.t.d); c.pts += x.score; } });
     // Weighed by how many beers each brought (Kane, 2026-11-26): every set gets SET_PRIOR average beers of
-    // the night mixed in, so a short set needs a stronger showing to win or to lose.
-    const counted = sets.filter(c => c.beers);
-    const allBeers = counted.reduce((s, c) => s + c.beers, 0) || 1;
-    const meanPts = counted.reduce((s, c) => s + c.pts, 0) / allBeers;
-    const meanSplit = counted.reduce((s, c) => s + c.split, 0) / allBeers;
+    // the night mixed in, so a short set needs a stronger showing to win or to lose. The
+    // average is over every revealed beer, one with no bringer named included.
+    const allBeers = list.length || 1;
+    const meanPts = list.reduce((s, x) => s + x.score, 0) / allBeers;
+    const meanSplit = list.reduce((s, x) => s + Math.min(x.t.u, x.t.d), 0) / allBeers;
     sets.forEach(c => {
       c.wPts = (c.pts + SET_PRIOR * meanPts) / (c.beers + SET_PRIOR);
       c.wSplit = (c.split + SET_PRIOR * meanSplit) / (c.beers + SET_PRIOR);
@@ -1975,7 +1993,12 @@ Not quite beer|Hard Kombucha|kombucha
       : waiting('Your call when the night wraps up.'))
       + (list.length && !VIEW ? `<label class="pick"><span class="sr">Pick the biggest surprise</span><select data-act="surprise"><option value="">${sp ? 'No pick' : 'Pick the beer'}</option>${pickList}</select></label>` : '');
 
-    const person = (arr, line, empty) => arr.length ? `<p class="win">${names(arr)}</p><p class="win-sub">${line(arr[0])}</p>` : waiting(empty);
+    // Tied winners can have different figures: one line when they match, and one a name when they do not.
+    const winSub = (arr, line) => {
+      const each = arr.map(line), same = each.every(l => l === each[0]);
+      return (same ? each.slice(0, 1) : each.map((l, i) => `${esc(arr[i].n)}: ${l}`)).map(l => `<p class="win-sub">${l}</p>`).join('');
+    };
+    const person = (arr, line, empty) => arr.length ? `<p class="win">${names(arr)}</p>${winSub(arr, line)}` : waiting(empty);
     const votesBy = r => r.u + r.s + r.d;
     const critic = person(a.critic, r => `${r.d} thumbs down out of ${votesBy(r)} votes`, 'Waiting on votes.');
     const easy = person(a.easy, r => `${r.u} thumbs up out of ${votesBy(r)} votes`, 'Waiting on votes.');
@@ -1988,8 +2011,8 @@ Not quite beer|Hard Kombucha|kombucha
       : waiting(a.top.length ? 'Nobody is named on the top beer yet.' : 'Waiting on the first reveal.');
     // A set award shows what it ranked: thumbs up and down per beer, over how many beers.
     const setNames = arr => `<p class="win">${esc(joinNames(arr.map(c => c.n)))}</p>`;
-    const shelfWin = arr => `${setNames(arr)}<p class="win-sub">${tenth(arr[0].pts / arr[0].beers)} points a beer over ${arr[0].beers} beers, ${tenth(arr[0].wPts)} weighed</p>`;
-    const feudWin = arr => `${setNames(arr)}<p class="win-sub">${tenth(arr[0].u / arr[0].beers)} up and ${tenth(arr[0].d / arr[0].beers)} down a beer over ${arr[0].beers} beers</p>`;
+    const shelfWin = arr => setNames(arr) + winSub(arr, c => `${tenth(c.pts / c.beers)} points a beer over ${c.beers} beers, ${tenth(c.wPts)} weighed`);
+    const feudWin = arr => setNames(arr) + winSub(arr, c => `${tenth(c.u / c.beers)} up and ${tenth(c.d / c.beers)} down a beer over ${c.beers} beers`);
     const needSets = 'Waiting until two bringers each have two beers revealed.';
     const shelf = a.shelf.length ? shelfWin(a.shelf) : waiting(needSets);
     const bottom = a.bottom.length ? shelfWin(a.bottom) : waiting(a.full >= 2 ? 'Every set is tied so far.' : needSets);
@@ -2039,13 +2062,14 @@ Not quite beer|Hard Kombucha|kombucha
   function drawAll() {
     const list = ranked();
     renderStats();
-    renderNow();
+    // A form being filled in here is kept, as it is when another phone's change is drawn.
+    if (!revealOpen()) renderNow();
     renderBoard(list);
     renderAwards(list);
     renderStyles(list);
     renderFinalButtons();
     renderProfiles();
-    renderLog();
+    if (!logBusy()) renderLog();
     renderTV();
   }
   // The styles (Kane, 2026-11-26): every family ranked by points a beer, the lagers against the rest,
@@ -2083,7 +2107,7 @@ Not quite beer|Hard Kombucha|kombucha
       const who = ROSTER.map(n => [n, lag.filter(x => x.p.provider === n).length]).filter(([, c]) => c).map(([n, c]) => `${esc(n)} ${c}`).join(', ');
       lager = `<div class="lager-call">
         <p class="eyebrow">The lagers</p>
-        <p class="lager-big"><b>${tenth(avgOf(lag))}</b> of 6 points a lager, against <b>${tenth(avgOf(rest))}</b> for everything else</p>
+        <p class="lager-big"><b>${tenth(avgOf(lag))}</b> of 6 points a lager${rest.length ? `, against <b>${tenth(avgOf(rest))}</b> for everything else` : '. Nothing else has been revealed yet.'}</p>
         <p class="taster-line">${lag.length} of ${list.length} beers tonight were lagers, drawing ${pct(lu, lall)} thumbs up, ${pct(ls, lall)} sideways and ${pct(ld, lall)} thumbs down. ${lag.filter(sunk).length ? lag.filter(sunk).length + ' of them were' : 'None of them was'} voted down by most of the table.</p>
         <p class="taster-line">Best lager: <b>${esc(byPts[0].p.name)}</b>, ${ptsText(byPts[0].score)} points, ${byPts[0].tie ? 'tied for ' : ''}#${byPts[0].rank} of ${list.length}.${byPts.length > 1 ? ` Least liked: <b>${esc(lo.p.name)}</b>, ${ptsText(lo.score)} points.` : ''}</p>
         ${who ? `<p class="taster-line">Brought by ${who}.</p>` : ''}
@@ -2357,12 +2381,12 @@ Not quite beer|Hard Kombucha|kombucha
     if (inEditor) return;
     send({ op: 'vote', pid: p.id, name, v: next }, { was, at: Date.now() });
     if (!p.revealed) {
+      const pr = $('#board-list .pending-row');
+      if (pr) pr.replaceWith(toEl(pendingHTML(p)));
       // The sixth thumb turns every row over at once, and taking one back hides them again.
       if (ballotsOpen(p) !== wasOpen) { renderNow(); renderStats(); renderAwards(ranked()); renderTV(); return; }
       const bar = $('#now .reveal-bar');
       if (bar) bar.innerHTML = revealBarInner(p);
-      const pr = $('#board-list .pending-row');
-      if (pr) pr.replaceWith(toEl(pendingHTML(p)));
       renderStats();
     } else {
       // A fix made right after the reveal lands on the board at once.
@@ -2371,6 +2395,8 @@ Not quite beer|Hard Kombucha|kombucha
       if (!UI.editing) renderBoard(list);
       renderAwards(list);
       renderStyles(list);
+      renderProfiles();
+      if (!logBusy()) renderLog();
       const j = $('#now .just');
       if (j) j.replaceWith(toEl(justHTML(p)));
     }
@@ -2432,6 +2458,13 @@ Not quite beer|Hard Kombucha|kombucha
   function submitReveal(form) {
     const p = byId(form.dataset.pid);
     if (!p) return;
+    // Another phone revealed this pour while the form was open here. Its words stay.
+    if (p.revealed) {
+      UI.mode = 'vote';
+      renderAll();
+      toast('Another phone already put this beer on the board.');
+      return;
+    }
     const f = readFields(form);
     if (!f.name) return;
     const pic = form.querySelector('input[name="photo"]');
@@ -2664,6 +2697,8 @@ Not quite beer|Hard Kombucha|kombucha
     }
     LOG.editing = null;
     renderAll();
+    // The form saved here is still on screen, so the log is drawn on its own to close it.
+    renderLog();
     toast(`${f.name} saved.`);
   }
   function beerItemHTML(g, stash) {
@@ -2759,6 +2794,7 @@ Not quite beer|Hard Kombucha|kombucha
     }
     el.innerHTML = h;
   }
+  // With a form open in the log, only the pressed buttons are drawn again, so what is typed stays.
   function toggleBringBack(btn) {
     if (isBanned(beerKey(btn.dataset.name, btn.dataset.brewery || ''))) { toast(`${btn.dataset.name} is banned.`); return; }
     const name = btn.dataset.name, brewery = btn.dataset.brewery || '', style = btn.dataset.style || '';
@@ -2769,7 +2805,8 @@ Not quite beer|Hard Kombucha|kombucha
     else delete lib.marks.bringBack[key];
     writeJSON(LIB_KEY, LIB);
     send({ op: 'bringback', name, brewery, style, on });
-    renderLog();
+    if (!logBusy()) renderLog();
+    else if (btn.closest('#log-body')) btn.outerHTML = bringBackBtn({ name, brewery, style });
     if (!UI.editing) renderBoard(ranked());
     toast(on ? `${name} is on the bring-back list.` : `${name} is off the bring-back list.`);
   }
@@ -2784,7 +2821,12 @@ Not quite beer|Hard Kombucha|kombucha
     else delete lib.marks.banned[key];
     writeJSON(LIB_KEY, LIB);
     send({ op: 'ban', name, brewery, style, on });
-    renderLog();
+    if (!logBusy()) renderLog();
+    else if (btn.closest('#log-body')) {
+      const star = btn.parentElement.querySelector('[data-act="bring-back"]');
+      if (star) star.remove();
+      btn.outerHTML = markBtns({ name, brewery, style }, false);
+    }
     if (!UI.editing) renderBoard(ranked());
     toast(on ? `${name} is banned.` : `${name} is off the banned list.`);
   }
@@ -3563,7 +3605,9 @@ Not quite beer|Hard Kombucha|kombucha
       case 'board-all':
         if (UI.editing) { toast('Save or cancel the fix first.'); break; }
         FOLD.boardAll = !FOLD.boardAll; saveFold(); renderBoard(ranked()); break;
-      case 'log-all': FOLD.logAll = !FOLD.logAll; saveFold(); renderLog(); break;
+      case 'log-all':
+        if (logBusy()) { toast('Save or cancel the open form first.'); break; }
+        FOLD.logAll = !FOLD.logAll; saveFold(); renderLog(); break;
       case 'view-year': viewYear(Number(b.dataset.year)); break;
       case 'bring-back': toggleBringBack(b); break;
       case 'ban': toggleBan(b); break;
@@ -3622,7 +3666,18 @@ Not quite beer|Hard Kombucha|kombucha
       if (t.value) p.guesses[t.dataset.name] = t.value; else delete p.guesses[t.dataset.name];
       const gc = t.closest('.guesses').querySelector('.gcount');
       if (gc) gc.textContent = ROSTER.filter(n => p.guesses[n]).length + ' of 6';
-      if (!inEditor) send({ op: 'guess', pid: p.id, name: t.dataset.name, who: t.value }, { was, at: Date.now() });
+      if (inEditor) return;
+      send({ op: 'guess', pid: p.id, name: t.dataset.name, who: t.value }, { was, at: Date.now() });
+      // The card is drawn again, so the list lets go of the focus and the card follows the other phones.
+      keepFocus(() => {
+        renderNow();
+        if (!p.revealed) return;
+        // A guess on a revealed pour counts at once: its line in the standings, the awards and the tasters.
+        const list = ranked();
+        if (!UI.editing) renderBoard(list);
+        renderAwards(list);
+        renderProfiles();
+      });
     } else if (t.matches('input[data-act="snap"]')) {
       const file = t.files && t.files[0];
       if (file) readLabel(t.closest('form'), file, t.name !== 'snap2');

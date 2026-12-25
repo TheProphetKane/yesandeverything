@@ -4,7 +4,9 @@
 //
 // Copies the script into a temp tree with one gated page and one page that compares v === 'up' for
 // a vote. The script once took the second for a gate, and --harden broke its whole script. Every
-// phrase here is invented for the test, and no message prints one.
+// phrase here is invented for the test, and no message prints one. The Budget launcher once kept
+// the design pages' phrase in an array, with no gate form, and --check passed it. So --check runs
+// on the repository's own pages too, and the launcher's script runs with invented digests.
 
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, copyFileSync, rmSync } from "node:fs";
 import { createHash } from "node:crypto";
@@ -76,12 +78,51 @@ try {
   const after = run("--check");
   ok(after.status === 0 && /1 gated page, 0 still comparing/.test(after.out), "--check passes once the page is hashed", `exit ${after.status}`);
 
+  // A second page that keeps the phrase in an array, with an apostrophe ahead of it in the prose.
+  const launcher = join(tree, "board", "launcher.html");
+  const holding = (phrase) => `<!doctype html>\n<p>It's a bookmark.</p>\n<script>\nvar WORDS = ['other', '${phrase}']; // the launcher's\n</script>\n`;
+  writeFileSync(launcher, holding(FIRST));
+  const stray = run("--check");
+  ok(stray.status === 1 && /1 page holds a gate's phrase/.test(stray.out) && /launcher\.html/.test(stray.out),
+    "--check fails on a page that keeps the phrase in an array and has no gate form", `exit ${stray.status}`);
+  writeFileSync(launcher, holding(SECOND));
+  ok(run("--check").status === 0, "--check passes a page whose quoted words open no gate");
+  rmSync(launcher);
+
   const set = run("--set", SECOND);
   const rotated = readFileSync(gated, "utf8");
   ok(set.status === 0 && /1 page updated/.test(set.out), "--set updates one page", `exit ${set.status}`);
   ok(rotated === hardened.replace(sha(FIRST), sha(SECOND)), "--set changes the hash and nothing else");
 } finally {
   rmSync(tree, { recursive: true, force: true });
+}
+
+const own = spawnSync(process.execPath, [join(HERE, "rotate-gate-phrase.mjs"), "--check"], { encoding: "utf8" });
+ok(own.status === 0, "no page of this site holds a gate's phrase in clear text", (own.stdout + own.stderr).trim());
+
+// The launcher's own script, on a page of stand-in elements, with invented digests for its list.
+{
+  const html = readFileSync(join(HERE, "..", "budget", "index.html"), "utf8");
+  const list = /GATE_SHAS = \[[^\]]*\]/;
+  const script = (html.match(/<script>([\s\S]*?)<\/script>/) || ["", ""])[1];
+  ok(list.test(script), "the launcher compares against a list of digests");
+  const open = async (typed) => {
+    const made = {};
+    const element = (id) => made[id] ??= { value: "", textContent: "", hidden: null, on: {}, select() {},
+      addEventListener(name, fn) { this.on[name] = fn; },
+      classList: { add: () => { made[id].hidden = true; }, remove: () => { made[id].hidden = false; } } };
+    const held = { getItem: () => null, setItem() {} };
+    new Function("document", "sessionStorage", "fetch", script.replace(list, `GATE_SHAS = ["${sha(FIRST)}", "${sha(SECOND)}"]`))(
+      { getElementById: element }, held, () => Promise.reject(new Error("no network here")));
+    element("pw").value = typed;
+    await element("gate-submit").on.click();
+    return { opened: element("app").hidden === false, error: element("gate-err").textContent };
+  };
+  for (const [typed, want, what] of [[FIRST, true, "its first phrase"], [` ${SECOND} `, true, "its second phrase, spaces around it"],
+    [sha(FIRST), false, "a digest typed in"], ["", false, "nothing typed"]]) {
+    const r = await open(typed);
+    ok(r.opened === want && (r.error === "") === want, `the launcher ${want ? "opens" : "stays shut"} on ${what}`, JSON.stringify(r.opened));
+  }
 }
 
 if (failed) { console.log("\nselftest FAILED: " + failed); process.exit(1); }

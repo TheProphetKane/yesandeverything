@@ -5,8 +5,8 @@
 
 Every pull runs in a scratch clone of a scratch origin, and a stand-in takes the projector's
 place, because the real one writes to the main hub folder. A pull once left the status copies it
-set aside at their committed text, and the next release stopped on them. The backup folders were
-never removed either.
+set aside at their committed text, and the next release stopped on them. A failed pull went on
+doing it after that was fixed for a good one. The backup folders were never removed either.
 """
 import contextlib
 import importlib.util
@@ -50,9 +50,10 @@ def write(folder, rel, text):
         f.write(text)
 
 
-def run(dirty, is_hub=True, code=0, remote="origin", worktree=False, backups=None):
+def run(dirty, is_hub=True, code=0, remote="origin", worktree=False, backups=None, conflict=False):
     """Pull with the files in `dirty` changed on disk. `backups` is a list of folder names to lay
-    under pull-safe-backup first, and it holds the names found there afterwards. Returns the exit
+    under pull-safe-backup first, and it holds the names found there afterwards. `conflict` commits
+    a file here that the incoming commit also adds, so the rebase stops partway. Returns the exit
     code, the arguments of each projector call, what was printed, and whether the new commit
     arrived."""
     with tempfile.TemporaryDirectory(prefix="yae-pull-safe-", ignore_cleanup_errors=True) as tree:
@@ -71,6 +72,13 @@ def run(dirty, is_hub=True, code=0, remote="origin", worktree=False, backups=Non
         git(first, "add", "-A")
         git(first, "commit", "-q", "-m", "two")
         git(first, "push", "-q", origin, "main")
+
+        if conflict:
+            git(hub, "config", "user.name", "Test")
+            git(hub, "config", "user.email", "test@example.com")
+            write(hub, "new.txt", "another two\n")
+            git(hub, "add", "-A")
+            git(hub, "commit", "-q", "-m", "another two")
 
         repo = hub
         if worktree:
@@ -124,7 +132,19 @@ code, calls, out, pulled = run(STATUS, code=3)
 ok(code == 1 and pulled and len(calls) == 1 and "FAILED" in out, "a failed projector fails the run", "exit %s, calls %s\n%s" % (code, calls, out))
 
 code, calls, out, pulled = run(STATUS, remote="absent")
-ok(code == 1 and not pulled and calls == [], "a failed pull never reaches the projector", "exit %s, calls %s\n%s" % (code, calls, out))
+ok(code == 1 and not pulled and calls == [["Alpha.json"]], "a failed pull projects the status copy it set aside, and still fails",
+   "exit %s, calls %s\n%s" % (code, calls, out))
+
+code, calls, out, pulled = run(STATUS, remote="absent", code=3)
+ok(code == 1 and len(calls) == 1 and "the pull failed, and the status copies were not" in out,
+   "a failed pull and a failed projector are both named", "exit %s, calls %s\n%s" % (code, calls, out))
+
+code, calls, out, pulled = run(["dashboard/data/usage.json"], remote="absent")
+ok(code == 1 and calls == [], "a failed pull with no status copy set aside never reaches the projector", "exit %s, calls %s\n%s" % (code, calls, out))
+
+code, calls, out, pulled = run(STATUS, conflict=True)
+ok(code == 1 and calls == [] and "STUCK MERGE STATE" in out and "After the repair, run python" in out and "Alpha.json" in out.split("After the repair")[1],
+   "a rebase that stopped partway is left alone, and the command to run after it is named", "exit %s, calls %s\n%s" % (code, calls, out))
 
 OLD = ["202601%02d-120000" % day for day in range(1, 13)]
 

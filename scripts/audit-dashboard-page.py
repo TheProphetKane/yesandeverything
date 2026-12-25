@@ -17,11 +17,12 @@ CANON = r"X:\PortfolioOps\status\data"
 REPOS = {"Agents": r"X:\YesAndAgents", "Apothecary": r"X:\YesAndApothecary", "Budget": r"X:\YesAndBudget", "Cattery": r"X:\YesAndCattery",
          "Chains": r"X:\YesAndChains", "Everything": r"X:\YesAndEverything", "Gnosis": r"X:\YesAndGnosis", "Hordes": r"X:\HereBeHordes",
          "Rising": r"X:\BrackishRising"}
-DISPLAY = {"Agents": "Yes& Agents", "Apothecary": "Yes& Apothecary", "Architecture": "Yes& Architecture", "Budget": "Yes& Budget",
-           "Cattery": "Yes& Cattery", "Chains": "Yes& Chains", "Everything": "Yes& Everything", "Gnosis": "Gnosis",
-           "Guardian": "Coiled Guardian", "Hordes": "Here Be Hordes", "Ring": "Yes& Ring", "Rising": "Brackish Rising",
-           "Scheduler": "Yes& Scheduler", "Skylight": "Yes& Skylight"}
 REGISTRY = r"X:\YesAndEverything\data\projects.json"
+
+
+def display_names(reg):
+    """Each project's identifier against the name a page shows for it, from the registry."""
+    return {p["id"]: p["displayName"] for p in reg.get("projects") or [] if p.get("displayName")}
 
 
 def fetch(url):
@@ -314,6 +315,7 @@ def dashboard_rows(cap, usage, statuses, constellation, backfill, reg):
     capture's Central day and the rollup actions still open, which the status page rows use."""
     # retired projects stay in the totals but off the live roster (the core legend and the found list)
     roster = reg.get("projects") or []
+    names_shown = display_names(reg)
     RETIRED = set(p["id"] for p in roster if p.get("retired"))
     live_ids = [p["id"] for p in roster if not p.get("retired")]
     captured = datetime.strptime(cap["capturedAt"][:19], "%Y-%m-%dT%H:%M:%S").replace(tzinfo=timezone.utc)
@@ -347,9 +349,9 @@ def dashboard_rows(cap, usage, statuses, constellation, backfill, reg):
     cell = [t.split("\n")[0] for t in D["totals"]]
     row("dashboard", "tokens today", cell[0], fmt_tok(t_tok) + "tok")
     row("dashboard", "cost today", cell[1], fmt_usd(t_cost) + "est")
-    delta = "--" if y_tok <= 0 else str(int(round((t_tok - y_tok) / y_tok * 100)))
-    shown_delta = re.sub(r"[^\d-]", "", cell[2])
-    row("dashboard", "vs yesterday (percent)", shown_delta, delta.lstrip("-"), shown_delta == delta.lstrip("-"), "sign carried by the arrow")
+    # The page prints "--" when yesterday has no tokens, and Math.round sends a half up.
+    delta = "--" if y_tok <= 0 else str(abs(math.floor((t_tok - y_tok) / y_tok * 100 + 0.5)))
+    row("dashboard", "vs yesterday (percent)", re.sub(r"[^\d-]", "", cell[2]), delta, note="sign carried by the arrow")
     row("dashboard", "all-time tokens", cell[3], fmt_tok(a_tok + (bf.get("estTokens") or 0)) + "tok est")
     row("dashboard", "all-time cost", cell[4], fmt_usd(a_cost + (bf.get("estCostUSD") or 0)) + "est")
     row("dashboard", "burn rate today", cell[5], "$%s/1M" % to_fixed((t_cost / (t_tok / 1000000)) if t_tok else 0, 2))
@@ -490,7 +492,7 @@ def dashboard_rows(cap, usage, statuses, constellation, backfill, reg):
                 continue
             disp, shown_ver = m.group(1).strip(), m.group(2) or ""
             wheel_seen.append((int(m.group(3)), disp))
-        pid = next((k for k, v in DISPLAY.items() if v == disp), None)
+        pid = next((k for k, v in names_shown.items() if v == disp), None)
         if disp == "All Projects":
             mm = re.search(r"today (\S+) \((\$[\d.]+)\) / all-time (\S+) \((\$[\d.]+)\) / (\d+) sessions", t)
             got = mm.groups() if mm else ("?",) * 5
@@ -547,7 +549,7 @@ def dashboard_rows(cap, usage, statuses, constellation, backfill, reg):
         parts = mini.split("\n")
         tag, val = parts[0], parts[1] if len(parts) > 1 else "?"
         strip_read.append(tag)
-        pid = tag if tag in usage["projects"] else next((k for k, v in DISPLAY.items() if v == tag), tag)
+        pid = tag if tag in usage["projects"] else next((k for k, v in names_shown.items() if v == tag), tag)
         if pid == "All Projects":
             row("dashboard", "strip ALL", val, fmt_tok(t_tok))
             continue
@@ -656,10 +658,11 @@ def main():
     page_usage = status_usage(lean, full, today)
     pills = cap["status"].get("versions")
     pills = pills if isinstance(pills, list) else []  # an exception on the page arrives as a string
+    names_shown = display_names(reg)
     cards_seen = []
     for ci, card in enumerate(cap["status"].get("cards") or []):
         head = card.split("\n")[0]
-        pid = next((k for k, v in DISPLAY.items() if head.startswith(v + " (")), None)
+        pid = next((k for k, v in names_shown.items() if head.startswith(v + " (")), None)
         if not pid:
             continue
         cards_seen.append(pid)

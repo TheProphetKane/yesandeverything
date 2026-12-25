@@ -65,12 +65,16 @@ export default {
     // sixty times an hour per tab whether or not anything had changed.
     //
     // A conditional request fixes the transfer without touching the freshness
-    // rule. no-store stays: the dashboard must never render a cached payload, and
-    // the collector rewrites these keys on a cadence nothing here can predict. An
-    // entity tag is a different promise from a cache lifetime. It says nothing
-    // about how long the answer is good for, only whether the answer changed, so
-    // the tab still asks every sixty seconds and still gets a current answer.
-    // What it stops paying for is the body when the answer is the one it holds.
+    // rule. no-cache lets the browser hold the answer and never use it without
+    // asking here first, because the collector rewrites these keys on a cadence
+    // nothing here can predict. The entity tag says only whether the answer
+    // changed, so the tab still asks every sixty seconds and still gets a current
+    // answer. What it stops paying for is the body when the answer is the one held.
+    //
+    // It was no-store until 2026-12-24 (performance-02). The browser then held
+    // nothing, the page sent the tag itself, and a tag sent by a page on another
+    // host costs a permission request before every poll. The page reads this header
+    // and sends its own tag only to a Worker that still answers no-store.
     //
     // The tag is over the value itself rather than a version stamp, because the
     // collector writes these keys on every run whether or not the contents moved,
@@ -80,14 +84,14 @@ export default {
     if (inm && inm === etag) {
       return new Response(null, {
         status: 304,
-        headers: { ...CORS, ETag: etag, "Cache-Control": "no-store" },
+        headers: { ...CORS, ETag: etag, "Cache-Control": "no-cache" },
       });
     }
     return new Response(val, {
       headers: {
         ...CORS,
         "Content-Type": "application/json; charset=utf-8",
-        "Cache-Control": "no-store",
+        "Cache-Control": "no-cache",
         ETag: etag,
       },
     });

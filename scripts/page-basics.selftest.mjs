@@ -57,6 +57,12 @@ const noscript = /<noscript>([\s\S]*?)<\/noscript>/.exec(home);
 if (!noscript || !noscript[1].includes('href="/terms/"')) fail("index.html", "no noscript message linking to /terms/");
 else if (/<style|\.reveal/.test(noscript[1])) fail("index.html", "the noscript message shows page content ahead of the notice");
 
+// Sections wait at opacity 0 until they are scrolled to, and printing scrolls nothing.
+const printed = /^    @media print \{([\s\S]*?)\n    \}/m.exec(home);
+const shown = printed && /(?:^|\n)\s*\.reveal \{([^}]*)\}/.exec(printed[1]);
+if (!shown || !/opacity:\s*1 !important/.test(shown[1]) || !/transition:\s*none !important/.test(shown[1]))
+  fail("index.html", "a section nobody has scrolled to prints as a blank");
+
 const palette = /\(function cmdk\(\) \{([\s\S]*?)\n      \}\)\(\);/.exec(home);
 for (const word of ["combobox", "listbox", "'option'", "aria-selected", "aria-activedescendant"])
   if (!palette || !palette[1].includes(word)) fail("index.html", "the command palette sets no " + word);
@@ -94,6 +100,12 @@ if (cardNames.length !== (home.match(/<article class="project"/g) || []).length)
 if (outline.join("|") !== wanted.join("|")) fail("index.html", "the headings read " + outline.join(", ") + " and not " + wanted.join(", "));
 if (!/\.about \.section-label\s*\{[^}]*font-family:\s*var\(--sans\)/.test(home)) fail("index.html", "the About heading has lost the face it had as a paragraph");
 
+// The footer is a landmark of its own only outside main, and the one box around both keeps its width.
+const footerAt = home.indexOf("<footer>");
+if (footerAt < 0 || footerAt < home.indexOf("</main>")) fail("index.html", "the footer sits inside main, so a screen reader does not list it as the page footer");
+if (!/<div class="wrap">\s*<main id="main">/.test(home) || !/<\/footer>\s*<\/div>/.test(home)) fail("index.html", "main and the footer do not share the .wrap box");
+if (!/querySelectorAll\('#main > section'\)/.test(home)) fail("index.html", "the menu does not find its sections in main");
+
 // The menu comes first in the page, and a jump takes the keyboard with it.
 const menu = /\(function topnav\(\) \{([\s\S]*?)\n      \}\)\(\);/.exec(home);
 if (!menu || /body\.appendChild\(nav\)/.test(menu[1]) || !/querySelector\('\.skip'\)\.after\(nav\)/.test(menu[1]))
@@ -108,6 +120,18 @@ if (!jump || !/reduceMotion \? 'auto' : 'smooth'/.test(jump[1]) || !/tabindex', 
   fail("index.html", "jumpTo does not scroll by the motion setting and move focus to the target");
 const top = /\(function totop\(\) \{([\s\S]*?)\n      \}\)\(\);/.exec(home);
 const go = palette && /function go\(t\) \{([\s\S]*?)\n        \}/.exec(palette[1]);
+// A filter chip hides cards the palette still lists, and a hidden card cannot be scrolled to.
+if (go) {
+  const pick = (hidden) => {
+    const did = [];
+    const card = { classList: { contains: (c) => c === "hide" && hidden } };
+    const doc = { querySelector: (q) => (q === '.chip[data-key="all"]' ? { click() { hidden = false; did.push("show all"); } } : null) };
+    new Function("close", "jumpTo", "document", "window", "t", go[1])(() => {}, (el) => did.push(el === card && !hidden ? "jump" : "jump to nothing"), doc, {}, { kind: "scroll", to: card });
+    return did.join(", ");
+  };
+  if (pick(true) !== "show all, jump") fail("index.html", "the command palette jumps to a card a filter has hidden, so nothing happens");
+  if (pick(false) !== "jump") fail("index.html", "the command palette resets the filter for a card already on the page");
+}
 const slash = /if \(e\.key === '\/'[\s\S]*?\n      \}\);/.exec(home);
 for (const [name, body] of [["the menu", menu && menu[1]], ["the back to top button", top && top[1]], ["the command palette", go && go[1]], ["the slash key", slash && slash[0]]])
   if (!body || !body.includes("jumpTo(")) fail("index.html", name + " scrolls and leaves keyboard focus behind");

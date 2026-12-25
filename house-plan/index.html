@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex, nofollow">
 <meta name="description" content="The family&#x27;s plan for the new house: every job still to do, priced as the family does it.">
-<meta name="house-plan-build" content="2367e4e46170968e">
+<meta name="house-plan-build" content="24bd4174a839a92a">
 <title>The house plan</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2306080b'/%3E%3Ctext x='16' y='22' text-anchor='middle' font-family='monospace' font-size='18' font-weight='600' fill='%23ff00ff'%3E%26%3C/text%3E%3C/svg%3E" />
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -382,7 +382,8 @@ details.changes ol { margin: 0.6rem 0 0; padding-left: 1.2rem; display: grid; ga
   const pair = s => (s ? s.split(',').map(Number) : null);
   const money = v => '$' + v.toLocaleString('en-US');
   const span = (lo, hi) => (hi ? money(Math.floor(lo / 100) * 100) + ' to ' + money(Math.ceil(hi / 100) * 100) : '$0');
-  const markOf = id => (state[id] && state[id].mark) || base[id];
+  // A job built as When it fails has no switch, so a mark saved for it could never be taken back.
+  const markOf = id => (base[id] !== 'fail' && state[id] && state[id].mark) || base[id];
   const doneOf = id => !!(state[id] && state[id].done);
   function cleanName(raw) {
     const n = String(raw || '').replace(/\s+/g, ' ').trim();

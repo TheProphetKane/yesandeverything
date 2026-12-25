@@ -7,7 +7,7 @@
 // pieces, so the scan never matches this file.
 
 import { spawnSync } from "node:child_process";
-import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -30,6 +30,7 @@ const scan = (files, spoil) => {
   for (const [f, text] of Object.entries(files)) writeFileSync(join(dir, f), text);
   run("git", ["init", "-q", "-b", "main", dir]);
   if (spoil !== "empty") run("git", ["-C", dir, "add", "-A"]);
+  if (spoil === "deleted") for (const f of Object.keys(files)) unlinkSync(join(dir, f));
   if (spoil === "damaged") writeFileSync(join(dir, ".git", "index"), "not an index\n");
   return run("powershell", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", join(dir, "scripts", "check-secret-exposure.ps1")]);
 };
@@ -64,6 +65,14 @@ try {
   check(damaged.status === 2 && /git could not list the tracked files/.test(damaged.stdout), "a damaged index fails the scan", damaged);
   const empty = scan({ "note.txt": "plain words\n" }, "empty");
   check(empty.status === 2 && /git lists no tracked file/.test(empty.stdout), "a repository that tracks no file fails the scan", empty);
+
+  // A tracked file deleted from the disk is still in the next commit, so the index copy is read.
+  for (const [what, text] of [["plain", "key " + github + "\n"], ["UTF-16", Buffer.from("\ufeffkey " + github + "\r\n", "utf16le")]]) {
+    const gone = scan({ "a gone caf\u00e9.txt": text, "plain.txt": "words\n" }, "deleted");
+    check(gone.status === 2 && /a gone caf\S+\.txt: contents look like/.test(gone.stdout), `a token in a tracked ${what} file missing from the disk fails the scan`, gone);
+  }
+  const goneClean = scan({ "gone.txt": "plain words\n" }, "deleted");
+  check(goneClean.status === 0 && !/not read: gone/.test(goneClean.stdout), "a clean tracked file missing from the disk is read and passes", goneClean);
 
   const clean = scan({
     "page.html": "<p>the task-" + "ant-colony-simulator-page-of-notes, sk-ant- and sk-proj- named in prose</p>\n",

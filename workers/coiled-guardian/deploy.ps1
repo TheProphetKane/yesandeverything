@@ -1,6 +1,6 @@
 # deploy.ps1: the one door for shipping the Coiled Guardian gate.
 #
-# Order: both self-tests, then wrangler deploy, then the live gate check in X:\CoiledGuardian.
+# Order: the three self-tests, then wrangler deploy, then the live gate check in X:\CoiledGuardian.
 # A failing self-test stops the deploy before anything reaches the site. A failing live check
 # after the deploy exits non-zero, so a gate that locks the author out or opens a reader past
 # chapter thirty is reported the minute it ships instead of the day he finds it.
@@ -24,6 +24,8 @@ if (-not $env:CLOUDFLARE_API_TOKEN) {
 Write-Host "==== self-tests ====" -ForegroundColor Magenta
 & node src/auth.selftest.mjs
 if ($LASTEXITCODE -ne 0) { Write-Host "auth self-test failed; nothing deployed." -ForegroundColor Red; exit 1 }
+& node src/attempts.selftest.mjs
+if ($LASTEXITCODE -ne 0) { Write-Host "attempt counter self-test failed; nothing deployed." -ForegroundColor Red; exit 1 }
 & node src/worker.selftest.mjs
 if ($LASTEXITCODE -ne 0) { Write-Host "worker self-test failed; nothing deployed." -ForegroundColor Red; exit 1 }
 

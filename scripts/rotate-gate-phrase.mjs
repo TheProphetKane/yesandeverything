@@ -33,15 +33,17 @@
 // treating it as one.
 //
 // Usage:
-//   node scripts/rotate-gate-phrase.mjs --check           report what each page uses
+//   node scripts/rotate-gate-phrase.mjs --check           report what each page uses, and fail on
+//                                                         a gate's phrase in clear text on any page
 //   node scripts/rotate-gate-phrase.mjs --harden          hash the phrase already in use
 //   node scripts/rotate-gate-phrase.mjs --set "<phrase>"  rotate every page to a new one
 //
 // --set never prints the phrase back, and the phrase never lands in a file.
 
-import { readFileSync, readdirSync, statSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { writeFileAtomic } from "./atomic-write.mjs";
 import { createHash } from "node:crypto";
+import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { dirname, join, relative } from "node:path";
 
@@ -74,6 +76,26 @@ const LITERAL = /v\s*===\s*'([^']+)'/;
 // The hashed form this script writes. Recognised so a second run is a no-op.
 const HASHED = /GATE_SHA\s*=\s*"([a-f0-9]{64})"/;
 
+/** The site's own pages: tracked, or new and not ignored. Local reports are ignored files,
+ *  and outside a git folder every page counts. */
+function sitePages() {
+  const r = spawnSync("git", ["-C", ROOT, "ls-files", "-z", "-co", "--exclude-standard", "--", "*.html"], { encoding: "utf8" });
+  if (r.status !== 0) return htmlFiles(ROOT);
+  return r.stdout.split("\0").filter(Boolean).map((rel) => join(ROOT, rel)).filter((file) => existsSync(file));
+}
+
+/** Pages that hold, between quotes, text whose digest is one a page here compares against. The
+ *  Budget launcher kept the design pages' phrase in an array and has no gateForm, so the test for
+ *  a gate below never read it. Text between any two quotes of one kind is tried, because an
+ *  apostrophe in the prose shifts which quote opens and which one closes. */
+function phraseInClear() {
+  const sources = sitePages().map((file) => ({ rel: relative(ROOT, file), src: readFileSync(file, "utf8") }));
+  const digests = new Set(sources.flatMap(({ src }) => [...src.matchAll(/["'`]([a-f0-9]{64})["'`]/g)].map((m) => m[1])));
+  const holds = (src) => ["'", '"', "`"].some((q) =>
+    src.split(q).slice(1, -1).some((text) => text && text.length <= 200 && digests.has(sha256(text))));
+  return sources.filter(({ src }) => holds(src)).map(({ rel }) => rel);
+}
+
 const pages = [];
 for (const file of htmlFiles(ROOT)) {
   const src = readFileSync(file, "utf8");
@@ -104,9 +126,14 @@ if (mode === "check") {
   );
   if (cleartext.length) {
     console.log("Run with --harden to hash the phrase already in use, changing nothing for the person typing it.");
-    process.exit(1);
   }
-  process.exit(0);
+  const inClear = phraseInClear();
+  if (inClear.length) {
+    console.log(`\n${inClear.length} page${inClear.length === 1 ? " holds" : "s hold"} a gate's phrase in clear text:`);
+    for (const f of inClear) console.log(`    ${f}`);
+    console.log("--harden does not reach these. Replace the phrase by hand with its digest.");
+  }
+  process.exit(cleartext.length || inClear.length ? 1 : 0);
 }
 
 let changed = 0;

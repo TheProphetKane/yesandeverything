@@ -41,7 +41,7 @@ STATUS = "status/data"
 SKIP = {"constellation", "backlog-trend"}
 # The same list the collector applied. The cards under status/data already leave these out,
 # so this only matters if one ever slips in.
-PRIVATE = {"Counselor", "Skylight", "SignalRD", "Guardian"}
+PRIVATE = {"Counselor", "Skylight", "SignalRD", "Guardian", "Architecture"}
 KEEP_DAYS = 90
 CENTRAL = ZoneInfo("America/Chicago")
 

@@ -9,6 +9,10 @@
 # project in data/projects.json that should have a card and does not. queue.json is
 # optional, because the repository does not track it.
 #
+# Two rules look at what the figures say. Every name on the withheld list of usage.json
+# must be a project that file holds. The totals of backfill.json must fall in the band of
+# dollars per million tokens that a count of all four token parts gives.
+#
 # It also fails when a file under status/data or dashboard/data quotes an access
 # phrase of the gated design documents. The phrases are read from -PhraseFile,
 # which exists only on the release machine; where it is absent, as on the deploy
@@ -301,7 +305,7 @@ else {
 # spend-anomaly row, because those are the same health-judgement shape D64 keeps out
 # of atRiskProjects and stalledProjects. Same roster _redact_constellation() in
 # project-status.py uses, kept in sync by hand since it lives in the other repo.
-$PrivateRoster = @("skylight", "counselor", "kounselor", "guardian", "coiledguardian", "signalrd")
+$PrivateRoster = @("skylight", "counselor", "kounselor", "guardian", "coiledguardian", "signalrd", "architecture")
 $usagePath = Join-Path (Get-Location) "dashboard\data\usage.json"
 if (Test-Path -LiteralPath $usagePath) {
   $usageDoc = $null
@@ -323,6 +327,15 @@ if (Test-Path -LiteralPath $usagePath) {
         $names = ($leaked | ForEach-Object { $_.project } | Sort-Object -Unique) -join ", "
         $bad += "usage.json: spendAnomalies carries $($leaked.Count) row(s) naming a private project ($names) (security-01: filter these out of the public projection)"
       }
+    }
+    # The withheld list tells the dashboard which projects in this feed ship no daily rows.
+    # A name the feed does not hold has no reader, and it publishes a project the collector
+    # left out on purpose. Case counts, because the dashboard looks names up exactly.
+    $feedNames = @()
+    if ($usageDoc.projects) { $feedNames = @($usageDoc.projects.PSObject.Properties | ForEach-Object { $_.Name }) }
+    $strays = @($usageDoc.dailyCurvesWithheld | Where-Object { $_ -and ($feedNames -cnotcontains $_) })
+    if ($strays.Count -gt 0) {
+      $bad += "usage.json: dailyCurvesWithheld names $($strays -join ', '), and the feed holds no such project (the collector must leave out of this list what it leaves out of the feed)"
     }
   }
 }
@@ -346,6 +359,34 @@ foreach ($file in @("usage-today.json", "backfill.json")) {
   }
   if ($cardless.Count -gt 0) {
     Write-Host "WARN: $file names projects with no status card: $($cardless -join ', ')." -ForegroundColor Yellow
+  }
+}
+
+# The dashboard adds the backfill's tokens to totals that count input, output, cache reads, and
+# cache writes, so the backfill must count all four. Its dollars always did. When its tokens
+# were input and output alone, the totals came to 58 dollars per million. The same estimate over
+# all four parts comes to about 1.51, and single projects run from 1.17 to 1.76. The band is two
+# of the prices the estimate uses: 0.50 for a cache read, the cheapest of them, and 5.00
+# for plain input, which a total that is nearly all cache reads stays well under. Only the totals
+# are held to it, because one project's leftover after measured days can be small and lopsided.
+$BackfillFloor   = 0.5
+$BackfillCeiling = 5.0
+$backfillDoc = $null
+# A file that is missing or does not parse has already failed above.
+try { $backfillDoc = Get-Content -LiteralPath "dashboard/data/backfill.json" -Raw -Encoding utf8 | ConvertFrom-Json } catch { $backfillDoc = $null }
+if ($backfillDoc) {
+  $estTokens = $backfillDoc.totals.estTokens -as [double]
+  $estCost   = $backfillDoc.totals.estCostUSD -as [double]
+  if (-not ($estTokens -gt 0) -or -not ($estCost -gt 0)) {
+    $bad += "backfill.json: totals.estTokens and totals.estCostUSD must both be numbers above zero, so its price per token was not checked"
+  }
+  else {
+    $perMillion = $estCost / $estTokens * 1e6
+    if ($perMillion -lt $BackfillFloor -or $perMillion -gt $BackfillCeiling) {
+      $bad += [string]::Format([System.Globalization.CultureInfo]::InvariantCulture,
+        "backfill.json: totals come to {0:0.00} dollars per million tokens, outside {1:0.00} to {2:0.00} (count all four token parts: input, output, cache reads, and cache writes)",
+        $perMillion, $BackfillFloor, $BackfillCeiling)
+    }
   }
 }
 

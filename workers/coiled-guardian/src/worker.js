@@ -13,7 +13,7 @@
 // There is deliberately no assets binding. An assets binding serves static files before fetch()
 // runs, and a gate that can be skipped by a path is not a gate.
 
-import { ATTEMPT_MAX, clearFailures, lockedOut, recordFailure } from "./attempts.mjs";
+import { ATTEMPT_MAX, clearFailures, forgiveTry, lockedOut, recordFailure } from "./attempts.mjs";
 import {
   roleFor, issueCookie, sessionRole, clearCookies, isAuthor, reviewerOf, reviewerThrough,
   matchesShare, shareLink, LINK_SLUG, LINK_TTL, isLinkSlug, newLinkRole,
@@ -335,7 +335,10 @@ const handlers = {
       const form = await request.formData().catch(() => null);
       const role = form ? await roleFor(form.get("password"), BOOK, env) : null;
       if (role) {
-        await clearFailures(env.GATED_DOCS, "cg", request);
+        // Only the author's phrase clears the count. A reader's takes back its own try and
+        // leaves the wrong ones, or a reader could wipe the count between guesses at his.
+        if (isAuthor(role)) await clearFailures(env.GATED_DOCS, "cg", request);
+        else forgiveTry("cg", request);
         return html("", 303, {
           ...loginHeaders(),
           location: BOOK.prefix + "/",
@@ -369,13 +372,18 @@ const handlers = {
     //
     // Each browser gets a link slug of its own, so one link reader never reads another's notes.
     // A browser that already holds one keeps it, so reopening the link keeps a reader's notes
-    // where they were.
+    // where they were. A reader who signed in with a phrase of their own keeps that session
+    // when it reaches as far as the link does, and their notes stay under their own key. One
+    // invited to fewer chapters still gets the link's session.
     if (share) {
       if (await matchesShare(share[1], env)) {
         const headers = { ...loginHeaders(), location: BOOK.prefix + "/" };
         const held = await sessionRole(request, BOOK, env);
         const slug = reviewerOf(held);
-        if (!isAuthor(held) && !(slug && slug !== LINK_SLUG && isLinkSlug(slug))) {
+        const span = reviewerThrough(held, env);
+        const keeps = isAuthor(held) || (slug && slug !== LINK_SLUG
+          && (isLinkSlug(slug) || span === null || span >= shareLink(env).through));
+        if (!keeps) {
           headers["set-cookie"] = await issueCookie(BOOK, newLinkRole(), env, LINK_TTL);
         }
         return html("", 303, headers);

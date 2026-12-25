@@ -75,7 +75,9 @@ is(await sessionRole(reqWith(`${name}=${exp}.r:ari-b.${sig}`), BOOK, env), null,
 is(await sessionRole(reqWith(`${name}=${exp}.r:nell.${sig}`), { ...BOOK, key: "other-book" }, env),
    null, "a cookie for this book is not a cookie for another");
 is(await sessionRole(reqWith(`${name}=1.r:nell.${sig}`), BOOK, env), null,
-   "an expired cookie is refused");
+   "a cookie with its expiry edited is refused");
+const lapsed = (await issueCookie(BOOK, "r:nell", env, -60000)).split(";")[0];
+is(await sessionRole(reqWith(lapsed), BOOK, env), null, "an expired cookie is refused");
 
 is(/;\s*SameSite=Lax(;|$)/.test(await issueCookie(BOOK, "r:link", env)), true,
    "the session cookie is SameSite=Lax, so a link tapped in a message app arrives signed in");

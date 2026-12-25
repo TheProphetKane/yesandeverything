@@ -25,10 +25,17 @@
 #
 # Every text file is read whole, whatever its size. The files left unread are the binary
 # types .gitattributes names, *.example templates, and any file that cannot be opened,
-# and each one is printed. Pinned by scripts/check-secret-exposure.selftest.mjs.
+# and each one is printed. A tracked file missing from the disk is read from the index,
+# because the next commit still holds it. Pinned by scripts/check-secret-exposure.selftest.mjs.
+#
+# With -Since <ref> it reads the lines added by each commit after that ref instead. A push
+# publishes every waiting commit, so a secret that one of them added and a later one removed
+# is published too, and the files show nothing. Pinned by scripts/push-to-github.selftest.mjs.
 #
 # Exit 0 = clean. Exit 2 = a likely secret is tracked, or git could not list the tracked
 # files, or it listed none, because a scan of nothing proves nothing.
+
+param([string]$Since = "")
 
 $ErrorActionPreference = "Stop"
 Set-Location (Join-Path $PSScriptRoot "..")
@@ -51,23 +58,77 @@ if (Test-Path -LiteralPath ".gitattributes") {
         ForEach-Object { if ($_ -match '^\*(\.[A-Za-z0-9]+)\s+binary\s*$') { $Matches[1] } })
 }
 
-# The listing is read as raw UTF-8 with a zero byte after each name. A plain "git ls-files"
-# quotes and escapes an accented name, and Windows PowerShell decodes the unescaped one in the
-# console's own code page; either way the name no longer matches the file on disk.
-$listing = ""
-$fault = $null
-try {
+# What a git command wrote, as bytes. Its error stream is left alone.
+function Read-Git([string]$Arguments) {
     $start = New-Object System.Diagnostics.ProcessStartInfo
     $start.FileName = "git"
-    $start.Arguments = "ls-files -z"
+    $start.Arguments = $Arguments
     $start.WorkingDirectory = (Get-Location).ProviderPath
     $start.UseShellExecute = $false
     $start.RedirectStandardOutput = $true
-    $start.StandardOutputEncoding = New-Object System.Text.UTF8Encoding($false)
     $git = [System.Diagnostics.Process]::Start($start)
-    $listing = $git.StandardOutput.ReadToEnd()
+    $held = New-Object System.IO.MemoryStream
+    $git.StandardOutput.BaseStream.CopyTo($held)
     $git.WaitForExit()
-    if ($git.ExitCode -ne 0) { $fault = "git could not list the tracked files (exit $($git.ExitCode))" }
+    [pscustomobject]@{ ExitCode = $git.ExitCode; Bytes = $held.ToArray() }
+}
+
+if ($Since) {
+    # Read as text whatever git takes a file for, with the zero bytes dropped, so UTF-16 is read
+    # too. Each hunk is counted out by its header: an added line can itself look like a header.
+    $skip = @($binary | ForEach-Object { '":(exclude)*' + $_ + '"' }) + '":(exclude)*.example"'
+    $fault = $null
+    try {
+        $log = Read-Git ("-c core.quotepath=on log -p -m --text --unified=0 --no-color --no-ext-diff --no-textconv --no-renames " +
+            "--src-prefix=a/ --dst-prefix=b/ --format=""commit %h"" ""$Since..HEAD"" -- . " + ($skip -join " "))
+        if ($log.ExitCode -ne 0) { $fault = "git could not list the commits after $Since (exit $($log.ExitCode))" }
+    } catch { $fault = "git could not list the commits after $Since ($($_.Exception.Message))" }
+    if ($fault) {
+        Write-Host "check-secret-exposure: FAIL - $fault, so nothing was scanned." -ForegroundColor Red
+        exit 2
+    }
+    $hits = @()
+    $commit = $file = ""
+    $old = $new = 0
+    $added = New-Object System.Text.StringBuilder
+    foreach ($line in [System.Text.Encoding]::GetEncoding(28591).GetString($log.Bytes).Replace("`0", "").Split("`n")) {
+        if ($old -gt 0 -or $new -gt 0) {
+            if ($line.StartsWith("+")) { $new--; [void]$added.Append($line.Substring(1)).Append("`n") }
+            elseif ($line.StartsWith("-")) { $old-- }
+            if ($old -gt 0 -or $new -gt 0) { continue }
+            $text = $added.ToString()
+            [void]$added.Clear()
+            foreach ($pat in $ContentPatterns) {
+                if ($text -match $pat) { $hits += "commit $commit, ${file}: an added line looks like a live secret (matched: $pat)"; break }
+            }
+        }
+        elseif ($line -match '^commit ([0-9a-f]+)$') { $commit = $Matches[1] }
+        elseif ($line -match '^\+\+\+ "?b/(.+?)"?\t?$') { $file = $Matches[1] }
+        elseif ($line -match '^@@ -\d+(?:,(\d+))? \+\d+(?:,(\d+))? @@') {
+            $old = $(if ($Matches[1]) { [int]$Matches[1] } else { 1 })
+            $new = $(if ($Matches[2]) { [int]$Matches[2] } else { 1 })
+        }
+    }
+    if ($hits.Count -gt 0) {
+        Write-Host "check-secret-exposure: FAIL - $($hits.Count) possible secret(s) in commits not pushed yet:" -ForegroundColor Red
+        $hits | Select-Object -Unique | ForEach-Object { Write-Host "  $_" -ForegroundColor Yellow }
+        Write-Host "A push publishes every waiting commit. Take the line out of the commit that added it; a later commit that removes it still publishes it." -ForegroundColor Yellow
+        exit 2
+    }
+    Write-Host "check-secret-exposure: OK (no commit after $Since adds a secret shape)." -ForegroundColor Green
+    exit 0
+}
+
+# The listing is read as raw UTF-8 with a zero byte after each name. A plain "git ls-files"
+# quotes and escapes an accented name, and Windows PowerShell decodes the unescaped one in the
+# console's own code page; either way the name no longer matches the file on disk. Each name
+# comes with the id of its copy in the index, which stands in for a file missing from the disk.
+$listing = ""
+$fault = $null
+try {
+    $listed = Read-Git "ls-files -s -z"
+    $listing = [System.Text.Encoding]::UTF8.GetString($listed.Bytes)
+    if ($listed.ExitCode -ne 0) { $fault = "git could not list the tracked files (exit $($listed.ExitCode))" }
 } catch { $fault = "git could not list the tracked files ($($_.Exception.Message))" }
 $files = @($listing.Split([char]0) | Where-Object { $_ })
 if (-not $fault -and $files.Count -eq 0) { $fault = "git lists no tracked file" }
@@ -79,16 +140,23 @@ if ($fault) {
 $hits = @()
 $skipped = @()
 
-foreach ($rel in $files) {
+foreach ($entry in $files) {
+    $facts, $rel = $entry.Split([char[]]"`t", 2)
     if ($rel -match '\.example$') { $skipped += "$rel (example template)"; continue }
     if ($binary -contains [System.IO.Path]::GetExtension($rel)) { $skipped += "$rel (binary)"; continue }
     $full = Join-Path (Get-Location) $rel
-    if (-not (Test-Path -LiteralPath $full -PathType Leaf)) { $skipped += "$rel (not on disk)"; continue }
     # Read through .NET, not Get-Item or Get-Content: PowerShell 7.6 on the Ubuntu
     # Actions runner stopped resolving a hidden dotfile through Get-Item without -Force,
     # which crashed this guard and failed every deploy from 2026-09-10 on.
     $text = $null
-    try { $text = [System.IO.File]::ReadAllText($full) } catch { $skipped += "$rel (could not be read)"; continue }
+    try {
+        if (Test-Path -LiteralPath $full -PathType Leaf) { $text = [System.IO.File]::ReadAllText($full) }
+        else {
+            $copy = Read-Git "cat-file blob $($facts.Split(' ')[1])"
+            if ($copy.ExitCode -ne 0) { $skipped += "$rel (not on disk, and git could not read its copy)"; continue }
+            $text = (New-Object System.IO.StreamReader((New-Object System.IO.MemoryStream(,$copy.Bytes)), $true)).ReadToEnd()
+        }
+    } catch { $skipped += "$rel (could not be read)"; continue }
     if (-not $text) { continue }
     foreach ($pat in $ContentPatterns) {
         if ($text -match $pat) {

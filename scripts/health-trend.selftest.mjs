@@ -76,8 +76,10 @@ for (const [what, seed] of [
     writeFileSync(out, JSON.stringify({ rows: [{ d: "2026-01-01", projects: { Alpha: { health: 10 }, Beta: { health: 20 }, Gamma: { health: 30 } } }] }));
     card("Alpha", 81);
     card("Beta", 62);
+    card("Architecture", 43); // private, so the series must leave it out
     const good = run();
     ok(good.status === 0 && good.last.projects.Beta.health === 62, "two good cards write two entries and exit clean", `exit ${good.status}: ${good.out}`);
+    ok(!("Architecture" in good.last.projects), "a private project's card gets no entry", JSON.stringify(good.last));
 
     card("Alpha", 82);
     for (const [what, text] of [["cut", '{"barRaise": {"hea'], ["bare-list", "[]"]]) {
@@ -206,7 +208,7 @@ print(json.dumps({
   ok(refusal >= 0 && sh(HERE, script(steps[refusal])).status === 1, "the refused fetch's own step exits 1");
 
   // The push: another writer can land on main between the checkout and the push.
-  const subject = ((steps[at(/name: Start the Pages deploy for the commit just pushed/)] || "").match(/%s\)" = "([^"]+)"/) || [, "?"])[1];
+  const subject = ((steps[publish] || "").match(/git commit -m "([^"]+)"/) || [, "?"])[1];
   const FILES = ["usage.json", "usage-today.json", "health-trend.json"].map((f) => "dashboard/data/" + f);
   // other: the file the second writer changes, or null for no second writer. refuse: pushes the server turns down.
   const push = (other, refuse) => {
@@ -235,13 +237,14 @@ print(json.dumps({
         git(theirs, "push", "-q", "origin", "main");
       }
       const hook = join(bare, "hooks", "pre-receive");
-      writeFileSync(hook, `#!/bin/sh\necho x >> tries.txt\n[ "$(wc -l < tries.txt)" -gt ${refuse} ]\n`);
+      writeFileSync(hook, `#!/bin/sh\necho x >> tries.txt\n[ "$(wc -l < tries.txt)" -gt ${Number(refuse) || 0} ]\n`);
       chmodSync(hook, 0o755);
-      writeFileSync(join(runner, FILES[0]), "synced\n");
+      if (refuse !== "nothing moved") writeFileSync(join(runner, FILES[0]), "synced\n");
+      writeFileSync(join(runner, "output.txt"), "");
       const r = sh(runner, script(steps[publish]));
       const tries = join(bare, "tries.txt");
       return {
-        ...r, tries: existsSync(tries) ? readFileSync(tries, "utf8").split("x").length - 1 : 0,
+        ...r, output: readFileSync(join(runner, "output.txt"), "utf8").trim(), tries: existsSync(tries) ? readFileSync(tries, "utf8").split("x").length - 1 : 0,
         log: git(bare, "log", "--pretty=%s", "main").split("\n"), head: git(runner, "log", "-1", "--pretty=%s"),
         usage: git(bare, "show", "main:" + FILES[0]),
       };
@@ -255,13 +258,22 @@ print(json.dumps({
   const raced = push("page.html", 0);
   ok(raced.status === 0 && raced.log.join("|") === [subject, "their release", "first"].join("|") && raced.usage === "synced",
     "a sync that lost the race lands its commit on top of the other one", told(raced));
-  ok(raced.status === 0 && raced.head === subject, "the subject the deploy step compares survives the rebase", raced.head);
+  ok(raced.status === 0 && raced.head === subject, "the sync commit keeps its subject through the rebase", raced.head);
   const blip = push(null, 1);
   ok(blip.status === 0 && blip.log[0] === subject && blip.tries === 2, "a push the server turned down once is sent again", told(blip));
   const clash = push(FILES[0], 0);
   ok(clash.status > 0 && clash.log[0] === "their release" && clash.usage === "theirs", "a conflicting change stops the run and leaves main alone", told(clash));
   const shut = push(null, 99);
   ok(shut.status > 0 && shut.tries === 3 && shut.log.length === 1, "a push refused three times fails the run", told(shut));
+
+  // The deploy: asked for by a run that pushed, and by no other. The step once read the newest
+  // subject on main, so a run that pushed nothing deployed an earlier sync commit again.
+  const still = push(null, "nothing moved");
+  ok(still.status === 0 && still.tries === 0 && still.output === "", "a run with nothing new pushes nothing and reports no push", told(still) + still.output);
+  ok([clean, raced, blip].every((r) => r.output === "pushed=1") && [clash, shut].every((r) => r.output === ""), "only a push that landed is reported to the deploy step");
+  const deploy = steps[at(/name: Start the Pages deploy for the commit just pushed/)] || "";
+  ok(/\n        id: publish\n/.test(steps[publish]) && /\n        if: success\(\) && steps\.publish\.outputs\.pushed == '1'\n/.test(deploy) && /gh workflow run deploy-pages\.yml --ref main/.test(deploy) && !/git log/.test(deploy),
+    "the deploy step runs only when the push step reported a push", deploy);
 }
 
 if (failed) { console.log("\nselftest FAILED: " + failed); process.exit(1); }

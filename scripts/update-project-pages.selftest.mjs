@@ -301,10 +301,15 @@ try {
 
   // The review and audit blocks live only in the file being rewritten. A damaged file once read
   // as no file, and the write that followed dropped both.
-  const card = JSON.stringify({ project: "Everything", audit: { lastRunAt: "2026-12-01T00:00:00Z" }, barRaise: { health: 80 } }, null, 2) + "\n";
+  // PowerShell writes a block nested past its depth as flat text, so the review block runs eight deep.
+  let deep = "kept";
+  for (let i = 0; i < 8; i++) deep = { in: deep };
+  const card = JSON.stringify({ project: "Everything", audit: { lastRunAt: "2026-12-01T00:00:00Z" }, barRaise: { health: 80, deep } }, null, 2) + "\n";
   writerCase("a readable card", stockList, handThenBots, ({ made: hand, run, doc, why }) => {
     ok(run.status === 0 && doc && doc.version === hand && doc.audit.lastRunAt === "2026-12-01T00:00:00Z" && doc.barRaise.health === 80,
       "the writer keeps the review and audit blocks of a readable card", why);
+    ok(doc && JSON.stringify(doc.barRaise.deep) === JSON.stringify(deep), "the writer keeps a review block nested eight levels deep",
+      JSON.stringify(doc && doc.barRaise.deep));
   }, card);
   for (const [label, seed] of [["cut off", card.slice(0, 90)], ["empty", ""], ["an empty list", "[]\n"], ["a list of cards", `[${card}]`]]) {
     writerCase(`a card that is ${label}`, stockList, handThenBots, ({ run, text, why }) => {

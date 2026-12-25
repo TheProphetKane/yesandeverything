@@ -120,6 +120,7 @@ jobs:
         run: python3 scripts/health-trend.py
 
       - name: Commit and push only if the payload actually moved
+        id: publish
         run: |
           set -euo pipefail
           git config user.name "github-actions[bot]"
@@ -132,9 +133,12 @@ jobs:
           git commit -m "dashboard data sync: pick up the live KV payload" -- dashboard/data/usage.json dashboard/data/usage-today.json dashboard/data/health-trend.json
           # Another writer can land on main after the checkout, and GitHub now and then turns a
           # good push down. Either one used to throw the commit away until the next scheduled run.
-          # The rebase keeps the subject, which the deploy step below compares.
+          # The deploy step below runs only when a push that landed was reported here.
           for try in 1 2 3; do
-            if git push; then exit 0; fi
+            if git push; then
+              echo "pushed=1" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
             if [ "$try" = 3 ]; then break; fi
             sleep 10
             if git fetch origin main && ! git rebase FETCH_HEAD; then
@@ -149,16 +153,13 @@ jobs:
       # commit above landed on main every four hours and the Pages deploy never ran for
       # it. The public copy sat at 2026-09-05 while main carried 2026-09-12 (measured
       # 2026-09-12, finding observability-01). Asking for the deploy by name is the one
-      # trigger that token is allowed to fire.
+      # trigger that token is allowed to fire. A run that pushed nothing asks for none: the
+      # step used to read the newest subject on main, and deployed one sync commit three times.
       - name: Start the Pages deploy for the commit just pushed
-        if: success()
+        if: success() && steps.publish.outputs.pushed == '1'
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          if [ "$(git log -1 --pretty=%s)" = "dashboard data sync: pick up the live KV payload" ]; then
-            gh workflow run deploy-pages.yml --ref main
-          fi
+        run: gh workflow run deploy-pages.yml --ref main
 
       - name: Fail the run when the live endpoint refused the payload
         if: always() && steps.fetch.outputs.refused != ''

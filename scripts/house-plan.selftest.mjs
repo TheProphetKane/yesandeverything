@@ -15,9 +15,13 @@
 // stylesheet parts each page carries, and the labels on two drawings. After those come a newly set name,
 // the rounding of the totals, the offer of a newer version, and the facts no page may print.
 //
+// Two later faults: a mark saved for a job built as When it fails put it in the live totals with no
+// switch to take it out, and a source changed without a build shipped old pages with every check green.
+//
 // The script is cut out of the built page and run against a small fake document, with its job
 // cards read from the page, so the test runs the code that ships.
 
+import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -93,7 +97,8 @@ const cardTags = [...page.matchAll(/<article [^>]*data-job="[^>]*>/g)].map(m => 
 // Opens the page. Every request waits in `asked` until the test answers it.
 const open = ({ storedName = "Jane", withList = false, typed = "Jane" } = {}) => {
   const pages = [], clock = { now: 1e12, reloads: 0 };
-  const asked = [], cards = [], boxes = {}, switches = {};
+  const asked = [], cards = [], boxes = {}, switches = {}, tags = {};
+  const tiles = [...page.matchAll(/ data-g="([^"]*)">([^<]*)</g)].map(([, g, text]) => Object.assign(element(), { dataset: { g }, textContent: text }));
   for (const tag of cardTags) {
     const card = element();
     for (const [, k, v] of tag.matchAll(/data-([a-z]+)="([^"]*)"/g)) card.dataset[k] = v;
@@ -101,6 +106,7 @@ const open = ({ storedName = "Jane", withList = false, typed = "Jane" } = {}) =>
     card.querySelector = sel => parts[sel] || null;
     boxes[card.dataset.job] = parts["input.done-box"];
     switches[card.dataset.job] = parts["button.switch"];
+    tags[card.dataset.job] = parts[".tag.mark"];
     cards.push(card);
   }
   const note = element(), progress = element(), log = listElement(), controls = element(), doc = element(), win = element(), newer = element();
@@ -111,6 +117,7 @@ const open = ({ storedName = "Jane", withList = false, typed = "Jane" } = {}) =>
     visibilityState: "visible",
     getElementById: id => ({ "plan-note": note, "plan-progress": progress, "plan-log": log, "who-bar": whoBar, "newer-build": newer })[id] || null,
     querySelectorAll: sel => (sel.startsWith("article.job") ? cards : sel.startsWith(".controls") ? [controls]
+      : sel === "[data-g]" ? tiles
       : table && sel === "tr[data-job]" ? table.rows.filter(r => r.dataset.job)
       : table && sel === "tr[data-group]" ? table.rows.filter(r => r.dataset.group) : []),
     createElement: element,
@@ -131,7 +138,7 @@ const open = ({ storedName = "Jane", withList = false, typed = "Jane" } = {}) =>
     })),
   });
   return {
-    asked, boxes, switches, note, progress, log, controls, table, document, pages, clock, newer,
+    asked, boxes, switches, tags, tiles, note, progress, log, controls, table, document, pages, clock, newer,
     setName: async () => { nameButton.fire("click"); await settle(); },
     tick: async (id, want) => { boxes[id].checked = want; boxes[id].fire("change"); await settle(); },
     flip: async id => { switches[id].fire("click"); await settle(); },
@@ -502,6 +509,33 @@ check(page.includes("Each total is rounded outward to the hundred on its own, so
   check(/^Built in the early /.test(fact("The house")) && round(fact("The house")), "the house row gives no exact size and no plan name");
   check(!!fact("Ownership") && !fact("Ownership").includes("$"), "the ownership row gives no price");
   check(/^About \$/.test(fact("Taxes")) && round(fact("Taxes")) && !/\$\d{3},/.test(fact("Taxes")), "the tax row gives round figures and no county value");
+}
+
+// 15. A mark saved for a job built as When it fails changes nothing, because its card has no switch.
+{
+  const F = (cardTags.map(t => [/data-job="([^"]*)"/.exec(t)[1], (/data-mark="([^"]*)"/.exec(t) || [])[1]]).find(c => c[1] === "fail") || [])[0];
+  check(!!F, "the built page has a job marked When it fails");
+  const shown = p => [p.progress.textContent, p.tags[F].textContent, ...p.tiles.map(t => t.textContent)].join("|");
+  const p = open();
+  await p.asked[0].answer(plan());
+  const built = shown(p);
+  check(p.tiles.length > 1 && p.tags[F].textContent === "When it fails", "the tiles and the card's tag are drawn");
+  for (const mark of ["need", "want"]) {
+    const q = open();
+    await q.asked[0].answer(plan({ [F]: { mark } }));
+    check(shown(q) === built, `a saved ${mark} mark on it moves no count, total or tag`);
+  }
+  const priced = (/data-job="([^"]*)"/.exec(cardTags.find(t => / data-mark="need"/.test(t) && / data-fam="[1-9]/.test(t)) || "") || [])[1];
+  const moved = open();
+  await moved.asked[0].answer(plan({ [priced]: { mark: "want" } }));
+  check(shown(moved) !== built, "a saved mark on a needed job still moves the tiles");
+}
+
+// 16. Every page on the disk is what the builder writes from its sources today.
+{
+  const r = spawnSync("python", [join(root, "scripts", "build-house-plan.py"), "--check"], { encoding: "utf8" });
+  check(r.status === 0, "every page matches its source and its pictures; build with python scripts/build-house-plan.py\n"
+    + ((r.stdout || "") + (r.stderr || "") + (r.error || "")).trim().split(/\r?\n/).filter(l => !/matches its source$/.test(l)).join("\n"));
 }
 
 if (failed) { console.log(`house-plan self-test: ${failed} of ${ran} checks failed`); process.exit(1); }

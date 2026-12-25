@@ -110,6 +110,28 @@ try {
     const release = readFileSync(join(here, "release.ps1"), "utf8");
     check(/"record-status-write-failure\.ps1"\) -Message "\$_"\s*\n\s*if \(\$LASTEXITCODE -ne 0\) \{ exit 1 \}/.test(release), "release.ps1 calls the script and stops when it says to");
     check(!/staleReason/.test(release), "release.ps1 writes no stale reason of its own");
+
+    // The second write, after the push. The real lines run in a scratch folder with stand-ins: a
+    // writer that throws or not, a record script, and a python that notes what it was asked for.
+    const from = release.indexOf("    try {", release.indexOf("Step 5, after the push")), to = release.indexOf('    Write-Host ""', from);
+    const block = from < 0 || to < 0 ? "" : release.slice(from, to);
+    check(/publish-status\.py/.test(block), "the write after the push and its publish are found in release.ps1");
+    for (const [what, writer, record, want] of [
+      ["works", "'write' >> $log", "'record' >> $log", "write,publish"],
+      ["throws", "throw 'made up'", "'record ' + $Message >> $log; exit 1", "record made up,publish"],
+      ["throws and the card cannot be marked", "throw 'made up'", "throw 'again'", "publish"],
+    ]) {
+      const dir = join(scratch, "after" + n++);
+      mkdirSync(dir);
+      const log = "$log = Join-Path $PSScriptRoot 'log.txt'\n";
+      writeFileSync(join(dir, "write-dashboard-status.ps1"), log + writer + "\n");
+      writeFileSync(join(dir, "record-status-write-failure.ps1"), "param([string]$Message)\n" + log + record + "\n");
+      writeFileSync(join(dir, "driver.ps1"), '$ErrorActionPreference = "Stop"\n$here = $PSScriptRoot\n' + log
+        + "function python { if (\"$args\" -match 'publish-status\\.py Everything$') { 'publish' >> $log }; $global:LASTEXITCODE = 0 }\n" + block + "\nexit 0\n");
+      const r = spawnSync("powershell", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", join(dir, "driver.ps1")], { encoding: "utf8" });
+      const did = existsSync(join(dir, "log.txt")) ? readFileSync(join(dir, "log.txt")).toString("utf8").replace(/[^\x20-\x7e\n]/g, "").trim().split(/\n+/).join(",") : "";
+      check(r.status === 0 && did === want, `when the write after the push ${what}, the steps are ${want}; got ${did}`, r);
+    }
   }
 } finally {
   rmSync(scratch, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });

@@ -150,6 +150,28 @@ cases.push(
   ["a backlog summed over its counts", (D, f) => { f.statuses.Gnosis.backlog = { count: 1, totalOpen: 23 }; spots(D, "+ 0 backlog", "+ 1 backlog"); }, ["backlog"]],
 );
 
+// The percent against yesterday, whose tokens are all Gnosis's. The page prints "--" for a day with
+// none, and rounds a half up: 212.5 to 213, and 37.5 down to 37 down. The curve sums move with it.
+const versus = (D, f, input, shown, gnosis, all) => {
+  const daily = f.usage.projects.Gnosis.daily;
+  if (input) daily[0].input = input; else daily.shift();
+  D.totals[2] = shown + "\nVS YESTERDAY";
+  for (const [i, sum] of [[0, all], [2, gnosis]]) D.spotlights[i].text = D.spotlights[i].text.replace(/7d \S+ · 30d \S+/, `7d ${sum} · 30d ${sum}`);
+};
+const percent = ["vs yesterday (percent)"];
+cases.push(
+  ["no tokens yesterday, shown as two hyphens", (D, f) => versus(D, f, 0, "--", "1.0k", "4.0k"), []],
+  ["no tokens yesterday, shown as a percent", (D, f) => versus(D, f, 0, "▲ 100%", "1.0k", "4.0k"), percent],
+  ["two hyphens over a day with tokens", (D) => { D.totals[2] = "--\nVS YESTERDAY"; }, percent],
+  ["a half percent up", (D, f) => versus(D, f, 1280, "▲ 213%", "2.3k", "5.3k"), []],
+  ["a half percent down", (D, f) => versus(D, f, 6400, "▼ 37%", "7.4k", "10.4k"), []],
+  // A card is looked up by the registry's name, so a new name there needs no edit in the audit.
+  ["a project renamed in the registry", (D, f) => {
+    f.reg.projects[2].displayName = D.spotlights[2].head.name = "Princess Donut";
+  }, []],
+  ["a card under a name the registry does not hold", (D) => { D.spotlights[2].head.name = "Princess Donut"; }, ["spotlight unknown card", "spotlight cards read"]],
+);
+
 const got = run({
   pages: cases.map(([, change]) => { const f = fixture(); change(f.cap.dashboard, f); return f; }),
   tokens: tokens.map(([, l, f, card]) => ({ lean: l, full: f, card, today: "2026-12-23" })),

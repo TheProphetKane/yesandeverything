@@ -399,7 +399,8 @@ PLAN_SCRIPT = r"""
   const pair = s => (s ? s.split(',').map(Number) : null);
   const money = v => '$' + v.toLocaleString('en-US');
   const span = (lo, hi) => (hi ? money(Math.floor(lo / 100) * 100) + ' to ' + money(Math.ceil(hi / 100) * 100) : '$0');
-  const markOf = id => (state[id] && state[id].mark) || base[id];
+  // A job built as When it fails has no switch, so a mark saved for it could never be taken back.
+  const markOf = id => (base[id] !== 'fail' && state[id] && state[id].mark) || base[id];
   const doneOf = id => !!(state[id] && state[id].done);
   function cleanName(raw) {
     const n = String(raw || '').replace(/\s+/g, ' ').trim();

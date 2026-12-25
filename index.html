@@ -1291,6 +1291,8 @@
         display: none !important;
       }
       .wrap { max-width: 100%; padding: 0; }
+      /* paper never scrolls, so a section not yet scrolled to still has to print */
+      .reveal { opacity: 1 !important; transform: none !important; transition: none !important; }
       .window {
         background: none; border: none; box-shadow: none;
         backdrop-filter: none; -webkit-backdrop-filter: none;
@@ -1482,7 +1484,7 @@
     @media (max-width: 480px) {
       .btn { padding: 10px 16px; }
       .project-actions { gap: 8px; }
-      main.wrap { padding-bottom: calc(64px + env(safe-area-inset-bottom)); }
+      .wrap { padding-bottom: calc(64px + env(safe-area-inset-bottom)); }
     }
 
     @media (prefers-reduced-motion: reduce) {
@@ -1734,7 +1736,8 @@
     </div>
   </div>
 
-  <main id="main" class="wrap">
+  <div class="wrap">
+  <main id="main">
 
     <!-- The sections stay hidden here: section 6 of the terms puts the notice before the page. -->
     <noscript>
@@ -2072,6 +2075,8 @@
       </div>
     </section>
 
+  </main>
+
     <!-- ============================================================
          Footer
          ============================================================ -->
@@ -2084,7 +2089,7 @@
       </span>
     </footer>
 
-  </main>
+  </div>
 
   <script>
     /* ============================================================
@@ -2465,7 +2470,7 @@
 
       // ---- assign section ids (scrollspy / nav / palette targets) ----
       var sectionMap = {};
-      document.querySelectorAll('main.wrap > section').forEach(function (sec) {
+      document.querySelectorAll('#main > section').forEach(function (sec) {
         var lbl = sec.querySelector('.section-label');
         if (!lbl) return;
         var id = lbl.textContent.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-');
@@ -2689,7 +2694,10 @@
           close();
           if (t.kind === 'link') { window.open(t.to, t.ext ? '_blank' : '_self', t.ext ? 'noopener' : ''); return; }
           var el = typeof t.to === 'string' ? document.querySelector(t.to) : t.to;
-          if (el) jumpTo(el);
+          if (!el) return;
+          // A card a filter hides has no place on the page to jump to, so every card comes back first.
+          if (el.classList.contains('hide')) document.querySelector('.chip[data-key="all"]').click();
+          jumpTo(el);
         }
 
         input.addEventListener('input', filter);

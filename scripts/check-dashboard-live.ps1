@@ -34,7 +34,8 @@
 #      conflict marker in dashboard/data or status/data (check-index-state.py)
 #   7. the Coiled Guardian, data and family-votes Workers match their sources, and the
 #      data Worker sends both feeds with an entity tag and answers 304 to it, so an open
-#      tab downloads a feed again only when it changed
+#      tab downloads a feed again only when it changed. The browser's permission request for
+#      sending that tag from the dashboard page is allowed too
 #   8. the gate on the two design documents behaves as workers/gated-docs/verify.ps1
 #      expects. That tests what a stranger gets, not whether the Worker matches its source
 #
@@ -65,7 +66,7 @@ $note = @()
 $staleFeed = @()
 
 function Get-LiveJson([string]$url) {
-  # no-cache on the request as well as the Worker's own no-store, so a proxy
+  # no-cache on the request as well as the Worker's own cache rule, so a proxy
   # between here and Cloudflare cannot hand back the very staleness being checked.
   return Invoke-RestMethod -Uri $url -Headers @{ "Cache-Control" = "no-cache" } -TimeoutSec 45
 }
@@ -308,6 +309,16 @@ foreach ($feed in @("usage.json", "statuses.json")) {
   } catch {
     $fail += "$feed entity tag check got no answer: $($_.Exception.Message)"
   }
+}
+# The browser asks permission before the page may send that tag from another host, and a refusal
+# puts every poll after the first on the static copies. PowerShell asks nobody, so ask here.
+try {
+  $asked = @{ Origin = "https://yesandeverything.com"; "Access-Control-Request-Method" = "GET"; "Access-Control-Request-Headers" = "if-none-match" }
+  $allowed = [string](Invoke-WebRequest -Method Options -Uri "$dataBase/usage.json" -Headers $asked -UseBasicParsing -TimeoutSec 20).Headers["Access-Control-Allow-Headers"]
+  if ($allowed -match "If-None-Match") { $note += "data Worker allows the dashboard page to send an entity tag" }
+  else { $fail += "data Worker does not allow the dashboard page to send an entity tag (allowed: '$allowed'); $dataFix" }
+} catch {
+  $fail += "data Worker gave the browser's permission request no answer: $($_.Exception.Message)"
 }
 
 # ----- family-votes Worker build stamp -----------------------------------------

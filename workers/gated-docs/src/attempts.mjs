@@ -25,10 +25,16 @@
 // had written it, so a tally in memory now counts every try as it arrives. That tally lives
 // in one running copy of the Worker, so it bounds a burst and the stored count still does
 // the rest.
+//
+// The stored count costs one write for each wrong password, and the free plan stops at 1,000
+// writes a day for the whole account, which the publish scripts and the beer board's copies
+// share. Two addresses guessing all day could spend that (2026-12-24), so each running copy
+// writes at most WRITES_A_DAY and past it counts in memory alone.
 
 export const ATTEMPT_MAX = 8;          // wrong passwords allowed inside one window
 export const ATTEMPT_WINDOW_S = 900;   // fifteen minutes
 export const LOCKOUT_S = 900;          // and how long the lockout lasts
+export const WRITES_A_DAY = 100;       // counts one running copy may store in a day
 
 /* Who a try is counted against. A short address is one connection. A long one is eight
  * groups, the first four name the connection and its owner picks the rest freely, so only
@@ -68,6 +74,22 @@ function countHere(key, window) {
   return n;
 }
 
+// Writes this copy has made since midnight in universal time, which is when the plan's own
+// allowance starts again.
+let writeDay = 0;
+let writesMade = 0;
+
+function mayWrite() {
+  const day = Math.floor(Date.now() / 86400000);
+  if (day !== writeDay) {
+    writeDay = day;
+    writesMade = 0;
+  }
+  if (writesMade >= WRITES_A_DAY) return false;
+  writesMade++;
+  return true;
+}
+
 /* Is this caller locked out right now? Called once for every try, before the password is
  * checked, so a locked-out caller never reaches the comparison at all. */
 export async function lockedOut(kv, scope, req) {
@@ -85,13 +107,15 @@ export async function lockedOut(kv, scope, req) {
 }
 
 /* Record one wrong password. Returns the new count, or 0 when it could not be
- * recorded, so the caller can log a lockout without a second read. */
+ * recorded, so the caller can log a lockout without a second read. Past the day's writes the
+ * count returned is the one in memory, which lockedOut has already raised for this try. */
 export async function recordFailure(kv, scope, req) {
   if (!kv) return 0;
   const window = Math.floor(Date.now() / 1000 / ATTEMPT_WINDOW_S);
   const key = keyFor(scope, req, window);
   try {
     const n = Number((await kv.get(key)) || "0") + 1;
+    if (!mayWrite()) return here.get(key) || 0;
     await kv.put(key, String(n), { expirationTtl: LOCKOUT_S + ATTEMPT_WINDOW_S });
     return n;
   } catch {

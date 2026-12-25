@@ -7,7 +7,8 @@
 // are faults the script has had:
 //   1. a release that could not ship was found out at the push, after its commit;
 //   2. a failed live build check ended the script before the design documents were checked;
-//   3. a missing gate check printed nothing.
+//   3. a missing gate check printed nothing;
+//   4. a file already staged was found only at the push, after the release had rewritten its own files.
 
 import { spawnSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -54,13 +55,21 @@ try {
   git("add", "-A");
   git("commit", "-qm", "base");
   git("push", "-q", "origin", "main");
-  const release = () => run("powershell", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", join(dir, "scripts", "release.ps1")]);
+  const release = (...a) => run("powershell", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", join(dir, "scripts", "release.ps1"), ...a]);
   const reached = join(dir, "scripts", "hooks", "reached");
 
   git("checkout", "-q", "-b", "feature");
   const refused = release();
   check(refused.status === 1 && /Refusing to ship from branch feature/.test(refused.stdout) && !existsSync(reached), "a release from another branch stops before it writes\n" + refused.stdout + refused.stderr);
   git("checkout", "-q", "main");
+  writeFileSync(join(dir, "other.txt"), "another writer's\n");
+  git("add", "other.txt");
+  const staged = release();
+  check(staged.status === 1 && /Refusing an unscoped commit/.test(staged.stdout) && !existsSync(reached), "an unscoped release over a staged file stops before it writes\n" + staged.stdout + staged.stderr);
+  const scoped = release("-Path", "scripts");
+  check(scoped.status === 1 && existsSync(reached), "a scoped release over a staged file goes on to its first step\n" + scoped.stdout + scoped.stderr);
+  rmSync(reached, { force: true });
+  git("rm", "-q", "--cached", "other.txt");
   const allowed = release();
   check(allowed.status === 1 && existsSync(reached), "a release on main in the main folder goes on to its first step\n" + allowed.stdout + allowed.stderr);
 } finally {

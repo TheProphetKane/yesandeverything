@@ -45,6 +45,7 @@ const PRIVATE = new Set([
 // Thanksgiving page stayed live past its 2026-12-15 date because nothing but the annex said so.
 const RETIRED = {
   "thanksgiving-2026": "2026-12-15",
+  "house-plan": "2027-06-02",
 };
 
 // Source that has no business inside a public folder even when the folder itself is

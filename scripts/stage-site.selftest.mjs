@@ -28,8 +28,11 @@ const put = (path, text) => {
   mkdirSync(dirname(join(repo, path)), { recursive: true });
   writeFileSync(join(repo, path), text);
 };
-const stage = (arg) => {
-  const r = spawnSync(process.execPath, [join(repo, "scripts", "stage-site.mjs"), arg], { cwd: repo, env, encoding: "utf8" });
+// With a day, the script runs under a clock that reads noon on it.
+const stage = (arg, day) => {
+  const clock = day ? ["--import", "data:text/javascript," + encodeURIComponent(
+    `const D = Date; globalThis.Date = class extends D { constructor(...a) { super(...(a.length ? a : ["${day}T12:00:00Z"])); } };`)] : [];
+  const r = spawnSync(process.execPath, [...clock, join(repo, "scripts", "stage-site.mjs"), arg], { cwd: repo, env, encoding: "utf8" });
   return { code: r.status, text: r.stdout + r.stderr };
 };
 
@@ -47,6 +50,21 @@ try {
   put("ignored-folder/note.txt", "x\n");
   r = stage("--check");
   expect("an ignored folder passes", r.code === 0, r.text);
+
+  // The annex holds the removal date and the script enforces it, so a date moved in one alone fails here.
+  const annex = readFileSync(join(here, "..", "docs", "HANDLER_ANNEX.md"), "utf8");
+  const due = (/^### Retirement: house plan, due (\d{4}-\d{2}-\d{2})/m.exec(annex) || [])[1];
+  expect("the annex dates the house plan's removal", Boolean(due));
+  if (due) {
+    const eve = new Date(Date.parse(due) - 86400000).toISOString().slice(0, 10);
+    put("house-plan/index.html", "<!doctype html>\n");
+    r = stage("--check", eve);
+    expect("the house plan is not called retired the day before its date", !r.text.includes("retired on"), r.text);
+    r = stage("--check", due);
+    expect("a house plan still in the tree on its date fails",
+      r.code === 1 && r.text.includes(`house-plan: retired on ${due}, still tracked`), r.text || `passed on ${due}`);
+    rmSync(join(repo, "house-plan"), { recursive: true, force: true });
+  }
 
   put("projects/draft.html", "<!doctype html>\n");
   r = stage("_site");
@@ -73,5 +91,5 @@ try {
     !listed || /\n          include-hidden-files: true(?:\n|$)/.test(upload), upload);
 }
 
-console.log(failed ? `${failed} check(s) failed` : "stage-site: 6 checks pass");
+console.log(failed ? `${failed} check(s) failed` : "stage-site: 9 checks pass");
 process.exit(failed ? 1 : 0);

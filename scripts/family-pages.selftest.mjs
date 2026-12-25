@@ -89,7 +89,7 @@ const openPage = async (server, { storage = new Map(), search = "", online = tru
       const found = page.find && page.find(sel);
       if (found !== undefined) return found;
       if (sel.includes(".log-edit") || sel.includes(".stash-form")) {
-        return /class="(log-edit|stash-form)"/.test(logBody.innerHTML) ? element() : null;
+        return /class="(log-edit|stash-form)"/.test(els.get("#log-body").innerHTML) ? element() : null;
       }
       if (/^#(gate|update-bar)|^meta|^#now \.|pending-row/.test(sel)) return null;
       if (!els.has(sel)) els.set(sel, element());
@@ -576,8 +576,9 @@ const node = (tag, more = {}, kids = []) => {
       else if (sel.startsWith("section") && ["SECTION", "HEADER", "FOOTER"].includes(e.tagName)) return e;
       else if (sel[0] === "#" && e.id === sel.slice(1)) return e;
       else if (sel === "[data-act]" && e.dataset.act) return e;
+      else if (sel === "[data-pid]" && e.dataset.pid) return e;
       else if (sel === ".editor" && e.className === "editor") return e;
-      else if ([".voter", ".votes", "form"].includes(sel)) return element();
+      else if ([".voter", ".votes", ".guesses", "form"].includes(sel)) return element();
     }
     return null;
   };
@@ -746,6 +747,206 @@ const treePage = async (server, opts) => {
   server.apply({ op: "surprise", pid: "bbbb" });
   await page.gg.poll();
   check(/<p class="win">Beer 2<\/p>/.test(page.el("#awards-body").innerHTML), "awards: a pick on this phone held back the pick another phone made");
+}
+
+// Everyone's thumbs on one pour, in the order of the names: u up, s sideways, d down, a dash for none.
+const NAMES = ["Mike", "Bill", "Brennan", "Nick", "AJ", "Gannan"];
+const thumbs = marks => Object.fromEntries(NAMES.map((n, i) => [n, { u: "up", s: "side", d: "down" }[marks[i]]]).filter(([, v]) => v));
+// One award's card, as the page wrote it.
+const award = (page, title) => (page.el("#awards-body").innerHTML.split("<article").find(c => c.includes(`<h3>${title}</h3>`)) || "").replace(/\s+/g, " ");
+// A pick made in one of the lists on the card.
+const pick = async (page, name, value) => {
+  const list = page.find(`#now [data-act="guess"][data-name="${name}"]`);
+  list.matches = sel => sel === 'select[data-act="guess"]';
+  list.value = value;
+  list.focus();
+  page.events.change.forEach(fn => fn({ target: list }));
+  await settle();
+};
+
+// A guess list keeps the focus after a pick. The card still follows the other phones.
+{
+  const server = makeBoard(night([pour("aaaa", 1)]));
+  const page = await treePage(server);
+  const card = () => page.el("#now-body").innerHTML;
+  await pick(page, "Nick", "Bill");
+  check(server.board.pours[0].guesses.Nick === "Bill", "card: the guess did not land");
+  server.apply({ op: "vote", pid: "aaaa", name: "Bill", v: "down" });
+  await page.gg.poll();
+  check(card().includes("<b>1</b> of 6 in"), "card: a pick here held back another phone's vote");
+  server.apply({ op: "reveal", pid: "aaaa", name: "Newcomer", brewery: "", style: "", provider: "" });
+  server.apply({ op: "pour", pid: "bbbb" });
+  await page.gg.poll();
+  check(card().includes("Pour 2 ") && !card().includes('data-pid="aaaa"'), "card: a pick here held the card on the earlier pour");
+  // A list being read waits out a vote on its own pour, and never a reveal.
+  const list = page.find('#now [data-act="guess"][data-name="AJ"]');
+  list.focus();
+  server.apply({ op: "vote", pid: "bbbb", name: "Bill", v: "up" });
+  await page.gg.poll();
+  check(list.isConnected && page.active === list, "card: another phone's vote took away a list in use");
+  server.apply({ op: "reveal", pid: "bbbb", name: "Second", brewery: "", style: "", provider: "" });
+  await page.gg.poll();
+  check(card().includes("Pour 3 is next"), "card: a list in use held back a reveal");
+}
+
+// The first reveal of a pour stands: a form left open on a second phone sends nothing.
+{
+  const server = makeBoard(night([pour("aaaa", 1)]));
+  const page = await treePage(server);
+  const first = { name: "Newcomer", brewery: "Maker", style: "Pilsner", provider: "Bill" };
+  await page.press('#now [data-act="open-reveal"]');
+  const form = page.find("#now .reveal-form");
+  form.fields = { name: "Newcomer", brewery: "", style: "", provider: "" };
+  form.matches = sel => sel === ".reveal-form";
+  form.within.find(c => c.name === "name").focus();
+  server.apply({ op: "reveal", pid: "aaaa", ...first });
+  await page.gg.poll();
+  page.events.submit.forEach(fn => fn({ target: form, preventDefault() {} }));
+  await settle();
+  check(same(fields(server.board.pours[0]), first) && same(fields(page.gg.S.pours[0]), first), "reveal: a form left open replaced the reveal another phone made: " + JSON.stringify(fields(server.board.pours[0])));
+  check(server.posts.length === 0 && /already/.test(page.toasts.at(-1) || "") && page.gg.UI.mode === "vote", "reveal: the open form was sent, or nothing said why it was not");
+}
+{
+  // A reveal made here while not connected, after another phone's.
+  const server = makeBoard(night([pour("aaaa", 1)]));
+  const page = await treePage(server);
+  await page.press('#now [data-act="open-reveal"]');
+  const form = page.find("#now .reveal-form");
+  form.fields = { name: "Newcomer", brewery: "", style: "", provider: "" };
+  form.matches = sel => sel === ".reveal-form";
+  page.online = false;
+  page.events.submit.forEach(fn => fn({ target: form, preventDefault() {} }));
+  await settle();
+  server.apply({ op: "reveal", pid: "aaaa", name: "Newcomer", brewery: "Maker", style: "Pilsner", provider: "Bill" });
+  await page.reconnect();
+  check(server.board.pours[0].brewery === "Maker" && page.gg.S.pours[0].provider === "Bill" && !page.gg.outbox.length, "reveal: a reveal sent late replaced the first one");
+}
+
+// The answer to a change made here arrives after the live message for a later one. The later board stays.
+{
+  const server = makeBoard(night([pour("aaaa", 1)]));
+  let sock = null, hold = null;
+  const page = await openPage(server, { tweak: ctx => {
+    ctx.WebSocket = ctx.window.WebSocket = class { constructor() { this.readyState = 1; sock = this; } send() {} close() {} };
+    const answer = ctx.fetch;
+    ctx.fetch = async (url, init = {}) => {
+      const res = await answer(url, init);
+      if (init.method === "POST") await new Promise(go => { hold = go; });
+      return res;
+    };
+  } });
+  await page.vote("aaaa", "Nick", "up");
+  server.apply({ op: "vote", pid: "aaaa", name: "Bill", v: "down" });
+  sock.onmessage({ data: JSON.stringify({ type: "state", ...server.state() }) });
+  hold();
+  await settle();
+  check(same(page.gg.S.pours[0].votes, { Nick: "up", Bill: "down" }), "order: a late answer put the older board back: " + JSON.stringify(page.gg.S.pours[0].votes));
+}
+
+// The set awards take the night's average over every beer, one with no bringer named included.
+{
+  const set = (provider, ...marks) => marks.map(m => ({ provider, votes: thumbs(m) }));
+  const board = (...sets) => night(sets.flat().map((x, i) => beer("beer" + i, i + 1, x)));
+  let page = await openPage(makeBoard(board(set("Mike", "uuuuuu", "uuuuud"), set("Bill", "uuuuuu", "uuuuuu", "uuuudd"), set("", "dddddd"))));
+  check(award(page, "Top Shelf").includes("Mike and Bill") && award(page, "Bottom Shelf").includes("Every set is tied so far."), "awards: a beer with no bringer is left out of the night's average: " + award(page, "Top Shelf"));
+  check(award(page, "Top Shelf").includes("Mike: 5.5 points a beer over 2 beers") && award(page, "Top Shelf").includes("Bill: 5.3 points a beer over 3 beers"), "awards: a tie for Top Shelf prints one winner's figures for both: " + award(page, "Top Shelf"));
+  page = await openPage(makeBoard(board(set("Mike", "uuuddd", "uudddd"), set("Bill", "uuuddd", "uuuddd", "uuuuud"), set("", "uuuuuu", "uuuuuu", "uuuuuu"))));
+  const feud = award(page, "Family Feud");
+  check(feud.includes("Mike and Bill"), "awards: a beer with no bringer is left out of the night's split: " + feud);
+  check(feud.includes("Mike: 2.5 up and 3.5 down") && feud.includes("Bill: 3.7 up and 2.3 down"), "awards: a tie for Family Feud prints one winner's figures for both: " + feud);
+}
+
+// Tied tasters each show their own figures, and share one line when the figures match.
+{
+  const at = marks => makeBoard(night(marks.map((m, i) => beer("beer" + i, i + 1, { votes: thumbs(m) }))));
+  let page = await openPage(at(["---ud-", "---du-", "---s--"]));
+  const critic = award(page, "Toughest Critic"), easy = award(page, "Easiest to Please");
+  check(critic.includes("Nick and AJ") && critic.includes("Nick: 1 thumbs down out of 3 votes") && critic.includes("AJ: 1 thumbs down out of 2 votes"), "awards: a tie for Toughest Critic prints one winner's figures for both: " + critic);
+  check(easy.includes("Nick: 1 thumbs up out of 3 votes") && easy.includes("AJ: 1 thumbs up out of 2 votes"), "awards: a tie for Easiest to Please prints one winner's figures for both: " + easy);
+  page = await openPage(at(["---ud-", "---du-"]));
+  check(award(page, "Toughest Critic").split("win-sub").length === 2 && award(page, "Toughest Critic").includes('win-sub">1 thumbs down out of 2 votes'), "awards: tied tasters with the same figures no longer share one line: " + award(page, "Toughest Critic"));
+}
+
+// The lagers are compared with the other beers only once there is another beer.
+{
+  const server = makeBoard(night([beer("aaaa", 1, { style: "Pilsner", votes: thumbs("uuuudd") }), pour("bbbb", 2)]));
+  const page = await openPage(server);
+  const text = () => page.el("#styles-body").innerHTML;
+  check(text().includes("of 6 points a lager") && !text().includes("for everything else"), "lagers: a night of nothing but lagers is compared with beers it does not have");
+  server.apply({ op: "reveal", pid: "bbbb", name: "Newcomer", brewery: "", style: "Stout", provider: "" });
+  await page.gg.poll();
+  check(text().includes("against <b>0</b> for everything else"), "lagers: the other beers' figure is missing");
+}
+
+// A tap that draws the whole page again keeps a form half filled in on this phone.
+{
+  const KEY = "goldens-guzzlers-admin";
+  const stash = Array.from({ length: 11 }, (_, i) => ({ id: "stash" + i, name: "Kept " + i, brewery: "", style: "", at: 1 }));
+  const library = { boards: {}, marks: { bringBack: {} }, stash, years: [2026], libRev: 0 };
+  const server = makeBoard(night([beer("aaaa", 1), beer("bbbb", 2), pour("cccc", 3)]), library);
+  const page = await treePage(server, { storage: new Map([[KEY, "1900000000000." + "a".repeat(64)]]) });
+  await page.gg.loadLibrary();
+  await page.press('#now [data-act="open-reveal"]');
+  let form = page.find("#now .reveal-form");
+  await page.press('#board-list [data-act="toggle-row"][data-pid="aaaa"]');
+  check(form.isConnected && page.gg.UI.mode === "reveal" && page.find('#board-list [data-act="edit"]'), "form: opening a row emptied the reveal form");
+  await page.press('#log-body [data-act="tab"][data-tab="stash"]');
+  await page.press('#log-body [data-act="stash-open"]');
+  form = page.find("#log-body .stash-form");
+  await page.press('#log-body [data-act="log-all"]');
+  check(form.isConnected && /Save or cancel/.test(page.toasts.at(-1) || ""), "form: asking for the whole list emptied the stash form");
+  await page.press('#board-list [data-act="toggle-row"][data-pid="bbbb"]');
+  check(form.isConnected, "form: opening a row emptied the stash form");
+  await page.press('#log-body [data-act="stash-close"]');
+  await page.press('#log-body [data-act="log-all"]');
+  check(page.el("#log-body").innerHTML.includes("Show the first ten"), "form: the whole list does not open with no form on screen");
+  await page.press('#log-body [data-act="tab"][data-tab="all"]');
+  await page.press('#log-body [data-act="log-edit"][data-id="aaaa"]');
+  form = page.find("#log-body .log-edit");
+  const star = page.find('#log-body [data-act="bring-back"][data-name="Beer 2"]');
+  await page.press('#log-body [data-act="bring-back"][data-name="Beer 2"]');
+  check(form.isConnected && /Bringing it back/.test(star.outerHTML || ""), "form: bringing a beer back emptied the beer log fix, or left the button as it was");
+  const ban = page.find('#log-body [data-act="ban"][data-name="Beer 2"]');
+  await page.press('#log-body [data-act="ban"][data-name="Beer 2"]');
+  check(form.isConnected && /Unban/.test(ban.outerHTML || ""), "form: banning a beer emptied the beer log fix, or left the button as it was");
+  // Saving still closes its own form.
+  form.fields = { name: "Fixed", brewery: "Maker", style: "Pilsner", provider: "Bill" };
+  page.gg.saveLogEdit(form);
+  await settle();
+  check(!page.find("#log-body .log-edit") && page.el("#log-body").innerHTML.includes("Fixed"), "form: saving the beer log fix left its form open");
+}
+
+// A thumb or a guess on the card shows at once everywhere this phone counts it.
+{
+  const server = makeBoard(night([pour("aaaa", 1, { votes: thumbs("uuuuu-") })]));
+  const page = await openPage(server);
+  const rows = [];
+  page.find = sel => (sel === "#board-list .pending-row" ? { replaceWith: el => rows.push(el.markup) } : undefined);
+  const make = page.document.createElement;
+  page.document.createElement = tag => {
+    const t = make(tag);
+    t.content = { get firstElementChild() { return { markup: t.innerHTML }; } };
+    return t;
+  };
+  await page.vote("aaaa", "Gannan", "down");
+  check(/6 of 6 thumbs in/.test(rows[0] || ""), "counts: the sixth thumb left the pending row at the old count: " + rows);
+}
+{
+  const server = makeBoard(night([pour("aaaa", 1, { votes: thumbs("uuuuu-") })]));
+  const page = await treePage(server);
+  await page.press('#now [data-act="open-reveal"]');
+  const form = page.find("#now .reveal-form");
+  form.fields = { name: "Newcomer", brewery: "", style: "", provider: "Bill" };
+  form.matches = sel => sel === ".reveal-form";
+  page.events.submit.forEach(fn => fn({ target: form, preventDefault() {} }));
+  await settle();
+  await page.press('#now [data-act="vote"][data-name="Gannan"][data-v="up"]');
+  check(/<h3>Gannan<i>1 vote<\/i>/.test(page.el("#tasters-body").innerHTML), "counts: a thumb on a revealed pour is missing from the tasters");
+  check(page.el("#log-body").innerHTML.includes("6 of 6 points"), "counts: a thumb on a revealed pour is missing from the beer log");
+  await pick(page, "Nick", "Bill");
+  check(page.el("#now-body").innerHTML.includes("Guessed right: <b>Nick</b>, 1 of 1."), "counts: a guess on a revealed pour is missing from the verdict");
+  check(award(page, "Beer Detective").includes("1 of 1 guesses right"), "counts: a guess on a revealed pour is missing from the awards: " + award(page, "Beer Detective"));
+  check(page.el("#tasters-body").innerHTML.includes("Guessed who brought it: 1 of 1 right."), "counts: a guess on a revealed pour is missing from the tasters");
 }
 
 // The offline worker.

@@ -20,6 +20,7 @@
 //   a page, script or marks read that fails answers 503 and never throws or reads as empty
 //   the form ties its message to the field, and marks the field wrong only for a refused phrase
 
+import { readdirSync, readFileSync } from "node:fs";
 import worker from "./worker.js";
 import { issueCookie } from "./auth.js";
 import { ATTEMPT_MAX } from "./attempts.mjs";
@@ -50,6 +51,8 @@ const env = {
     "nell": "nell-reader-phrase",
     "ari-b": { "phrase": "ari-reader-phrase", "through": 45 },
     "whole": { "phrase": "whole-book-phrase", "all": true },
+    "donut": { "phrase": "donut-reader-phrase", "through": 12 },
+    "thirty": { "phrase": "thirty-reader-phrase", "through": 30 },
   }),
   SHARE: JSON.stringify({ token: TOKEN, through: 30 }),
   GATED_DOCS: {
@@ -174,6 +177,19 @@ is((await get("/book-a/", both)).body, "INDEX-FULL", "and his own contents page,
 is((await get("/book-a/print", both)).body, "PRINT-FULL", "and the whole book to print");
 is((await get("/book-a/ch-92", link + "; " + author)).body, "CH-92", "whichever order the browser sends them in");
 
+console.log("a named reader opening the link keeps the session they signed in with");
+{
+  const openLink = async (cookie) => setCookies(await worker.fetch(
+    new Request(BASE + "/r/" + TOKEN, { headers: { cookie } }), env));
+  is((await openLink(ari)).length, 0, "a reader invited past the link's span is sent no cookie");
+  is((await get("/book-a/ch-31", ari)).body, "CH-31", "and still reads past the link's span");
+  is((await openLink(whole)).length, 0, "nor is the whole-book reader");
+  is((await openLink(await signIn("thirty-reader-phrase"))).length, 0, "nor one invited exactly as far as the link");
+  const short = await openLink(await signIn("donut-reader-phrase"));
+  is(/^cg_coiled_r=[0-9]+\.r:link-[a-z0-9]{10}\./.test(short[0] || ""), true,
+     "a reader invited to fewer chapters than the link gets the link's session");
+}
+
 console.log("his notes stay his, a reader's stay theirs");
 store.set("cg:notes", JSON.stringify({ v: 1, notes: [{ id: "k1", text: "the author's note" }] }));
 store.set("cg:review:link", JSON.stringify({ v: 1, notes: [{ id: "r1", text: "a reader's note" }] }));
@@ -245,7 +261,9 @@ const cleared = setCookies(out).map(nameOf).sort().join(",");
 is(cleared, "cg_coiled,cg_coiled_r", "signing out clears both sessions");
 
 console.log("a reader credential never opens more than its span");
-const expiredAuthor = author.replace(/=(\d+)\./, "=1.");
+// Signed over a past expiry, so the clock refuses it and not the signature.
+const expiredAuthor = (await issueCookie({ prefix: "/coiledguardian", key: "coiled-guardian", cookie: "coiled" },
+  "reader", env, -60000)).split(";")[0];
 is((await get("/book-a/ch-31", expiredAuthor + "; " + link)).body.includes("CH-31"), false,
    "a lapsed author cookie beside a link cookie is bounded, and says how to sign back in");
 const forged = link.replace(/\.r:link\./, ".reader.");
@@ -607,6 +625,50 @@ console.log("the plain http address");
   is(typed.headers.get("set-cookie"), null, "and opens no session");
   const local = await worker.fetch(new Request("http://localhost:8787/coiledguardian/"), env);
   is(local.status, 200, "a test server on this machine still answers over http");
+}
+
+console.log("only the author's phrase clears the wrong tries");
+{
+  const kept = new Map();
+  const e = { ...env, GATED_DOCS: {
+    get: async (k) => (kept.has(k) ? kept.get(k) : null),
+    put: async (k, v) => { kept.set(k, v); },
+    delete: async (k) => { kept.delete(k); },
+  } };
+  const attempt = async (ip, password) => (await worker.fetch(new Request(BASE + "/login", {
+    method: "POST", headers: { "cf-connecting-ip": ip }, body: new URLSearchParams({ password }),
+  }), e)).status;
+  const wrong = async (ip, n) => { for (let i = 0; i < n; i++) await attempt(ip, "guess " + i); };
+
+  // The delay each refusal costs is not what is measured here, and the clock is held so that no
+  // attempt window can turn over halfway.
+  const realTimeout = globalThis.setTimeout;
+  const realNow = Date.now;
+  const at = realNow();
+  globalThis.setTimeout = (f) => realTimeout(f, 0);
+  Date.now = () => at;
+  try {
+    await wrong("192.0.2.20", ATTEMPT_MAX - 1);
+    is(await attempt("192.0.2.20", "nell-reader-phrase"), 303, "a reader signs in after wrong tries");
+    is(await attempt("192.0.2.20", "one more guess"), 401, "the last try of the allowance is compared");
+    is(await attempt("192.0.2.20", "the-author-phrase"), 429, "and the next is locked out, the sign-in between them or not");
+
+    await wrong("192.0.2.21", ATTEMPT_MAX - 1);
+    is(await attempt("192.0.2.21", "the-author-phrase"), 303, "the author signs in after wrong tries");
+    await wrong("192.0.2.21", ATTEMPT_MAX - 1);
+    is(await attempt("192.0.2.21", "the-author-phrase"), 303, "and his sign-in cleared the ones before it");
+  } finally {
+    globalThis.setTimeout = realTimeout;
+    Date.now = realNow;
+  }
+}
+
+console.log("the deploy script runs every self-test beside this one");
+{
+  const script = readFileSync(new URL("../deploy.ps1", import.meta.url), "utf8");
+  for (const f of readdirSync(new URL(".", import.meta.url)).filter((n) => n.endsWith(".selftest.mjs"))) {
+    is(script.includes("& node src/" + f + "\n"), true, f + " is run before a deploy");
+  }
 }
 
 console.log("what the sign-in form tells a screen reader");

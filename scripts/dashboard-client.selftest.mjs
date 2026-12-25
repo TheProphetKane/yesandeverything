@@ -524,7 +524,7 @@ await group("wheel moves", async () => {
   p.world.REDUCED = true;
   stage.kids[0].kids[1].focus(); p.run("turn(1)");
   check(Node.focused === stage.kids[0].kids[0], "the same holds with reduced motion");
-  check(/setInterval\(function \(\) \{ if \(!hoverHold && !spinning\) advance\(1\); \}/.test(html), "the auto wheel calls advance alone");
+  check(/setInterval\(function \(\) \{ if \(!hoverHold && !spinning && \$\("overlay"\)\.hidden\) advance\(1\); \}/.test(html), "the auto wheel calls advance alone");
   check(/el\("h2", \{ className: "name", tabindex: "-1" \}\)/.test(html), "the card's name can take focus and is no tab stop");
 });
 
@@ -544,6 +544,23 @@ await group("the dialog", () => {
   opener.focus(); p.run("openOverlay('three', node())"); app.removeChild(opener); p.run("closeOverlay()");
   check(Node.focused === p.w.nodes.main, "an opener that is gone hands focus to the main part");
   check(/id="glass-close"[^>]*aria-label="close"/.test(html), "the close button is named");
+  // the auto wheel waits for the pointer on the card and for an open dialog, each on its own
+  Object.assign(p.world, { hoverHold: false, spinning: false, autoTimer: null, AUTO: "jump", AUTO_MS: { jump: 12000 }, REDUCED: false, turns: 0 });
+  let tick;
+  p.world.setInterval = (fn) => { tick = fn; return 1; };
+  p.world.advance = () => { p.world.turns++; };
+  for (const line of html.match(/^  \$\("spotlight"\)\.addEventListener\("mouse(?:enter|leave)".*$/gm)) p.run(line);
+  const pointer = (ev) => p.world.$("spotlight").on[ev].forEach((fn) => fn()), turned = () => { p.world.turns = 0; tick(); return p.world.turns; };
+  p.run(fnText("resetAuto") + "; resetAuto()");
+  check(turned() === 1, "the auto wheel turns with nothing holding it");
+  pointer("mouseenter");
+  check(turned() === 0, "the pointer on the card holds it");
+  p.run("openOverlay('four', node())"); pointer("mouseleave");
+  check(turned() === 0, "an open dialog holds it after the pointer has left the card");
+  p.run("closeOverlay()");
+  check(turned() === 1, "and closing the dialog lets it go");
+  pointer("mouseenter"); p.run("openOverlay('five', node())"); p.run("closeOverlay()");
+  check(turned() === 0, "a pointer still on the card holds it after a dialog closes");
 });
 
 // 17. The strip never scrolls, and its two cut-off cards are no tab stops.
@@ -804,11 +821,12 @@ const feedsWorld = () => {
   p.world.clearTimeout = (n) => { limits.delete(n); };
   p.world.renderAll = () => { p.world.renders++; };
   p.world.window.dispatchEvent = () => {};
-  p.worker = {}; p.files = {}; p.asked = [];
+  p.worker = {}; p.files = {}; p.asked = []; p.calls = [];
   // an answer is a value, null for a refusal, or "never"; "body never" answers and then stalls
   p.world.fetch = (url, opts) => {
     const name = /([\w-]+)\.json/.exec(url)[1], from = url.startsWith("https://usage.") ? p.worker : p.files, answer = from[name];
-    p.asked.push(name);
+    p.asked.push(name); p.calls.push({ name, url, cache: opts.cache, tag: opts.headers && opts.headers["If-None-Match"] });
+    if (p.reply && from === p.worker) return Promise.resolve(p.reply(name, opts));
     const never = () => new Promise((_, no) => opts.signal.addEventListener("abort", () => no(new Error("aborted"))));
     if (answer === "never") return never();
     return Promise.resolve({ ok: answer != null, status: answer == null ? 503 : 200, headers: { get: () => null }, json: () => (answer === "body never" ? never() : Promise.resolve(JSON.parse(JSON.stringify(answer)))) });
@@ -878,6 +896,45 @@ await group("a stalled request", async () => {
   [...p.limits.values()].forEach((t) => t.fn()); await settle();
   check(p.world.LAST && p.world.LAST.usage.projects.Gnosis.n === 1 && /did not answer/.test(p.banner()), "a Worker that stalls falls back to the static copy and says so");
 });
+// A tag the page sends to another host costs a permission request, so the browser sends its own
+// wherever the Worker lets it hold the answer. Under a Worker that answers no-store the page's tag
+// is the only one there is.
+await group("whose entity tag", async () => {
+  const p = feedsWorld();
+  let cacheControl = "no-store", n = 1;
+  p.files = small;
+  p.reply = (name, opts) => {
+    const tag = 'W/"' + name + n + '"', same = !!opts.headers && opts.headers["If-None-Match"] === tag;
+    const body = { usage: usageAt("2026-12-23T20:07:00Z", n), statuses: { Gnosis: { version: String(n) } }, queue: { private: true } }[name];
+    return { ok: !same, status: same ? 304 : 200, headers: { get: (h) => ({ etag: tag, "cache-control": cacheControl })[h.toLowerCase()] || null }, json: () => Promise.resolve(JSON.parse(JSON.stringify(body))) };
+  };
+  const ask = async () => { p.calls.length = 0; await p.go(); return p.calls.filter((c) => c.url.startsWith("https://usage.")); };
+  const usage = (calls) => calls.find((c) => c.name === "usage"), held = () => p.world.LAST.usage.projects.Gnosis.n;
+  let calls = await ask();
+  check(calls.map((c) => c.name).join() === "usage,queue,statuses" && calls.every((c) => !c.tag), "the first load asks for the three feeds with no tag (" + calls.map((c) => c.name) + ")");
+  calls = await ask();
+  check(usage(calls).tag === 'W/"usage1"' && usage(calls).cache === "no-store" && /\?t=/.test(usage(calls).url), "a Worker that answers no-store is sent the page's tag, so it need not send the feed again");
+  check(held() === 1 && p.banner() === "", "and its 304 keeps the figures");
+  check(calls.map((c) => c.name).join() === "usage,statuses" && p.world.LAST.queue.private === true, "a queue feed that answered private is not asked again (" + calls.map((c) => c.name) + ")");
+  cacheControl = "no-cache";
+  await ask();
+  check(held() === 1, "a 304 from a Worker that now lets the browser hold it still keeps the figures");
+  for (n of [2, 3]) {
+    calls = await ask();
+    check(calls.every((c) => !c.tag && c.cache === "no-cache" && !c.url.includes("?")), "from then on the browser asks with its own tag, at one address (" + JSON.stringify(calls) + ")");
+    check(held() === n && p.world.LAST.statuses.Gnosis.version === String(n), "and a new answer is drawn");
+  }
+  cacheControl = "no-store";
+  await ask(); calls = await ask();
+  check(usage(calls).tag === 'W/"usage3"', "a Worker put back to no-store gets the page's tag again");
+  // opened from the working tree, the local queue copy is read each time, as it was
+  const local = feedsWorld();
+  local.world.location = { hostname: "localhost", protocol: "http:" };
+  local.worker = { usage: usageAt("2026-12-23T20:07:00Z", 1), statuses: { Gnosis: {} }, queue: { private: true } };
+  local.files = { ...small, queue: { queued: { Gnosis: 2 } } };
+  await local.go(); local.files.queue = { queued: { Gnosis: 5 } }; await local.go();
+  check(local.world.LAST.queue.queued.Gnosis === 5, "a local copy of the queue is still read at each refresh");
+});
 
 // 35. The health view tells a history that did not load from one with no rows.
 await group("an empty health view", () => {
@@ -930,7 +987,7 @@ await group("radar values", () => {
   const listed = /var PROJECTS = (\[[\s\S]*?\n  \]);/.exec(html);
   const p = makeWorld("2026-12-23T18:00:00Z", { PROJECTS: vm.runInNewContext(listed[1]), FILTER: "ALL", REDUCED: true, VERDICT_APPROX: {}, inFilter: () => true });
   p.world.svgEl = (tag, attrs) => { const n = p.world.el(tag, attrs); Object.defineProperty(n, "lastChild", { get: () => n.kids[n.kids.length - 1] || null }); return n; };
-  for (const name of ["nameSwatch", "radarVals", "valueOnName", "radarSvg"]) p.run(fnText(name));
+  for (const name of ["nameSwatch", "radarVals", "valueOnName", "radarFocus", "radarSvg"]) p.run(fnText(name));
   const tags = p.world.PROJECTS.map((x) => x.tag);
   const drawn = (pct) => {
     p.world.st = Object.fromEntries(p.world.PROJECTS.map((x) => [x.id, { completion: { pct } }]));
@@ -993,7 +1050,7 @@ const boardOf = (statuses, extra = {}) => {
   p.world.sparkSvg = () => { p.world.sparks++; return new Node("svg"); };
   for (const name of ["day-key", "burn-rate", "probe-age", "backlog-words", "milestone-words"]) p.run(cut(name));
   for (const name of ["activatable", "totalIn", "totalTok", "fmtTok", "fmtUSD", "countUp", "inFilter", "isWithheld", "byDayFor", "backfillFor", "queuedFor", "queuePrivate", "waitingFor", "closedFor", "auditOf", "auditFor", "ageDays", "oldestOpenOf", "oldestOpenFor", "staleFor",
-    "gatesOf", "backlogCountOf", "deferredCountFor", "stalledSince", "verText", "verdictColor", "completionColor", "listRowHead", "arcGauge", "keyRow", "coreMetric", "coreRows", "coreUnit", "nameSwatch", "renderTotals", "openStats", "openCoreBig", "openRadarBig", "buildListRow", "buildInner"]) p.run(fnText(name));
+    "gatesOf", "backlogCountOf", "deferredCountFor", "stalledSince", "verText", "verdictColor", "completionColor", "listRowHead", "arcGauge", "keyRow", "coreMetric", "coreRows", "coreUnit", "nameSwatch", "spotlightRow", "renderTotals", "openStats", "openCoreBig", "openRadarBig", "buildListRow", "buildInner"]) p.run(fnText(name));
   p.world.buildFlow = () => new Node("div"); p.world.radarSvg = () => ({ svg: new Node("svg") });
   return p;
 };
@@ -1127,6 +1184,116 @@ await group("cost sums", () => {
   check(cost.sums.textContent === "7d $23.00 · 30d $44.00" && /dollars/.test(cost.sums.title), "the cost view prints dollars, estimates included (" + cost.sums.textContent + ", " + cost.sums.title + ")");
   check(/7 days \$23\.00, 30 days \$44\.00/.test(cost.label), "and its label says them (" + cost.label + ")");
   check(/^7d 70\.5k · 30d 140\.5k$/.test(flow.sums.textContent) && /token/.test(flow.sums.title), "the token view keeps its counts (" + flow.sums.textContent + ")");
+  // a day under a dollar peaks at its own figure, never at the one dollar floor of the scale
+  p.world.LAST.backfill = null;
+  p.world.LAST.usage.projects.Gnosis.daily = [[0, 0.3, 0.4, 0.1], [1, 0.65, 0.2, 0.24]].map(([i, costUSD, gainUsd, ttlLossUsd]) => ({ d: daysBack(today, i), input: 1000, costUSD, cacheEff: { gainUsd, ttlLossUsd } }));
+  const chart = (view) => { p.world.VIEW = view; return p.run("buildFlow('Gnosis', byDayFor('Gnosis'))"); };
+  const note = chart("cost").querySelector(".axis-note").kids[1].textContent, wave = chart("flow"), tip = (cls) => /peak \$[\d.]+\/day/.exec(wave.querySelectorAll(".side-label").find((l) => l.classList.contains(cls)).title);
+  check(note === "peak $0.65/day", "the cost note prints the busiest day (" + note + ")");
+  check(String(tip("loss")) === "peak $0.24/day" && String(tip("gain")) === "peak $0.40/day", "so do the two cache titles (" + tip("loss") + ", " + tip("gain") + ")");
+});
+
+// The curve's scale starts at one finding, and that floor was printed as a peak.
+await group("the health view's peak", () => {
+  const p = boardOf({}, { W: 640, H: 130, MID: 58, AMP: 48 });
+  p.run(cut("chart-words")); for (const name of ["smoothPath", "trendSeries", "buildHealth"]) p.run(fnText(name));
+  const peak = (opens) => {
+    p.world.LAST.trend = { rows: opens.map((open, i) => ({ d: daysBack("2026-12-23", opens.length - 1 - i), projects: { Gnosis: { open, closed: 1, health: 84 } } })) };
+    const f = p.run("buildHealth('Gnosis')");
+    return f.querySelector(".axis-note").kids[1].textContent + "; " + /peak .*$/.exec(f.querySelector("svg").getAttribute("aria-label"))[0];
+  };
+  const none = Array(30).fill(0);
+  check(peak(none) === "peak 0 open; peak 0 open", "thirty days with none open peak at 0 (" + peak(none) + ")");
+  check(peak([...none.slice(1), 3]) === "peak 3 open; peak 3 open", "one day with three peaks at 3 (" + peak([...none.slice(1), 3]) + ")");
+});
+
+// 48. Every wheel move ends in updateSelectionChrome, so what follows the choice is drawn there.
+const chromeOf = (statuses, extra) => {
+  const p = boardOf(statuses, { GHOSTS: null, DOTS: null, STRIP: null, updateGhosts() {}, updateDots() {}, updateStrip() {}, VERDICT_APPROX: {}, ...extra });
+  p.run(cut("focus-keep")); p.run(cut("band"));
+  p.run("var CORE_LENSES = [['architecture', 'architecture'], ['security', 'security']], RADAR_MARKS = [], CORE = { sig: null, arcs: [], centerT: null, centerL: null, rows: [] };");
+  for (const name of ["rosterNote", "coreSig", "coreLegend", "coreCentre", "updateCoreFocus", "renderCore", "radarVals", "valueOnName", "radarFocus", "radarSvg", "renderRadar", "lensColor", "lensProjects", "scoresOf", "renderLensGrid", "updateSelectionChrome"]) p.run(fnText(name));
+  p.world.PRIVATE_COUNT = 0;
+  p.pick = (id) => { p.world.FILTER = id; p.run("updateSelectionChrome()"); };
+  return p;
+};
+const reviewed = (closed, open) => ({ completion: { pct: 50 }, barRaise: { actionsOpen: open, actionsClosed: closed, health: 80, lensScores: { architecture: 80, security: 70 } } });
+await group("the core's centre", () => {
+  const p = chromeOf({ Gnosis: reviewed(1, 9), Guardian: reviewed(1, 4) });
+  const centre = () => p.world.CORE.centerT.textContent;
+  for (const [view, number] of [["flow", "10.0k"], ["cost", "$3.00"], ["cache", "9.0k"]]) {
+    p.world.VIEW = view;
+    p.pick("Gnosis"); check(centre() === number, "an open project's " + view + " centre is its number (" + centre() + ")");
+    p.pick("Guardian"); check(centre() === "private", "a withheld one's is private after a move (" + centre() + ")");
+    p.run("renderCore(LAST.usage)"); check(centre() === "private", "and on a full draw (" + centre() + ")");
+    p.pick("ALL"); check(centre() === number, "and all projects brings the number back (" + centre() + ")");
+  }
+  p.world.VIEW = "health";
+  p.pick("Guardian"); check(centre() === "4", "the health view still counts its open findings (" + centre() + ")");
+  // a count still running when the wheel turns must not write over the word
+  const frames = [];
+  p.world.VIEW = "flow"; p.pick("ALL");
+  Object.assign(p.world, { REDUCED: false, requestAnimationFrame: (fn) => frames.push(fn) });
+  p.world.CORE.centerT.__cu = null;
+  p.run("updateCoreFocus()"); p.world.FILTER = "Guardian"; p.run("updateCoreFocus()");
+  check(frames.length > 0, "a count was running");
+  for (let t = 1; frames.length && t < 9000; t += 400) frames.splice(0).forEach((fn) => fn(t));
+  check(centre() === "private", "a count left running does not replace it (" + centre() + ")");
+});
+await group("the band follows the wheel", () => {
+  const p = chromeOf({ Gnosis: reviewed(107, 0), Rising: reviewed(160, 0) });
+  const closed = () => p.world.$("band-nums").kids[0];
+  p.pick("ALL"); check(closed().querySelector(".bn-v").textContent === "267", "all projects sums them (" + closed().textContent + ")");
+  p.pick("Rising");
+  check(closed().querySelector(".bn-v").textContent === "160" && /\(Rising\)/.test(closed().title), "a move gives the picked project's count and title (" + closed().textContent + ", " + closed().title + ")");
+});
+await group("the radar and the lens grid follow the wheel", () => {
+  const p = chromeOf({ Gnosis: reviewed(1, 0), Guardian: reviewed(1, 0), Rising: reviewed(1, 0) });
+  p.world.FILTER = "Rising"; // as an address that names a project does, before the first draw
+  p.run("renderRadar(LAST.statuses)");
+  const drawing = p.world.$("radar").kids[0];
+  const marks = (tag, k) => drawing.kids.filter((n) => n.tag === tag).map((n) => Number(n.getAttribute(k))).join();
+  const off = () => p.world.$("lensgrid").kids.filter((n) => n.classList.contains("lg-lab") && n.classList.contains("off")).map((n) => n.textContent).join();
+  const seen = () => [marks("circle", "opacity"), marks("circle", "r"), marks("rect", "opacity"), off()].join(" / ");
+  p.run("renderLensGrid()");
+  check(seen() === "0.3,0.3,1 / 2.6,2.6,4 / 0.3,0.3,1 / Gnosis,Guardian", "the first draw marks the chosen project (" + seen() + ")");
+  p.pick("Gnosis");
+  check(seen() === "1,0.3,0.3 / 4,2.6,2.6 / 1,0.3,0.3 / Guardian,Rising", "a move marks the new one and fades the rest (" + seen() + ")");
+  p.pick("ALL");
+  check(seen() === "1,1,1 / 2.6,2.6,2.6 / 1,1,1 / ", "all projects fades nothing (" + seen() + ")");
+  check(p.world.$("radar").kids[0] === drawing, "and the radar is never drawn again");
+});
+
+// 49. A withheld project's card and its place in the strip say private, not zero and not quiet.
+await group("private on the card", () => {
+  const p = boardOf({ Gnosis: { completion: { pct: 55 } } });
+  p.run(fnText("buildMsub"));
+  const line = (id) => p.run("buildMsub('" + id + "')").textContent, dot = (id) => cardOf(p, id).querySelector(".pdot").title;
+  check(line("Guardian") === "today private", "the strip card says private (" + line("Guardian") + ")");
+  check(line("Gnosis") === "today $3.00 · 55% done", "an open project keeps its cost (" + line("Gnosis") + ")");
+  check(dot("Guardian") === "daily figures withheld from the public feed", "the card's dot does not call it quiet (" + dot("Guardian") + ")");
+  check(dot("Gnosis") === "tokens burned today: active" && dot("Rising") === "no tokens today: quiet" && dot("ALL") === "tokens burned today: active", "the other dots keep their words");
+});
+
+// 50. A retired project has no slot on the wheel, so its row in a dialog is no button.
+await group("rows with nowhere to go", () => {
+  const jumps = [], pushed = { lastReleaseAt: "2026-12-20T18:00:00Z", version: "1.0", ...reviewed(1, 0) };
+  const p = boardOf({ Gnosis: pushed, Rising: pushed }, { CYCLE: ["ALL", "Everything", "Gnosis", "Guardian"], jumpTo: (i) => jumps.push(i), closeOverlay: () => jumps.push("close") });
+  p.world.PROJECTS = p.world.PROJECTS.filter((x) => /Gnosis|Rising/.test(x.id));
+  p.run(fnText("openReleases"));
+  for (const [open, rows, link] of [["openReleases", ".rel-row", "rel-link"], ["openRadarBig", ".keyrow", "kr-link"]]) {
+    p.run(open + "()");
+    const [live, gone] = ["Gnosis", "Rising"].map((id) => p.world.shown.querySelectorAll(rows).find((n) => n.textContent.includes(id)));
+    check(live.getAttribute("role") === "button" && live.getAttribute("tabindex") === "0" && live.classList.contains(link) && live.title === "spotlight Gnosis", open + ": a live project's row is a button");
+    jumps.length = 0; live.press("Enter");
+    check(jumps.join() === "close,2", open + ": which closes the dialog and turns the wheel (" + jumps + ")");
+    check(gone && gone.getAttribute("role") === null && gone.getAttribute("tabindex") === null && !gone.classList.contains(link) && !gone.title && !gone.on.click, open + ": a retired one's is a plain row");
+  }
+  p.run("var CORE_LENSES = [['architecture', 'architecture']];");
+  for (const name of ["swatch", "lensColor", "lensProjects", "scoresOf", "tensionsOf", "openLensBig"]) p.run(fnText(name));
+  p.run("openLensBig()");
+  const cells = p.world.shown.querySelectorAll(".lg-cell");
+  check(cells.length === 2 && !!cells[0].on.click && !cells[1].on.click, "a retired project's cell in the enlarged lens grid takes no click");
 });
 
 if (failed) { console.log(failed + " failed"); process.exit(1); }

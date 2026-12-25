@@ -62,10 +62,10 @@ function Get-UnshippedStatus([string]$Root, [string[]]$Scope) {
 }
 
 # Refuse a run that cannot ship before it writes anything: a linked worktree, a branch other than
-# main, or a main that origin has moved past. The push script asks again, because origin can move
-# while the checks below run.
+# main, a main that origin has moved past, or an unscoped run over a file somebody has already
+# staged. The push script asks again, because origin and the index can move while the checks run.
 Push-Location
-try { & (Join-Path $here "push-to-github.ps1") -CheckOnly } finally { Pop-Location }
+try { & (Join-Path $here "push-to-github.ps1") -CheckOnly -Path $Path } finally { Pop-Location }
 if ($LASTEXITCODE -ne 0) { Write-Host "release stopped: nothing was written, committed, or pushed." -ForegroundColor Red; exit 1 }
 
 # Save + restore caller's cwd. push-to-github.ps1 Set-Locations into the
@@ -173,6 +173,7 @@ try {
         "scripts\status-write-failure.selftest.mjs",
         "scripts\check-live-build.selftest.mjs",
         "scripts\strip-page-comments.selftest.mjs",
+        "scripts\atomic-write.selftest.mjs",
         "scripts\check-status-json.selftest.mjs",
         "scripts\health-trend.selftest.mjs",
         "scripts\file-dashboard-stale.selftest.py",
@@ -319,10 +320,17 @@ try {
     try {
         $global:LASTEXITCODE = 0
         & (Join-Path $here "write-dashboard-status.ps1")
+    } catch {
+        Write-Host "WARN: the status restamp after the push failed ($_). The card names the release before this one." -ForegroundColor Yellow
+        # Marks the card stale, as Step 2 does. Its exit code is ignored: the release has shipped.
+        try { & (Join-Path $here "record-status-write-failure.ps1") -Message "$_" } catch { Write-Host "WARN: the failure could not be put on the card either ($_)." -ForegroundColor Yellow }
+    }
+    # Runs whether or not the write worked, so a card marked stale here or in Step 2 is published.
+    try {
         python "X:\PortfolioOps\scripts\publish-status.py" Everything
         if ($LASTEXITCODE -ne 0) { Write-Host "WARN: publish-status.py exited $LASTEXITCODE; Everything's public status copy did not publish." -ForegroundColor Yellow }
     } catch {
-        Write-Host "WARN: the status restamp after the push failed ($_). The card names the release before this one." -ForegroundColor Yellow
+        Write-Host "WARN: publish-status.py did not run ($_); Everything's public status copy did not publish." -ForegroundColor Yellow
     }
 
     Write-Host ""

@@ -5,8 +5,9 @@
 // The dashboard refetches every open tab's data once a minute and the usage file
 // only grows, so the same bytes crossed the wire sixty times an hour per tab
 // whether or not anything had changed. These pin the entity tag's contract,
-// including the parts that are easy to get subtly wrong: no-store survives, the
-// tag is over the value rather than a write stamp, and a 304 carries no body.
+// including the parts that are easy to get subtly wrong: the browser may hold an
+// answer and must ask before using it, the tag is over the value rather than a
+// write stamp, and a 304 carries no body.
 //
 // The store is a stand-in and no network call leaves this file.
 
@@ -31,7 +32,7 @@ const tag = first.headers.get("etag");
 ok("a plain request answers 200", first.status === 200);
 ok("with an entity tag", typeof tag === "string" && tag.startsWith('W/"'));
 ok("and the payload intact", (await first.text()) === PAYLOAD);
-ok("no-store survives the change", first.headers.get("cache-control") === "no-store");
+ok("the browser may hold it and must ask before using it", first.headers.get("cache-control") === "no-cache");
 ok("and the tag is exposed to a cross-origin reader",
   (first.headers.get("access-control-expose-headers") || "").includes("ETag"));
 
@@ -40,7 +41,7 @@ ok("and the tag is exposed to a cross-origin reader",
   const again = await worker.fetch(get({ "if-none-match": tag }), env({ usage: PAYLOAD }));
   ok("the same tag answers 304", again.status === 304);
   ok("with no body", (await again.text()) === "");
-  ok("and still says no-store", again.headers.get("cache-control") === "no-store");
+  ok("and still says to ask", again.headers.get("cache-control") === "no-cache");
   ok("and repeats the tag", again.headers.get("etag") === tag);
 }
 
@@ -71,6 +72,22 @@ ok("and the tag is exposed to a cross-origin reader",
 {
   const r = await worker.fetch(get({ "if-none-match": tag }), env({}));
   ok("a missing key still answers 404, never 304", r.status === 404);
+  ok("and a miss is never held", r.headers.get("cache-control") === "no-store");
+}
+
+// --- the browser's permission request ---------------------------------------------
+{
+  // A page on another host that sends If-None-Match is asked about first. Drop the header from
+  // the answer and the browser refuses every later poll, with no other check here noticing.
+  const r = await worker.fetch(new Request("https://usage.invalid/usage.json", {
+    method: "OPTIONS",
+    headers: { origin: "https://example.invalid", "access-control-request-method": "GET", "access-control-request-headers": "if-none-match" },
+  }), env({}));
+  const names = (h) => (r.headers.get(h) || "").toLowerCase().split(",").map((s) => s.trim());
+  ok("a permission request answers a success", r.ok);
+  ok("allows the tag header", names("access-control-allow-headers").includes("if-none-match"));
+  ok("allows a GET", names("access-control-allow-methods").includes("get"));
+  ok("and allows any site", r.headers.get("access-control-allow-origin") === "*");
 }
 
 // --- the build stamp --------------------------------------------------------------

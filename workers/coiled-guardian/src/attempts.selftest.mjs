@@ -9,7 +9,8 @@
 // is unreachable, and a correct password clears the count.
 
 import {
-  ATTEMPT_MAX, ATTEMPT_WINDOW_S, callerOf, clearFailures, lockedOut, recordFailure,
+  ATTEMPT_MAX, ATTEMPT_WINDOW_S, callerOf, clearFailures, forgiveTry, lockedOut, recordFailure,
+  WRITES_A_DAY,
 } from "./attempts.mjs";
 
 let failures = 0;
@@ -107,6 +108,29 @@ const req = (ip = "203.0.113.7") => new Request("https://example.invalid/x/login
     (await recordFailure(kv, "doc", req())) === 1);
 }
 
+// --- a reader's own sign-in takes back its own try and no other ----------------
+{
+  const kv = store();
+  const r = req("198.51.100.90");
+  let out = false;
+  for (let i = 0; i < ATTEMPT_MAX * 3; i++) {
+    if (await lockedOut(kv, "doc", r)) out = true;
+    forgiveTry("doc", r);
+  }
+  ok("a household of readers signing in over and over is never locked out", out === false);
+
+  // This store keeps nothing, so the tally in memory is all that holds, as past the day's writes.
+  const blank = { get: async () => null, put: async () => {} };
+  let compared = 0;
+  for (let i = 0; i < 40; i++) {
+    if (await lockedOut(blank, "doc", r)) continue;
+    compared++;
+    await recordFailure(blank, "doc", r);
+    if (!(await lockedOut(blank, "doc", r))) forgiveTry("doc", r);
+  }
+  ok(`a sign-in between wrong passwords buys none: ${ATTEMPT_MAX} are compared`, compared === ATTEMPT_MAX);
+}
+
 // --- the outage case ----------------------------------------------------------
 {
   const broken = store({ broken: true });
@@ -126,6 +150,42 @@ const req = (ip = "203.0.113.7") => new Request("https://example.invalid/x/login
     const later = real() + (ATTEMPT_WINDOW_S + 5) * 1000;
     Date.now = () => later;
     ok("and free again in the next window", (await lockedOut(kv, "doc", req())) === false);
+  } finally {
+    Date.now = real;
+  }
+}
+
+// --- a day's writes to the store have a ceiling -----------------------------------
+// The clock moves to a later day first, so the writes made above are not counted here.
+{
+  const real = Date.now;
+  const start = (Math.floor(real() / 86400000) + 2) * 86400000;
+  let now = start;
+  try {
+    Date.now = () => now;
+    const kv = store();
+    let puts = 0;
+    const counted = { ...kv, put: async (k, v) => { puts++; return kv.put(k, v); } };
+    let compared = 0;
+    let last = 0;
+    let ninth = 0;
+    for (let i = 0; i < 200; i++) {
+      const r = req(`198.51.100.${i}`);
+      for (let t = 0; t < ATTEMPT_MAX; t++) {
+        if (await lockedOut(counted, "doc", r)) continue;
+        compared++;
+        last = await recordFailure(counted, "doc", r);
+      }
+      if (await lockedOut(counted, "doc", r)) ninth++;
+    }
+    ok(`200 callers with ${ATTEMPT_MAX} wrong passwords each make ${WRITES_A_DAY} writes`, puts === WRITES_A_DAY);
+    ok("every one of those tries was compared", compared === 200 * ATTEMPT_MAX);
+    ok("and every caller is locked out on the next try, stored or not", ninth === 200);
+    ok("past the ceiling the count returned is still the caller's own", last === ATTEMPT_MAX);
+
+    now = start + 86400000;
+    ok("the next day writes again", (await recordFailure(counted, "doc", req("192.0.2.1"))) === 1
+      && puts === WRITES_A_DAY + 1);
   } finally {
     Date.now = real;
   }

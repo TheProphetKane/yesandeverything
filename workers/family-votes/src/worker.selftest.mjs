@@ -74,6 +74,7 @@ function makeEnv(kv) {
   };
   env._box = box;
   const houseBox = new HouseMarks({ storage: new FakeStorage() });
+  env._house = houseBox;
   let hqueue = Promise.resolve();
   env.HOUSE = {
     idFromName: () => "house",
@@ -226,7 +227,7 @@ check("the house marks never reach the Thanksgiving vote", !("17-savoy-dr" in j.
 // The house search votes by name: each person's vote is kept on its own.
 {
   const env2 = makeEnv(new FakeKV());
-  const vpost = body => worker.fetch(new Request(hbase, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }), env2).then(async r => ({ status: r.status, j: await r.json() }));
+  const vpost = body => worker.fetch(new Request(hbase, { method: "POST", headers: { "content-type": "application/json", "cf-connecting-ip": "203.0.113.20" }, body: JSON.stringify(body) }), env2).then(async r => ({ status: r.status, j: await r.json() }));
   const vget = (who = "Kane") => worker.fetch(new Request(hbase, { headers: { "x-viewer-name": encodeURIComponent(who) } }), env2).then(r => r.json());
   const t = Date.now();
   let x = await vpost({ slug: "121-oak-valley-dr", mark: "view", name: "Kane", set: t });
@@ -248,7 +249,8 @@ check("the house marks never reach the Thanksgiving vote", !("17-savoy-dr" in j.
   const anon = await vget("");
   check("an anonymous read of the house marks carries no names and no per-person votes", !("votes" in anon) && anon.marks["223-destiny-ct"] === "view" && anon.log.every(e => !("name" in e) && !("why" in e)) && !/Kane|Jane|n:/.test(JSON.stringify(anon)));
   check("a reader not in the house log reads no names", !/Kane|Jane/.test(JSON.stringify(await vget("Stranger"))));
-  check("the log carries no address or device id", !JSON.stringify(j2.log).includes("device") && !JSON.stringify(j2).includes("203.0.113"));
+  const keptLog = [...(await env2._house.storage.list({ prefix: "log:" })).values()];
+  check("the log carries no address or device id, as sent or as stored", keptLog.length === 5 && !JSON.stringify([j2.log, keptLog]).includes("device") && !JSON.stringify([j2, keptLog]).includes("203.0.113"));
   await vpost({ slug: "513-kent-dr", mark: "no", device: "deviceDDDDDDDDDDDDDDDD", set: t });
   check("a device id sent with a vote is never stored or sent back", !JSON.stringify(await vget()).includes("deviceDDDD"));
   x = await vpost({ slug: "223-destiny-ct", mark: "view", name: "<script>" });
@@ -401,7 +403,10 @@ check("the house marks never reach the Thanksgiving vote", !("17-savoy-dr" in j.
   const p1 = x.j.board.pours[0];
   check("a reveal saves the name, brewery, style and who brought it", x.status === 200 && p1.revealed === true && p1.brewery === "Bramblewood Brewing" && p1.style === "Hazy IPA" && p1.provider === "Gannan");
   check("a revealed name loses control characters and stops at 80", p1.name.startsWith("Hop Goblin!") && p1.name.length === 80 && !/[\u0000-\u001f]/.test(p1.name));
-  x = await bpost({ op: "reveal", opId: id(), pid: "pourone1", name: "Hop Goblin", provider: "Zed" });
+  x = await bpost({ op: "reveal", opId: id(), pid: "pourone1", name: "Late Form" });
+  const stood = (await bget()).board.pours[0];
+  check("a second reveal is refused and leaves the first one's words", x.status === 400 && /already/.test(x.j.error) && stood.name === p1.name && stood.brewery === "Bramblewood Brewing" && stood.style === "Hazy IPA" && stood.provider === "Gannan");
+  x = await bpost({ op: "edit", opId: id(), pid: "pourone1", name: "Hop Goblin", provider: "Zed" });
   check("a provider who is not at the table is saved as nobody", x.j.board.pours[0].provider === "");
 
   x = await bpost({ op: "pour", opId: id(), pid: "pourtwo2" });
@@ -604,6 +609,15 @@ check("the house marks never reach the Thanksgiving vote", !("17-savoy-dr" in j.
   x = await ypost({ op: "ban", opId: id(), name: "Hop Goblin", brewery: "Bramblewood Brewing", style: "Hazy IPA", on: true, admin: k5 });
   lib = await yget("?view=library");
   check("a ban needs no DELETE, and a banned beer leaves the bring-back list", x.status === 200 && lib.marks.banned[hg].name === "Hop Goblin" && !lib.marks.bringBack[hg]);
+  // A ban clears every mark it matches through a blank brewery, on either side, and no other beer's.
+  for (const [marked, ban] of [["Bramblewood", ""], ["", "Bramblewood"]]) {
+    await ypost({ op: "bringback", opId: id(), name: "Princess Donut", brewery: marked, on: true });
+    await ypost({ op: "bringback", opId: id(), name: "Jane Smith", brewery: "", on: true });
+    x = await ypost({ op: "ban", opId: id(), name: "Princess Donut", brewery: ban, on: true, admin: k5 });
+    const left = (await yget("?view=library")).marks.bringBack;
+    check(`a ban with brewery "${ban}" clears a mark with brewery "${marked}" and leaves other beers`, x.status === 200 && !left[beerKey("Princess Donut", marked)] && !!left[beerKey("Jane Smith", "")]);
+    await ypost({ op: "ban", opId: id(), name: "Princess Donut", brewery: ban, on: false, admin: k5 });
+  }
   x = await ypost({ op: "stash-add", opId: id(), sid: "banned01", name: "hop  goblin", brewery: "Bramblewood Brewing Co." });
   check("a banned beer cannot go in the stash, and the answer says it is banned", x.status === 400 && /banned/.test(x.j.error));
   x = await ypost({ op: "stash-add", opId: id(), sid: "banned02", name: "Hop Goblin" });
@@ -661,7 +675,7 @@ check("the house marks never reach the Thanksgiving vote", !("17-savoy-dr" in j.
   const b6 = "https://yesandeverything.com" + BEER_ROUTE;
   let n6 = 0;
   const id = () => "livechg" + String(++n6).padStart(8, "0");
-  const post6 = (body, test) => worker.fetch(new Request(b6 + (test ? "?board=test" : ""), { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }), env6).then(async r => ({ status: r.status, j: await r.json() }));
+  const post6 = (body, test) => worker.fetch(new Request(b6 + (test ? "?board=test" : ""), { method: "POST", headers: { "content-type": "application/json", "cf-connecting-ip": "203.0.113.60" }, body: JSON.stringify(body) }), env6).then(async r => ({ status: r.status, j: await r.json() }));
   const get6 = (q, admin) => worker.fetch(new Request(b6 + (q || ""), admin ? { headers: { "x-beer-admin": admin } } : undefined), env6).then(r => r.json());
   await get6();
   const k6 = (await post6({ op: "admin-login", password: TEST_ADMIN_PASSWORD })).j.admin;
@@ -675,7 +689,7 @@ check("the house marks never reach the Thanksgiving vote", !("17-savoy-dr" in j.
   await post6({ op: "vote", opId: id(), pid: "livepour1", name: "Mike", v: "up", y: 2026, by: "Mike" });
   check("and hears the next one too", last(phoneB).board.pours[0].votes.Mike === "up" && phoneB.sent.length === 2);
   await post6({ op: "vote", opId: id(), pid: "livepour1", name: "Mike", v: "up", y: 2026 });
-  check("a change that changes nothing sends nothing", phoneB.sent.length === 3 || phoneB.sent.length === 2);
+  check("a repeated vote is sent again", phoneB.sent.length === 3);
   const r426 = await worker.fetch(new Request("https://yesandeverything.com" + BEER_LIVE_ROUTE), env6);
   check("the live address takes only a live connection", r426.status === 426);
   const jr = await get6("?view=journal", k6);
@@ -719,7 +733,7 @@ check("the house marks never reach the Thanksgiving vote", !("17-savoy-dr" in j.
   await slot.storage.put("copies", { day: "2026-01-01", n: BEER_COPY_WRITES });
   await slot.obj.alarm();
   check("and a new day starts a new count", puts() === atLimit + 4 && (await slot.storage.get("copies")).n === 2);
-  check("the journal and the snapshots carry no address", !JSON.stringify(jr).includes("203.0.113") && !(await kv6.get("goldens-guzzlers:live:latest")).includes("cf-connecting-ip"));
+  check("the journal and the snapshots carry no address", !JSON.stringify([jr, jr2]).includes("203.0.113") && !(await kv6.get("goldens-guzzlers:live:latest")).includes("203.0.113"));
 }
 
 // Secret ballots, and a photo of the can kept with its pour.

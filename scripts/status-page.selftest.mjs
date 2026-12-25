@@ -9,7 +9,7 @@
 // below the page title was a heading.
 //
 // A second pass the same day pinned what the cards say: tokens and dates by the Central day, the
-// milestone in the home page's words, a hash without a v, why a card is stale, and the roll-up
+// milestone as the home page trims it, a hash without a v, why a card is stale, and the roll-up
 // actions still waiting on somebody.
 //
 // A third pass that day pinned the requests: one timer and none while hidden, no second download
@@ -257,6 +257,27 @@ await group("milestones", async () => {
   };
   const p = await makePage((files) => { for (const id in cases) files[id].milestone = cases[id][0]; });
   for (const id in cases) check(meta(p, id, "milestone") === cases[id][1], id + " prints " + cases[id][1] + " (" + meta(p, id, "milestone") + ")");
+
+  // The home page prints the trimmed label alone. The comment on the page's copy once said the
+  // two pages print the same words, though this one adds an id and a status.
+  const updater = readFileSync(join(root, "scripts/update-project-pages.mjs"), "utf8");
+  const from = updater.indexOf("const mfmt = "), to = updater.indexOf("\n};", from);
+  check(from >= 0 && to > from, "the home page's milestone trim is where this test reads it");
+  const home = vm.runInNewContext("(() => {" + updater.slice(from, to + 3) + " return mfmt; })()");
+  for (const id of ["Gnosis", "Budget", "Apothecary", "Agents", "Chains", "Rising"]) {
+    const label = home(cases[id][0]);
+    check(label && cases[id][1].includes(label), id + " keeps the home page's trimmed label (" + label + ")");
+  }
+  check(home(cases.Rising[0]) === "Art Integration", "the home page prints no id and no status");
+  const note = /((?:  \/\/.*\n)+)  function fmtMilestone\(/.exec(code);
+  check(note && !/same words/.test(note[1]) && /\bid\b[\s\S]*\bstatus\b/.test(note[1].split("home page")[1] || ""), "the comment on the milestone names the id and the status this page adds");
+});
+
+await group("the way to the dashboard", async () => {
+  const crumb = /<div class="crumb">([\s\S]*?)<\/div>/.exec(markup);
+  check(crumb && /<a href="\/dashboard\/">dashboard<\/a>/.test(crumb[1]), "the top line links the dashboard");
+  const foot = /<footer class="page-foot">([\s\S]*?)<\/footer>/.exec(markup);
+  check(foot && /^\s*Status page at <code>yesandeverything\.com\/status\/<\/code>/.test(foot[1]) && !/dashboard/i.test(foot[1]), "the footer calls this the status page");
 });
 
 await group("versions", async () => {

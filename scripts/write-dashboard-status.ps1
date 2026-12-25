@@ -140,7 +140,9 @@ $payload = [ordered]@{
 if ($existing -and $existing.paused) { $payload.paused = $existing.paused }
 if ($existing -and $existing.retired) { $payload.retired = $existing.retired }
 
-$json = ($payload | ConvertTo-Json -Depth 6) -replace "`r`n", "`n"
+# Anything nested past the depth is written as flat text without an error, so the depth is far
+# past any block carried over above.
+$json = ($payload | ConvertTo-Json -Depth 30) -replace "`r`n", "`n"
 if (-not $json.EndsWith("`n")) { $json += "`n" }
 $tmp = "$JsonPath.tmp"
 [System.IO.File]::WriteAllText($tmp, $json, [System.Text.UTF8Encoding]::new($false))

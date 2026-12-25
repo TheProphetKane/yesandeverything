@@ -1617,12 +1617,12 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
   // and the usage file only grows, so the same bytes crossed the wire sixty
   // times an hour per tab whether or not anything had changed.
   //
-  // The browser's own cache cannot help here and should not: the cache-bust
-  // below defeats it deliberately, because the CDN edge will otherwise serve a
-  // stale file. Holding the tag in the page instead keeps both properties. The
-  // request is still unique and still no-store, so nothing between here and the
-  // worker can answer it from a cache, and the worker still decides whether
-  // anything changed rather than a timer deciding for it.
+  // A tag sent by the page to the Worker's host costs a permission request first, once a
+  // poll. The browser asks again with its own tag for free, so it does that wherever the
+  // Worker lets it hold the answer (performance-02). A Worker that answers no-store keeps the
+  // page's own tag, or each poll would download the whole feed. Either way the Worker is
+  // asked every time and decides whether anything changed. The site's own files always take
+  // the page's tag and a unique address, because the CDN edge will otherwise serve a stale one.
   /* (feeds:start) */
   var ETAGS = {};
   var LAST_BODY = {};
@@ -1636,12 +1636,15 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
     // page is fresh, and {cache:"no-store"} only governs the browser, not the
     // CDN edge. A unique query string per load forces a fresh fetch every time.
     var bust = (path.indexOf("?") < 0 ? "?" : "&") + "t=" + Date.now();
-    var opts = { cache: "no-store" };
+    var live = path.indexOf(DATA_API) === 0, byBrowser = live && !ETAGS[path];
+    var opts = { cache: byBrowser ? "no-cache" : "no-store" };
     if (ETAGS[path]) opts.headers = { "If-None-Match": ETAGS[path] };
     var stop = new AbortController();
     opts.signal = stop.signal;
     var limit = setTimeout(function () { stop.abort(); }, FETCH_LIMIT);
-    return fetch(path + bust, opts).then(function (r) {
+    return fetch(byBrowser ? path : path + bust, opts).then(function (r) {
+      var held = !live || /no-store/.test(r.headers.get("cache-control") || ""); // whose tag the next one takes
+      if (!held && (r.ok || r.status === 304)) delete ETAGS[path];
       // Nothing changed: the worker sent no body, and the one held here is the
       // answer. A 304 with nothing held is treated as a miss rather than as an
       // empty payload, which would render zeroes over good data.
@@ -1651,7 +1654,7 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
       if (!r.ok) return null;
       var tag = r.headers.get("etag");
       return r.json().then(function (j) {
-        if (tag && j != null) { ETAGS[path] = tag; LAST_BODY[path] = j; }
+        if (held && tag && j != null) { ETAGS[path] = tag; LAST_BODY[path] = j; }
         return j;
       });
     }).catch(function () { return null; }).then(function (j) {
@@ -1665,7 +1668,10 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
   // the site if the Worker is ever unreachable, and name the feed in `copies`, because that file
   // can be hours older than what the board already holds.
   var DATA_API = "https://usage.yesandeverything.com";
+  // The published queue feed answers private and has nothing else to say, so one load asks once.
+  var PRIVATE_QUEUE = null;
   function fetchData(name, copies) {
+    if (name === "queue" && PRIVATE_QUEUE) return Promise.resolve(PRIVATE_QUEUE);
     return fetchJson(DATA_API + "/" + name + ".json").then(function (j) {
       // A feed can answer {"private":true}: the queue data was pulled off every public
       // surface on 2026-08-19 and the endpoint now says so rather than 404ing. That is a
@@ -1676,7 +1682,10 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
       // The local copy only exists when the dashboard is opened from the working tree.
       // Asking the deployed site for it would 404 once a minute forever for a file that
       // is gitignored on purpose, so the fallback is scoped to a local origin.
-      if (j != null && j.private && location.hostname !== "localhost" && location.hostname !== "127.0.0.1" && location.protocol !== "file:") return j;
+      if (j != null && j.private && location.hostname !== "localhost" && location.hostname !== "127.0.0.1" && location.protocol !== "file:") {
+        if (name === "queue") PRIVATE_QUEUE = j;
+        return j;
+      }
       return fetchJson("data/" + name + ".json").then(function (local) {
         if (j == null && local != null) copies[name] = true;
         return local != null ? local : j;
@@ -1978,6 +1987,15 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
     return { short: bits.join(" · "), full: full.join(". ") };
   }
   function coreUnit() { return VIEW === "cost" ? "EST COST TODAY" : VIEW === "cache" ? "CACHE TODAY" : VIEW === "health" ? "FINDINGS OPEN" : "TOKENS TODAY"; }
+  // The number in the middle of the core. A withheld project sends no daily rows, so its day is a
+  // word and not a zero. Its open findings are published, so the health view counts them.
+  function coreCentre(value, fmt) {
+    var n = CORE.centerT;
+    if (VIEW === "health" || !isWithheld(FILTER)) { countUp(n, value, fmt, ""); return; }
+    n.__cuRun = (n.__cuRun || 0) + 1; // or a count still running writes over the word
+    n.__cu = null;
+    n.textContent = "private";
+  }
   function updateCoreFocus() {
     var rows = CORE.rows;
     var fmt = VIEW === "cost" ? fmtUSD : fmtTok;
@@ -1988,7 +2006,7 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
       a.main.setAttribute("opacity", dim ? 0.14 : 0.9);
       a.subs.forEach(function (s2) { s2.setAttribute("opacity", dim ? 0.1 : 0.7); });
     });
-    if (CORE.centerT) countUp(CORE.centerT, FILTER === "ALL" ? sum : focusSum, fmt, "");
+    if (CORE.centerT) coreCentre(FILTER === "ALL" ? sum : focusSum, fmt);
     if (CORE.centerL) {
       CORE.centerL.textContent = (FILTER === "ALL" ? "" : metaFor(FILTER).tag.toUpperCase() + " ") + coreUnit();
     }
@@ -2072,7 +2090,7 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
     svg.appendChild(centerL);
     box.appendChild(svg);
     CORE.centerT = centerT; CORE.centerL = centerL;
-    countUp(centerT, FILTER === "ALL" ? sum : focusSum, fmt, "");
+    coreCentre(FILTER === "ALL" ? sum : focusSum, fmt);
     coreLegend(rows, sum);
   }
 
@@ -2080,9 +2098,9 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
   // A project's name is drawn in the text colour beside a square of its own colour: several of
   // the project colours are too dark to read as text. The page's font is fixed-width, so the
   // name's length places the square.
-  function nameSwatch(hue, x, y, name, size, faint) {
+  function nameSwatch(hue, x, y, name, size) {
     var side = size * 0.55;
-    return svgEl("rect", { x: x - name.length * size * 0.3 - side - 4, y: y - side - size * 0.08, width: side, height: side, rx: 1.5, fill: hue, opacity: faint ? 0.3 : 1 });
+    return svgEl("rect", { x: x - name.length * size * 0.3 - side - 4, y: y - side - size * 0.08, width: side, height: side, rx: 1.5, fill: hue });
   }
   function radarVals(statuses) {
     var axes = PROJECTS.filter(function (p) { return p.id !== "Everything" && !p.usageOnly; });
@@ -2109,7 +2127,17 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
     var half = String(value).length * 9 * 0.3 + 1, reach = name.length * 10 * 0.3;
     return Math.abs(vy - ny) < 9 && vx + half > nx - reach - 9.5 && vx - half < nx + reach;
   }
+  // The choice on a radar: every other project's point and swatch fade, and the chosen point grows.
+  function radarFocus(marks, scale) {
+    marks.forEach(function (m) {
+      var on = inFilter(m.id);
+      m.swatch.setAttribute("opacity", on ? 1 : 0.3);
+      m.dot.setAttribute("opacity", on ? 1 : 0.3);
+      m.dot.setAttribute("r", (on && FILTER !== "ALL" ? 4 : 2.6) * scale);
+    });
+  }
   function radarSvg(statuses, size, labelMode) {
+    var marks = [];
     var rv = radarVals(statuses);
     var axes = rv.axes, vals = rv.vals;
     var MX = size * 0.16, MY = size * 0.08;
@@ -2131,7 +2159,8 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
         x: ltX, y: ltY, "text-anchor": "middle", "font-size": ltSize, "font-family": "inherit", fill: "#a4aeba", class: "blabel-svg"
       });
       lt.textContent = labelMode === "big" ? (p.tag + " · " + (vals[i] || "?") + "%") : p.tag;
-      svg.appendChild(nameSwatch(p.hue, ltX, ltY, lt.textContent, ltSize, !inFilter(p.id)));
+      marks.push({ id: p.id, swatch: nameSwatch(p.hue, ltX, ltY, lt.textContent, ltSize) });
+      svg.appendChild(marks[i].swatch);
       svg.appendChild(lt);
     });
     if (rv.haveHealth) {
@@ -2183,9 +2212,9 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
       if (vals[i]) { mean += vals[i]; nvals++; }
       var dot = svgEl("circle", {
         cx: CX + Math.cos(a) * R * f, cy: CY + Math.sin(a) * R * f,
-        r: (inFilter(p.id) && FILTER !== "ALL" ? 4 : 2.6) * (labelMode === "big" ? 1.4 : 1),
-        fill: p.hue, opacity: inFilter(p.id) ? 1 : 0.3
+        fill: p.hue
       });
+      marks[i].dot = dot;
       dot.appendChild(svgEl("title"));
       dot.lastChild.textContent = p.tag + " " + (vals[i] || "?") + "% complete" + (rv.health[i] ? ", health " + rv.health[i] : "");
       svg.appendChild(dot);
@@ -2212,13 +2241,16 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
       mt.appendChild(ti);
       svg.appendChild(mt);
     }
-    return { svg: svg, haveCompletion: rv.haveCompletion, haveHealth: rv.haveHealth };
+    radarFocus(marks, labelMode === "big" ? 1.4 : 1);
+    return { svg: svg, marks: marks, haveCompletion: rv.haveCompletion, haveHealth: rv.haveHealth };
   }
+  var RADAR_MARKS = []; // the small radar's, so a wheel move marks it without drawing it again
   function renderRadar(statuses) {
     var box = $("radar"), legend = $("radar-legend");
     box.innerHTML = ""; legend.innerHTML = "";
     var r = radarSvg(statuses, 300, "small");
     box.appendChild(r.svg);
+    RADAR_MARKS = r.marks;
     var l1 = el("span", { title: "owner-anchored percent to done, conditions in each repo's .project-context.json" });
     var sw1 = el("span", { className: "sw" }); sw1.style.background = "#ff66ff";
     l1.appendChild(sw1); l1.appendChild(txt(r.haveCompletion ? "complete" : "complete (approximated)"));
@@ -2321,7 +2353,8 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
         c.style.background = lensColor(v);
         c.style.height = "22px";
         c.title = p.tag + " · " + L[1] + ": " + (v == null ? "not scored" : v);
-        if (v != null) c.addEventListener("click", function () { closeOverlay(); jumpTo(CYCLE.indexOf(p.id)); });
+        var at = CYCLE.indexOf(p.id); // below zero for a retired project, which has no slot
+        if (v != null && at >= 0) c.addEventListener("click", function () { closeOverlay(); jumpTo(at); });
         grid.appendChild(c);
       });
     });
@@ -2434,8 +2467,9 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
       wrap.appendChild(empty);
       return wrap;
     }
-    var maxOpen = 1;
-    rows.forEach(function (r) { maxOpen = Math.max(maxOpen, r.open); });
+    var peakOpen = 0;
+    rows.forEach(function (r) { peakOpen = Math.max(peakOpen, r.open); });
+    var maxOpen = Math.max(1, peakOpen); // the scale's floor, never printed
     var n = rows.length;
     var step = n > 1 ? W / (n - 1) : 0;
     var svg = svgEl("svg", { viewBox: "0 0 " + W + " " + H, preserveAspectRatio: "none", role: "img" });
@@ -2477,10 +2511,10 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
     if (last.health != null) bits.push("health " + Math.round(last.health));
     if (last.oldest) bits.push("oldest " + last.oldest + "d");
     if (last.audit) bits.push(last.audit + " from the nightly audit");
-    svg.setAttribute("aria-label", "health history for " + metaFor(projId).displayName + ", " + rows.length + " days, latest " + last.d + ": " + bits.join(", ") + "; peak " + maxOpen + " open");
+    svg.setAttribute("aria-label", "health history for " + metaFor(projId).displayName + ", " + rows.length + " days, latest " + last.d + ": " + bits.join(", ") + "; peak " + peakOpen + " open");
     var axis = el("div", { className: "axis-note" });
     axis.appendChild(el("span", { text: bits.join(" \u00b7 "), title: "the newest row in the ledger" }));
-    axis.appendChild(el("span", { text: "peak " + maxOpen + " open", title: "the open-findings curve is scaled to its own busiest day" }));
+    axis.appendChild(el("span", { text: "peak " + peakOpen + " open", title: "the open-findings curve is scaled to its own busiest day" }));
     var edge = el("span", { title: "one row per day, appended by the collector; the ledger starts 2026-08-24" });
     edge.appendChild(tableButton(projId, ["day", "open", "closed", "health"], function () {
       return rows.slice().reverse().map(function (r) { return [r.d, String(r.open), String(r.closed), r.health == null ? "none" : String(Math.round(r.health))]; });
@@ -2537,7 +2571,9 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
     // working faster would fix). Both breakdowns are still in the tooltip.
     function gainVal(r) { return (r.cacheEff && r.cacheEff.gainUsd) || 0; }
     function lossVal(r) { return r.cacheEff ? ((r.cacheEff.ttlLossUsd || 0) + (r.cacheEff.switchLossUsd || 0)) : 0; }
-    var maxGain = 1, maxLoss = 1;
+    var maxGain = 1;
+    // The words print these. maxCost and maxGain start at one dollar as the floor of a scale.
+    var peakCost = 0, peakGain = 0, peakLoss = 0;
     // Set by the flow branch below and read by the side labels: the worst loss-as-share-of-
     // saving day in view (what the red bars are scaled to) and the first day that has any
     // cache-efficiency data at all (nothing is drawn to the left of it).
@@ -2565,13 +2601,15 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
       maxUp = Math.max(maxUp, upVal(rec));
       maxDown = Math.max(maxDown, dnVal(rec));
       maxCost = Math.max(maxCost, rec.cost);
+      peakCost = Math.max(peakCost, rec.cost);
       // Gain and loss get INDEPENDENT scales, each to its own peak (Kane's standing rule
       // for this chart: "relative to their norm, not to each other"). A shared scale was
       // tried first and failed: loss runs 1.7-8.6% of gain on a normal day, so the two
       // curves sat within ~2% of each other and read as one line. Same reason "in" and
       // "out" above are scaled independently.
       maxGain = Math.max(maxGain, gainVal(rec));
-      maxLoss = Math.max(maxLoss, lossVal(rec));
+      peakGain = Math.max(peakGain, gainVal(rec));
+      peakLoss = Math.max(peakLoss, lossVal(rec));
       // The sums count what the day's figure counts: uncached input, cache reads and writes,
       // and output. Input and output alone left out cache reads, so a week read smaller than
       // one day. An estimated day is already folded into input and output above.
@@ -2778,14 +2816,14 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
     if (isFlow && ceStart >= 0) {
       var fromTxt = days[ceStart] ? days[ceStart].d : "";
       var sinceTxt = ceStart > 0 ? " Measured from " + fromTxt + "; nothing is drawn before that, because nothing was classified before that." : "";
-      plot.appendChild(el("span", { className: "side-label gain", text: "cache saved", title: "Dollars actually saved by cache reads that day, filled area, true scale, peak " + fmtUSD(maxGain) + "/day." + sinceTxt }));
-      plot.appendChild(el("span", { className: "side-label loss", text: "re-cache lost · share", title: "A share, NOT dollars: the line is that day's wasted rebuild spend as a share of that day's saving, scaled to the worst day in view (" + (100 * maxShare).toFixed(2) + "%). Wasted means a cache write that should have been a read: idle past the one-hour or five-minute expiry, or a mid-session model or effort switch. A high red line under a shallow green day is a bad cache day. Dollars are deliberately not used here, because the waste is a near-constant fraction of the saving, so a dollar line just retraces the green one. Real peak " + fmtUSD(maxLoss) + "/day. Hover any day for the true dollar figures." + sinceTxt }));
+      plot.appendChild(el("span", { className: "side-label gain", text: "cache saved", title: "Dollars actually saved by cache reads that day, filled area, true scale, peak " + fmtUSD(peakGain) + "/day." + sinceTxt }));
+      plot.appendChild(el("span", { className: "side-label loss", text: "re-cache lost · share", title: "A share, NOT dollars: the line is that day's wasted rebuild spend as a share of that day's saving, scaled to the worst day in view (" + (100 * maxShare).toFixed(2) + "%). Wasted means a cache write that should have been a read: idle past the one-hour or five-minute expiry, or a mid-session model or effort switch. A high red line under a shallow green day is a bad cache day. Dollars are deliberately not used here, because the waste is a near-constant fraction of the saving, so a dollar line just retraces the green one. Real peak " + fmtUSD(peakLoss) + "/day. Hover any day for the true dollar figures." + sinceTxt }));
     }
     plot.appendChild(svg);
     wrap.appendChild(plot);
     var axis = el("div", { className: "axis-note" }), fmtSum = VIEW === "cost" ? fmtUSD : fmtTok;
     axis.appendChild(el("span", { text: "7d " + fmtSum(sum7) + " · 30d " + fmtSum(sum30), title: VIEW === "cost" ? TIPS.sumsCost : TIPS.sums }));
-    axis.appendChild(el("span", { text: VIEW === "cost" ? ("peak " + fmtUSD(maxCost) + "/day") : (labelUp + " ≤" + fmtTok(maxUp) + " · " + labelDn + " ≤" + fmtTok(maxDown)), title: "each side is scaled to its own busiest day" }));
+    axis.appendChild(el("span", { text: VIEW === "cost" ? ("peak " + fmtUSD(peakCost) + "/day") : (labelUp + " ≤" + fmtTok(maxUp) + " · " + labelDn + " ≤" + fmtTok(maxDown)), title: "each side is scaled to its own busiest day" }));
     var edge = el("span", { title: "right edge is today" });
     edge.appendChild(tableButton(projId, ["day", "in", "out", "cached", "cost"], function () {
       return days.slice().reverse().map(function (r) { return [r.d, fmtTok(totalIn(r)), fmtTok(r.output), fmtTok(r.cacheRead + r.cacheWrite), fmtUSD(r.cost)]; });
@@ -3244,7 +3282,6 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
     ov.hidden = true;
     $("glass-body").innerHTML = "";
     document.body.style.overflow = "";
-    hoverHold = false;
     $("app").inert = false; // before the focus call: an inert element refuses it
     if (lastFocus && lastFocus.isConnected) lastFocus.focus(); else $("main").focus();
   }
@@ -3258,10 +3295,18 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
     body.appendChild(node);
     $("overlay").hidden = false;
     document.body.style.overflow = "hidden";
-    hoverHold = true;
     $("glass-close").focus();
   }
   /* (overlay:end) */
+  // A dialog's row that closes it and turns the wheel to a project. A retired project has no slot
+  // on the wheel, so its row stays plain.
+  function spotlightRow(row, cls, pid, name) {
+    var at = CYCLE.indexOf(pid);
+    if (at < 0) return;
+    row.classList.add(cls);
+    row.title = "spotlight " + name;
+    activatable(row, function () { closeOverlay(); jumpTo(at); });
+  }
   function listRowHead(p, countText) {
     var d = el("span", { className: "kdot" }); d.style.background = p.hue; d.style.boxShadow = "0 0 8px " + p.hue + "66";
     var head = el("div", { className: "list-row-head" }, [d, el("span", { className: "list-pj", text: p.tag })]);
@@ -3617,9 +3662,7 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
       if (st && st.lastReleaseAt) bits.push("pushed " + fmtAgo(st.lastReleaseAt));
       var row = keyRow(r.hue, metaFor(r.id).displayName, sum > 0 ? r.val / sum : 0, fmt(r.val), bits);
       row.style.animationDelay = (0.08 + i * 0.05) + "s";
-      row.classList.add("kr-link");
-      row.title = "spotlight " + metaFor(r.id).displayName;
-      (function (pid) { activatable(row, function () { closeOverlay(); jumpTo(CYCLE.indexOf(pid)); }); })(r.id);
+      spotlightRow(row, "kr-link", r.id, metaFor(r.id).displayName);
       keys.appendChild(row);
     });
     if (!rows.length) keys.appendChild(el("div", { text: VIEW === "health" ? "no open findings" : "nothing burned yet today" }));
@@ -3682,9 +3725,7 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
         bits,
         pct != null ? completionColor(pct) : p.hue);
       row.style.animationDelay = (0.08 + i * 0.05) + "s";
-      row.classList.add("kr-link");
-      row.title = "spotlight " + p.displayName;
-      (function (pid) { activatable(row, function () { closeOverlay(); jumpTo(CYCLE.indexOf(pid)); }); })(p.id);
+      spotlightRow(row, "kr-link", p.id, p.displayName);
       keys.appendChild(row);
     });
     split.appendChild(keys);
@@ -3885,10 +3926,9 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
     items.sort(function (a, b) { return b.t - a.t; });
     var box = el("div");
     items.forEach(function (it, i) {
-      var r = el("div", { className: "rel-row rel-link" });
+      var r = el("div", { className: "rel-row" });
       r.style.animationDelay = (i * 0.05) + "s";
-      r.title = "spotlight " + it.id;
-      (function (pid) { activatable(r, function () { closeOverlay(); jumpTo(CYCLE.indexOf(pid)); }); })(it.pid);
+      spotlightRow(r, "rel-link", it.pid, it.id);
       r.appendChild(el("span", { className: "rid", text: it.id }));
       r.appendChild(el("span", { className: "rv", text: verText(it.v) }));
       r.appendChild(el("span", { className: "rmsg", text: it.msg }));
@@ -3994,7 +4034,8 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
     var name = el("h2", { className: "name", tabindex: "-1" });
     var pdot = el("span", { className: "pdot" + (today.tok > 0 ? " hot" : "") });
     pdot.style.background = m.hue; pdot.style.boxShadow = "0 0 10px " + m.hue + "88";
-    pdot.title = today.tok > 0 ? "tokens burned today: active" : "no tokens today: quiet";
+    var heldHere = !isAll && isWithheld(id);
+    pdot.title = heldHere ? "daily figures withheld from the public feed" : today.tok > 0 ? "tokens burned today: active" : "no tokens today: quiet";
     name.appendChild(pdot);
     name.appendChild(txt(m.displayName));
     if (status && status.version) name.appendChild(el("span", { className: "ver", text: verText(status.version), title: "current released version" }));
@@ -4028,7 +4069,6 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
     var ul = el("div", { className: "usage-line", title: bfI
       ? "today's burn + lifetime incl. ~" + fmtTok(bfI.estTokens) + " / ~" + fmtUSD(bfI.estCostUSD) + " estimated from pre-log commits"
       : "today's burn and the all-time totals" });
-    var heldHere = !isAll && isWithheld(id);
     ul.appendChild(txt("today "));
     if (heldHere) {
       ul.appendChild(el("b", { text: "private", title: "daily figures are withheld from the public feed; the all-time total still counts them" }));
@@ -4292,8 +4332,8 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
     var todayK = dayKey(0);
     var sub = el("div", { className: "msub" });
     var todayCost = byDay[todayK] ? byDay[todayK].costUSD : 0;
-    sub.appendChild(txt("today "));
-    sub.appendChild(el("span", { className: "cost", text: fmtUSD(todayCost) }));
+    sub.appendChild(txt(isWithheld(id) ? "today private" : "today "));
+    if (!isWithheld(id)) sub.appendChild(el("span", { className: "cost", text: fmtUSD(todayCost) }));
     if (st && st.completion) sub.appendChild(txt(" · " + st.completion.pct + "% done"));
     var qm = queuedFor(id); if (qm != null) sub.appendChild(txt(" · " + qm + " queued"));
     if (id === "ALL") sub.appendChild(txt(" · portfolio view"));
@@ -4466,8 +4506,11 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
     updateDots();
     updateStrip();
     renderTotals(LAST.usage, LAST.statuses);
+    bandNums();
     renderCore(LAST.usage, true);
-    // ticker and radar are selection-independent on purpose: they never move
+    renderLensGrid();
+    radarFocus(RADAR_MARKS, 1);
+    // the ticker is selection-independent on purpose, and the radar changes its marks and never moves
   }
   /* (wheel-move:start) Focus that stood in the outgoing card goes to the new card's name; focus
      anywhere else on the board stays there. */
@@ -4548,7 +4591,7 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
   function resetAuto() {
     if (autoTimer) { clearInterval(autoTimer); autoTimer = null; }
     if (AUTO !== "off" && !REDUCED) {
-      autoTimer = setInterval(function () { if (!hoverHold && !spinning) advance(1); }, AUTO_MS[AUTO]);
+      autoTimer = setInterval(function () { if (!hoverHold && !spinning && $("overlay").hidden) advance(1); }, AUTO_MS[AUTO]);
     }
     var b = $("auto-btn");
     b.textContent = "auto: " + AUTO;

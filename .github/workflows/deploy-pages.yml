@@ -38,17 +38,17 @@ jobs:
         # Mirrors the local push-time guards in scripts/push-to-github.ps1 and
         # scripts/check-status-json.ps1 so a push that bypassed those scripts
         # (raw git push, a different script) still can't ship a truncated
-        # index.html, a broken CNAME, or a corrupt status/data/*.json.
+        # page, a broken CNAME, or a corrupt status/data/*.json.
         shell: pwsh
         run: |
           & ./scripts/check-status-json.ps1
           if ($LASTEXITCODE -ne 0) { exit 1 }
 
-          $indexTail = ((Get-Content index.html -Tail 3) -join "`n").TrimEnd()
-          if (-not $indexTail.EndsWith("</html>")) {
-            Write-Host "INTEGRITY FAIL: index.html does not end with </html>." -ForegroundColor Red
-            exit 1
-          }
+          $pages = @(git -c core.quotepath=off ls-files "*.html")
+          if ($LASTEXITCODE -ne 0 -or $pages.Count -eq 0) { Write-Host "INTEGRITY FAIL: git listed no page to check." -ForegroundColor Red; exit 1 }
+          $cut = @($pages | Where-Object { -not [System.IO.File]::ReadAllText((Join-Path (Get-Location) $_)).TrimEnd().EndsWith("</html>", [System.StringComparison]::Ordinal) })
+          foreach ($page in $cut) { Write-Host "INTEGRITY FAIL: $page does not end with </html>." -ForegroundColor Red }
+          if ($cut.Count -gt 0) { exit 1 }
 
           $cname = (Get-Content CNAME -Raw).Trim()
           if ($cname -ne "yesandeverything.com") {
@@ -93,8 +93,8 @@ jobs:
         # script, and on a script file inside a public folder.
         run: node scripts/stage-site.mjs _site
       - name: Drop whole-line comments from the two large pages
-        # The one place a served page differs from the committed one. A page that fails any
-        # of the script's own checks is served as committed.
+        # The one place a served page differs from the committed one. A page the script cannot
+        # strip safely is served as committed; one that was committed broken stops the deploy.
         run: node scripts/strip-page-comments.mjs _site
       - name: Name the commit this artifact was built from
         # scripts/check-live-build.mjs reads it after a release: Pages keeps serving the
