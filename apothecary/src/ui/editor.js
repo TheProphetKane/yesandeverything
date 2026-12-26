@@ -806,17 +806,15 @@ export function mountEditor(root, ctx) {
     }
   });
 
-  // Reset keeps the label it cleared in memory and offers it back from the
-  // status line. The offer lasts until the next edit, another status message,
-  // or UNDO_RESET_MS, whichever comes first.
-  const UNDO_RESET_MS = 30000;
+  // Reset and Load both keep the label they replaced in memory and offer it
+  // back from the status line. The offer lasts until the next edit, another
+  // status message, or UNDO_MS, whichever comes first. ctx.onUndoReset puts
+  // the kept label back for either.
+  const UNDO_MS = 30000;
   let dropUndo = null;
-  resetBtn.addEventListener('click', async () => {
-    const ok = await askConfirm('Reset all fields to defaults? The status line offers an Undo right after.', { confirmLabel: 'Reset', danger: true });
-    if (!ok) return;
+  function offerUndo(message, before, focusAfter) {
     if (dropUndo) dropUndo();
-    const before = ctx.onReset();
-    statusMsg.textContent = 'Fields reset to defaults.';
+    statusMsg.textContent = message;
     statusMsg.className = 'status-msg ok';
     if (!before || typeof ctx.onUndoReset !== 'function') return;
     const undo = document.createElement('button');
@@ -825,7 +823,7 @@ export function mountEditor(root, ctx) {
     undo.textContent = 'Undo';
     statusMsg.append(' ', undo);
     let unsubscribe = null;
-    const timer = setTimeout(() => dropUndo && dropUndo(), UNDO_RESET_MS);
+    const timer = setTimeout(() => dropUndo && dropUndo(), UNDO_MS);
     dropUndo = () => {
       clearTimeout(timer);
       if (unsubscribe) unsubscribe();
@@ -837,12 +835,28 @@ export function mountEditor(root, ctx) {
       ctx.onUndoReset(before);
       statusMsg.textContent = 'Label restored.';
       statusMsg.className = 'status-msg ok';
-      resetBtn.focus();
+      focusAfter();
     });
-    const resetTo = state.get();
+    const offeredAt = state.get();
     unsubscribe = state.subscribe((s) => {
-      if (labelUnchanged(resetTo, s)) return;
+      if (labelUnchanged(offeredAt, s)) return;
       if (dropUndo) dropUndo();
+    });
+  }
+  resetBtn.addEventListener('click', async () => {
+    const ok = await askConfirm('Reset all fields to defaults? The status line offers an Undo right after.', { confirmLabel: 'Reset', danger: true });
+    if (!ok) return;
+    if (dropUndo) dropUndo();
+    const before = ctx.onReset();
+    offerUndo('Fields reset to defaults.', before, () => resetBtn.focus());
+  });
+  // The saved-labels panel loaded a label over this one (main.js sends the
+  // label it replaced). The Undo puts that one back.
+  document.addEventListener('yaa:label-loaded', (e) => {
+    const { before, name } = (e && e.detail) || {};
+    offerUndo(name ? `Loaded "${name}".` : 'Label loaded.', before, () => {
+      statusMsg.tabIndex = -1;
+      statusMsg.focus();
     });
   });
 

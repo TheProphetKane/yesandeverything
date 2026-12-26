@@ -193,6 +193,9 @@ async function main() {
     listSaved, saveLabel, loadLabel, deleteLabel, duplicateLabel, renameLabel,
     normalize: (snap) => normalizeState(snap, migrateCtx),
     mergeLayoutPresets: migrateMod.mergeLayoutPresets,
+    // The editor's status line offers the replaced label back (editor.js).
+    onLoaded: (before, name) => document.dispatchEvent(
+      new CustomEvent('yaa:label-loaded', { detail: { before, name } })),
   });
 
   mountEditor(document.querySelector('[data-editor]'), {
@@ -230,7 +233,7 @@ async function main() {
       state.set({ ...defaultState(TEMPLATES, DEFAULT_TEMPLATE_ID, herbDB), layoutPresets: presets });
       return before;
     },
-    // Puts the pre-reset label back. Presets saved since the reset stay,
+    // Puts the label a Reset or a Load replaced back. Presets saved since the reset stay,
     // and the autosave writes the restored label back to storage.
     onUndoReset: (before) => {
       if (!before || typeof before !== 'object') return;

@@ -33,6 +33,7 @@ export function mountSavedLabels(root, state, ctx) {
     listSaved, saveLabel, loadLabel, deleteLabel, duplicateLabel, renameLabel,
     normalize = (s) => s,
     mergeLayoutPresets = (cur) => cur,
+    onLoaded = () => {},
   } = ctx;
   root.innerHTML = `
     <div class="saved-panel">
@@ -110,10 +111,14 @@ export function mountSavedLabels(root, state, ctx) {
       // should keep its original bytes until the user explicitly re-saves.
       // The layout presets are the person's, not the label's, so the current
       // list stays and the snapshot can only add to it.
+      // The label it replaces goes to onLoaded, so the status line can offer
+      // it back with an Undo.
       if (entry) {
+        const before = structuredClone(state.get());
         const next = normalize(structuredClone(entry.state));
         next.layoutPresets = mergeLayoutPresets(state.get().layoutPresets, next.layoutPresets);
         state.set(next);
+        onLoaded(before, entry.name);
       }
     } else if (act === 'duplicate') {
       const copy = duplicateLabel(id);
