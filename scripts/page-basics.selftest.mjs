@@ -79,6 +79,18 @@ for (const box of [".scrollprog", ".totop", ".cmdk", ".bg-canvas"]) {
   else if (!/display:\s*none !important/.test(onPaper(box))) fail("index.html", "the fixed " + box + " box prints on every sheet");
 }
 
+// A sheet of paper is narrower than 768px, so the phone rules at the foot of the sheet apply on paper
+// too, and they mark their card backgrounds important. A card's print rule holds only when it is
+// important and named from html, which outranks them. A browser leaves backgrounds off unless asked,
+// so every word on paper is black. The filter row goes with the list it filters, which stays off paper.
+for (const card of [".window", ".about-card"])
+  if (!/background:\s*none !important/.test(onPaper("html " + card)))
+    fail("index.html", "the " + card + " card prints with its dark screen background");
+if (!/(?:^|[;\s])color:\s*black !important/.test(onPaper("body *")))
+  fail("index.html", "light screen text prints on white when the browser leaves backgrounds off");
+if (!/display:\s*none !important/.test(onPaper(".filters")))
+  fail("index.html", "the filter row prints above a list that stays off paper");
+
 // The status page is the page of cards. The dashboard is another page, at /dashboard/.
 const statusPage = read("status/index.html");
 const statusSays = /<meta name="description" content="([^"]*)"/.exec(statusPage);
