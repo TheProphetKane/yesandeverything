@@ -32,7 +32,7 @@ The permit comes first, and the city takes 5 to 7 business days to approve one, 
 
 ## First trip: the shelves and the framing
 
-One trip to the O'Fallon Lowe's buys the bin room shelves and this room's framing, about $750 to $780: $375.68 for the shelves and $370 to $410 for the framing. The family owns every tool. The shelves are furniture and can go up right away. The framing waits for the permit.
+One trip to the O'Fallon Lowe's buys the bin room shelves and this room's framing, about $740 to $780: $369.70 for the shelves and $370 to $410 for the framing. The family owns every tool. The shelves are furniture and can go up right away. The framing waits for the permit.
 
 | Item | Quantity | Each | Total | For |
 |---|---|---|---|---|
@@ -45,7 +45,6 @@ One trip to the O'Fallon Lowe's buys the bin room shelves and this room's framin
 | #10 x 2-1/2 inch exterior wood screws, 365 to the box | 2 boxes | $29.98 | $59.96 | Shelves |
 | #8 x 1-5/8 inch deck screws, 160 to the box | 1 box | $9.98 | $9.98 | Box shelf boards |
 | Furniture wall straps, 2 to the pack | 3 packs | $12.52 | $37.56 | Shelves |
-| 3/16 by 1-3/4 inch concrete screw anchors, 8 to the pack | 1 pack | $5.98 | $5.98 | Shelf straps |
 | Sill seal foam, 3.5-inch | 1 roll | | $8 to $13 | This room's bottom plates, estimate |
 | Pins and loads for the powder-actuated nailer, 100 each | | | $25 to $35 | This room's bottom plates, estimate |
 | Framing nails or 3-inch screws | | | $30 to $50 | This room's walls, estimate |

@@ -166,18 +166,19 @@ STYLE = """
 }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
-html { -webkit-text-size-adjust: 100%; }
+html { -webkit-text-size-adjust: 100%; scroll-padding-top: 4.5rem; }
 body { margin: 0; background: var(--bg); color: var(--ink); font-family: var(--font-body); font-size: 1rem; line-height: 1.55; }
 .wrap { max-width: 1180px; margin: 0 auto; padding: 1.75rem max(16px, 2.5vw) 4rem; display: grid; gap: 1.4rem; }
 h1, h2, h3 { font-family: var(--font-display); margin: 0; line-height: 1.15; text-wrap: balance; }
 h1 { font-size: clamp(1.9rem, 5vw, 2.9rem); font-weight: 800; }
-h2 { font-size: 1.45rem; font-weight: 800; margin-top: 1.4rem; padding-bottom: 0.35rem; border-bottom: 2px solid var(--line); scroll-margin-top: 1rem; }
+h2 { font-size: 1.45rem; font-weight: 800; margin-top: 1.4rem; padding-bottom: 0.35rem; border-bottom: 2px solid var(--line); }
 h3 { font-size: 1.1rem; font-weight: 700; }
 p { margin: 0; max-width: 80ch; }
 a { color: var(--sea); text-underline-offset: 3px; }
 a:focus-visible, button:focus-visible { outline: 3px solid var(--rose); outline-offset: 2px; border-radius: 6px; }
 header { display: grid; gap: 0.55rem; }
-.site-nav { position: sticky; top: 0; z-index: 4; display: flex; flex-wrap: wrap; gap: 0.4rem; padding: 0.55rem 0; background: var(--bg); border-bottom: 1px solid var(--line); }
+.site-nav { position: sticky; top: 0; z-index: 4; display: flex; flex-wrap: nowrap; overflow-x: auto; gap: 0.4rem; margin: 0 -5px; padding: 0.55rem 5px; background: var(--bg); border-bottom: 1px solid var(--line); }
+.site-nav > * { flex-shrink: 0; white-space: nowrap; }
 .site-nav a { font-family: var(--font-data); font-size: 0.85rem; font-weight: 700; padding: 0.35rem 0.8rem; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); color: var(--ink); text-decoration: none; }
 .site-nav a:hover { border-color: var(--sea); color: var(--sea); }
 .site-nav a[aria-current="page"] { background: var(--sea-soft); border-color: var(--sea); color: var(--sea); }
@@ -199,6 +200,7 @@ table.t-facts td.c-fact { min-width: 24rem; }
 ul { margin: 0; padding-left: 1.2rem; max-width: 80ch; display: grid; gap: 0.35rem; }
 button.switch { font: inherit; font-family: var(--font-data); font-size: 0.78rem; background: var(--raise); color: var(--ink); border: 1px solid var(--line); border-radius: 8px; padding: 0.3rem 0.7rem; cursor: pointer; }
 button.switch:hover { border-color: var(--sea); }
+#newer-build { position: sticky; right: 0; }
 dialog { border: 0; padding: 0; background: var(--surface); color: var(--ink); border-radius: 12px; width: min(96vw, 1800px); max-height: 94vh; }
 dialog::backdrop { background: rgba(3, 8, 14, 0.82); }
 dialog .bar { display: flex; justify-content: space-between; align-items: center; gap: 1rem; padding: 0.6rem 0.9rem; border-bottom: 1px solid var(--line); font-family: var(--font-data); font-size: 0.85rem; }
@@ -248,14 +250,14 @@ ul.notes { color: var(--muted); }
 .tile .row.hire b { color: var(--sea); }
 .glance-note { color: var(--muted); font-size: 0.92rem; }
 .jobs { display: grid; gap: 0.7rem; }
-.job { background: var(--surface); border: 1px solid var(--line); border-left: 6px solid var(--line); border-radius: 10px; padding: 0.8rem 1.05rem 0.9rem; display: grid; gap: 0.4rem; scroll-margin-top: 1rem; }
+.job { background: var(--surface); border: 1px solid var(--line); border-left: 6px solid var(--line); border-radius: 10px; padding: 0.8rem 1.05rem 0.9rem; display: grid; gap: 0.4rem; }
 .job.need { border-left-color: var(--rose); }
 .job.want { border-left-color: var(--violet); }
 .job:target { outline: 3px solid var(--sea); outline-offset: 2px; }
 .job-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: 0.5rem 1rem; }
 .prices { display: flex; flex-wrap: wrap; gap: 0.45rem; }
 .price { display: grid; border-radius: 8px; padding: 0.25rem 0.65rem; font-variant-numeric: tabular-nums; font-weight: 700; font-size: 0.95rem; min-width: 8.5rem; }
-.price small { font-family: var(--font-data); font-size: 0.66rem; font-weight: 500; text-transform: uppercase; letter-spacing: 0.06em; opacity: 0.85; }
+.price small { font-family: var(--font-data); font-size: 0.7rem; font-weight: 500; text-transform: uppercase; letter-spacing: 0.06em; opacity: 0.85; }
 .price em { font-style: normal; font-weight: 400; font-size: 0.78rem; opacity: 0.85; }
 .price.fam { background: var(--pass-soft); color: var(--pass); }
 .price.hire { background: var(--sea-soft); color: var(--sea); }
@@ -276,12 +278,11 @@ table.t-summary td small { display: block; color: var(--muted); font-size: 0.76r
 .job.done .tag.done-tag, tr.done .tag.done-tag { display: inline-block; }
 .job.done .name, tr.done td:first-child a { text-decoration: line-through; text-decoration-thickness: 2px; }
 .job.done { background: var(--bg); }
-.job.done .what, .job.done .detail, .job.done .when, .job.done .prices { opacity: 0.55; }
 tr.done td { color: var(--muted) !important; }
 .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem; padding-top: 0.2rem; }
-.done-label { display: inline-flex; align-items: center; gap: 0.4rem; font-family: var(--font-data); font-size: 0.82rem; cursor: pointer; }
+.done-label { display: inline-flex; align-items: center; justify-content: center; min-width: 24px; min-height: 24px; gap: 0.4rem; font-family: var(--font-data); font-size: 0.82rem; cursor: pointer; }
 input.done-box { width: 1.15rem; height: 1.15rem; accent-color: var(--pass); cursor: pointer; margin: 0; }
-.list-done { display: inline-flex; vertical-align: -0.2em; margin-right: 0.5rem; }
+.list-done { display: inline-flex; align-items: center; justify-content: center; min-width: 24px; min-height: 24px; vertical-align: middle; margin-right: 0.5rem; cursor: pointer; }
 .who-bar { color: var(--muted); font-size: 0.9rem; }
 button.linkish { font: inherit; background: none; border: 0; padding: 0; color: var(--sea); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
 .plan-note { position: fixed; left: 50%; bottom: 1rem; transform: translateX(-50%); width: min(92vw, 640px); background: var(--rose-soft); color: var(--ink); border: 1px solid var(--rose); border-radius: 10px; padding: 0.6rem 0.9rem; z-index: 5; max-width: none; }
@@ -441,7 +442,10 @@ PLAN_SCRIPT = r"""
       const box = c.querySelector('input.done-box');
       if (box) box.checked = d;
       const sw = c.querySelector('button.switch');
-      if (sw) sw.textContent = m === 'need' ? 'Move to Wanted' : 'Move to Needed';
+      if (sw) {
+        sw.textContent = m === 'need' ? 'Move to Wanted' : 'Move to Needed';
+        sw.setAttribute('aria-label', sw.textContent + ': ' + c.dataset.name);
+      }
       if (m === 'fail') return;
       counted += 1;
       if (d) done += 1;
@@ -1010,8 +1014,9 @@ def job_card(j, sec):
     detail = split_cost(j["fam_text"])[1] if j["fam_text"] else ""
     detail = f'<p class="detail"><b>Cost:</b> {inline(detail)}</p>' if detail else ""
     name = html.escape(j["name"])
-    switch = ('<button type="button" class="switch">Move to Wanted</button>' if j["tag"] == "need" else
-              '<button type="button" class="switch">Move to Needed</button>' if j["tag"] == "want" else "")
+    move = {"need": "Move to Wanted", "want": "Move to Needed"}.get(j["tag"])
+    switch = (f'<button type="button" class="switch" aria-label="{move}: {html.escape(j["name"], quote=True)}">{move}</button>'
+              if move else "")
     controls = (f'<div class="controls" hidden><label class="done-label"><input type="checkbox" class="done-box" '
                 f'aria-label="{name} is done"> Done</label>{switch}</div>')
     return (f'<article class="job {j["tag"] or ""}" id="{j["id"]}" data-job="{j["id"]}" data-mark="{j["tag"]}" '
@@ -1074,16 +1079,19 @@ def glance(need, want, fails):
 
 
 def summary(jobs, need, want):
-    """The one list: every needed and wanted job with a counted price or none at all, short name first,
-    each linked to its card, then one total, then what the totals leave out."""
+    """The one list: every needed and wanted job, short name first, each linked to its card, then one
+    total, then what the totals leave out. A price the totals leave out says so in its row, and a job
+    with no price says that."""
     both = [a + b for a, b in zip(need, want)]
     rows = []
     for tag, label in (("need", "Needed"), ("want", "Wanted")):
         rows.append(f'<tr class="group" data-group="{tag}"><th colspan="2" scope="colgroup"><span class="tag {tag}">{label}</span></th></tr>')
         for j in jobs:
-            if j["tag"] != tag or not (j["fam"] or j["free"]):
+            if j["tag"] != tag:
                 continue
-            fam_cell = "Free" if j["free"] else html.escape(split_cost(j["fam_text"])[0])
+            fam_cell = html.escape(split_cost(j["fam_text"])[0]) if j["fam_text"] else "No price listed"
+            if j["fam_text"] and not (j["fam"] or j["free"]):
+                fam_cell += "<small>not in the total</small>"
             rows.append(f'<tr data-job="{j["id"]}" data-idx="{jobs.index(j)}"><td><label class="list-done" hidden>'
                         f'<input type="checkbox" class="done-box" aria-label="{html.escape(j["name"], quote=True)} is done">'
                         f'</label><span class="tag done-tag">Done</span><a href="#{j["id"]}">{html.escape(j["name"])}</a></td>'
@@ -1108,7 +1116,7 @@ def summary(jobs, need, want):
             reserve.append(f'<a href="#{j["id"]}">{html.escape(j["name"])}</a> {html.escape(head)}')
     if reserve:
         notes.append(f"<li><b>When it fails, not budgeted:</b> {'; '.join(reserve)}.</li>")
-    return (f'<p>Every job with a price, in the order it happens. A name opens its full listing above. Every price is '
+    return (f'<p>Every needed and wanted job, in the plan\'s order. A name opens its full listing above. Every price is '
             f'what the family pays doing the job itself: materials, tools and fees, with nothing hired out.</p>{table}'
             f'<p>With a {CUSHION * 100:.0f} percent cushion on the high end, plan on up to {up(both[1])}.</p>'
             f'<h3>Not in the total</h3><ul class="notes">{"".join(notes)}</ul>'

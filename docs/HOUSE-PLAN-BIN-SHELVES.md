@@ -1,6 +1,6 @@
 # The bin room shelves
 
-The bin room holds 28 of the family's Sterilite 27-gallon totes on two tote shelf units, plus a shelf for the cardboard boxes that keep their things better than a tote would. The 4 by 4 unit, 16 totes, stands on the rear wall, to the right coming in the door. The 3 by 4, 12 totes, stands on the wall the bin room shares with the craft room. The box shelf runs along the garage wall, opposite the utilities. All three come to $374.30 in wood, screws and wall hardware, priced on December 2, 2026, with no tools to buy. Plan on $375 to $430, since lumber prices move. The totes and the boxes are already the family's. Nick and Bill build them. They are furniture, not walls. No permit, so they can go up right after move-in.
+The bin room holds 28 of the family's Sterilite 27-gallon totes on two tote shelf units, plus a shelf for the cardboard boxes that keep their things better than a tote would. The 4 by 4 unit, 16 totes, stands on the rear wall, to the right coming in the door. The 3 by 4, 12 totes, stands on the wall the bin room shares with the craft room. The box shelf runs along the garage wall, opposite the utilities. All three come to $369.70 in wood, screws and wall straps, priced on December 2, 2026, with no tools to buy. Plan on $370 to $430, since lumber prices move. The totes and the boxes are already the family's. Nick and Bill build them. They are furniture, not walls. No permit, so they can go up right after move-in.
 
 {{tote-shelf}}
 
@@ -73,22 +73,21 @@ Each price is the store's own listing, read the evening of December 2, 2026. The
 | 1/2-inch 4x8 OSB, for the box shelf | 2 | $14.77, $29.54 | $14.43, $28.86 | $14.43, $28.86 |
 | The wood at one store | | $260.82 | $262.20 | $275.47 |
 
-Bought alone, the wood is cheapest at the Home Depot, though Lowe's comes within $1.38. The first trip buys it at Lowe's instead, with the D&D room's framing, and [the D&D room page](../dnd-room/) has that combined list. The plain stud costs the same $3.78 at both, and both take about 5 percent off at 50 or more, which 44 studs does not reach. Lowe's cheaper 10-foot board, $5.58 in yellow pine, cannot be picked up at the O'Fallon store, so its list carries the $6.15 fir. Menards is dearer on the studs, and its prices here leave out any mail-in rebate. Two lumberyards also sell to the public in the county, Chic Lumber on Terra Lane in O'Fallon and on Main Street in Wentzville, and Hackmann Lumber on St. Peters Parkway. Neither posts lumber prices online, so a quote means a call to Chic at (636) 441-4200 or Hackmann at (636) 441-1155. The same switch to 2x2 rails and plain OSB saves $40.22 against the first list, which ran $414.52 at Lowe's.
+Bought alone, the wood is cheapest at the Home Depot, though Lowe's comes within $1.38. The first trip buys it at Lowe's instead, with the D&D room's framing, and [the D&D room page](../dnd-room/) has that combined list. The plain stud costs the same $3.78 at both, and both take about 5 percent off at 50 or more, which 44 studs does not reach. Lowe's cheaper 10-foot board, $5.58 in yellow pine, cannot be picked up at the O'Fallon store, so its list carries the $6.15 fir. Menards is dearer on the studs, and its prices here leave out any mail-in rebate. Two lumberyards also sell to the public in the county, Chic Lumber on Terra Lane in O'Fallon and on Main Street in Wentzville, and Hackmann Lumber on St. Peters Parkway. Neither posts lumber prices online, so a quote means a call to Chic at (636) 441-4200 or Hackmann at (636) 441-1155. At Lowe's, the switch to 2x2 rails and plain OSB saves $38.84 against the first list.
 
 | Hardware, from the O'Fallon Lowe's | Quantity | Each | Total |
 |---|---|---|---|
 | #10 x 2-1/2 inch exterior wood screws, 365 to the box | 2 boxes | $29.98 | $59.96 |
 | #8 x 1-5/8 inch deck screws, 160 to the box, for the boards | 1 box | $9.98 | $9.98 |
 | Furniture wall straps, 2 to the pack | 3 packs | $12.52 | $37.56 |
-| 3/16 by 1-3/4 inch concrete screw anchors, 8 to the pack | 1 pack | $5.98 | $5.98 |
-| Hardware | | | $113.48 |
-| All three shelves, the wood from the Home Depot | | | $374.30 |
+| Hardware | | | $107.50 |
+| All three shelves, the wood from Lowe's | | | $369.70 |
 
-The tote shelves take about 314 of the long screws: four in every rail, set two at each end along the rail's length, two at each end of a beam where it meets a ladder, two wherever the brace crosses one. The box shelf takes about 128 more, so two boxes cover both with spares. The anchors hold the straps on the two concrete walls; the 3 by 4's straps screw into the craft room wall's studs. Lowe's plan also lists four swivel casters a unit, which the family leaves off, since these units stand strapped against a wall and never need to roll anywhere.
+The tote shelves take about 314 of the long screws: four in every rail, set two at each end along the rail's length, two at each end of a beam where it meets a ladder, two wherever the brace crosses one. The box shelf takes about 128 more, so two boxes cover both with spares. Every strap screws into a stud. The sellers' 2x4 walls already cover the rear and garage concrete, and the 3 by 4's straps go into the craft room wall. Lowe's plan also lists four swivel casters a unit, which the family leaves off, since these units stand strapped against a wall and never need to roll anywhere.
 
 ## Tools
 
-Nothing to buy: every tool is already the family's. The job takes a miter saw, a circular saw for ripping the OSB, a driver with pilot bits, a hammer drill and 5/32-inch masonry bit for the anchors, a tape, a speed square and a pencil. A laser level makes the rail marks faster.
+Nothing to buy: every tool is already the family's. The job takes a miter saw, a circular saw for ripping the OSB, a driver with pilot bits, a tape, a speed square and a pencil. A laser level makes the rail marks faster.
 
 ## Build steps for the tote shelves
 
@@ -107,4 +106,4 @@ Nothing to buy: every tool is already the family's. The job takes a miter saw, a
 2. Build four frames. Set five cross pieces between two rails, one at each end, one in the middle, one centered in each half. Drive two long screws through the rail into each cross piece's end.
 3. Mark every leg at 4, 27, 50 and 73 inches from its bottom. Screw the legs to the outside of the rails, front and back, at both ends and the middle, each frame's top edge on its mark. Two screws hold a leg at every frame, while a helper keeps the frame level.
 4. Lay a board on each frame. Fix it with the short screws, about every 10 inches along the rails and into each cross piece.
-5. Stand the shelf against the garage wall, then strap it to the concrete with two anchors.
+5. Stand the shelf against the garage wall, then strap it to two studs of the sellers' wall.

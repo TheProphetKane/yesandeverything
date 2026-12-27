@@ -1,6 +1,6 @@
-// Self-test for five blocks of check-dashboard-live.ps1: the sync with origin, the family-votes
-// build stamp, the gate on the design documents, the age of the health history, and the beer
-// board's copy.
+// Self-test for six blocks of check-dashboard-live.ps1: the sync with origin, the family-votes
+// build stamp, the gate on the design documents, the cards in the live status feed, the age of the
+// health history, and the beer board's copy.
 //
 //   node scripts/check-dashboard-live.selftest.mjs
 //
@@ -133,6 +133,40 @@ try {
 
     const gone = gate("gone", null);
     ok(gone.fail.length === 1 && /verify\.ps1 is missing/.test(gone.fail[0]), "a missing gate check is a failure", gone);
+  }
+
+  // The live status feed: the block is handed the feed, the registry, and the site's own cards.
+  {
+    const now = Date.now(), ago = (h) => new Date(now - h * 3600000);
+    const card = (h) => ({ version: "1.0.0", lastReleaseAt: ago(h).toISOString() });
+    // The same moment as a card would be stamped five hours west of universal time.
+    const west = (h) => ({ version: "1.0.0", lastReleaseAt: ago(h + 5).toISOString().slice(0, 19) + "-05:00" });
+    const registry = { projects: [{ id: "Jars" }, { id: "Lids", retired: "2026-01-01" }, { id: "Donut", usageOnly: true }] };
+    let n = 0;
+    const json = (v) => `ConvertFrom-Json '${JSON.stringify(v)}'`;
+    const feed = (live, site = { Jars: card(48), Lids: card(900) }) => block("statuses", join(scratch, "feed" + ++n), [
+      "$MaxAgeHours = 5.5", `$statuses = ${typeof live === "string" ? `'${live}'` : json(live)}`, `$registry = ${json(registry)}`, "$siteCards = @{}",
+      ...Object.entries(site).map(([id, c]) => `$siteCards['${id}'] = ${json(c)}`),
+    ]);
+
+    let r = feed({ Jars: card(48), Lids: card(900) });
+    ok(r.fail.length === 0 && r.note.some((x) => /carries 2 projects, 2 expected/.test(x)), "a feed holding each public card, as the site has it, adds a note and no failure", r);
+    r = feed({ Jars: card(48) });
+    ok(r.fail.length === 1 && /lacks the card of Lids$/.test(r.fail[0]), "a card the feed dropped is a failure that names it", r);
+    r = feed({ Jars: card(48), Lids: card(900), Donut: card(1) });
+    ok(r.fail.length === 1 && /does not call public: Donut$/.test(r.fail[0]), "a card of a project with no public card is a failure that names it", r);
+    r = feed({ Jars: card(90), Lids: card(900) });
+    ok(r.fail.length === 1 && /the Jars card .* is old: .*48\.0h ago \(limit 5\.5h\)/.test(r.fail[0]), "a card older than the site's own, two days after the release, is a failure", r);
+    r = feed({ Jars: card(90), Lids: card(900) }, { Jars: card(2), Lids: card(900) });
+    ok(r.fail.length === 0, "a release two hours old may still be waiting for the next upload", r);
+    r = feed({ Jars: card(48), Lids: card(900) }, { Jars: west(50), Lids: card(900) });
+    ok(r.fail.length === 0, "a newer card passes when the site's stamp has another offset", r);
+    r = feed({ Jars: west(48), Lids: card(900) }, { Jars: card(50), Lids: card(900) });
+    ok(r.fail.length === 0, "and when its own stamp has one that reads as an earlier hour", r);
+    r = feed({ Jars: { version: "1.0.0" }, Lids: card(900) });
+    ok(r.fail.length === 1 && /Jars card .* no readable lastReleaseAt/.test(r.fail[0]), "a card with no release time, where the site's own has one, is a failure", r);
+    r = feed("not a feed");
+    ok(r.fail.length === 1 && /did not parse into cards/.test(r.fail[0]), "an answer that is not a set of cards is a failure", r);
   }
 
   // The health history: the block is handed the file the live read would return.

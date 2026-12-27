@@ -173,6 +173,16 @@ try {
     const lower = said(hexKey), upper = said(hexKey.toUpperCase());
     check(lower.status === 1 && /carries a secret shape/.test(lower.stderr), "the commit hook refuses a hexadecimal key behind a secret name", lower);
     check(upper.status === 1 && /carries a secret shape/.test(upper.stderr), "the commit hook reads that name in capitals too", upper);
+    // Three shapes check-secret-exposure.ps1 refuses and the hook once let through.
+    const body = "A1b2C3d4E5".repeat(4);
+    for (const [kind, text] of [
+      ["a provider project key", "key sk-" + "proj-" + body + "\n"],
+      ["an older provider key with no second hyphen", "key sk-" + body + "\n"],
+      ["a base64 value behind a secret name", "SESSION" + "_SECRET: " + "Ab+/9xYz".repeat(5) + "abc=\n"],
+    ]) {
+      const out = said(text);
+      check(out.status === 1 && /carries a secret shape/.test(out.stderr), "the commit hook refuses " + kind, out);
+    }
     const plain = said("built from commit " + "0123456789abcdef".repeat(3).slice(0, 40) + "\n");
     check(plain.status !== null && !/carries a secret shape/.test(plain.stderr), "the commit hook passes a bare commit name", plain);
   }
@@ -195,7 +205,9 @@ try {
       const out = r.pushFrom(folder, ...args);
       const how = args.join(" ") || "no arguments";
       check(out.status === 1 && /Refusing to ship/.test(out.stdout), `a run from ${from} is refused (${how})`, out);
-      check(out.stdout.replace(/\\/g, "/").includes(r.dir.replace(/\\/g, "/").split("/").pop()), `the refusal from ${from} names the main folder (${how})`, out);
+      // The end of the path is read inside its sentence, because the linked folder and the folder
+      // git keeps for it under .git both hold the main folder's name.
+      check(out.stdout.replace(/\\/g, "/").includes("/" + r.dir.replace(/\\/g, "/").split("/").pop() + " and run the script there"), `the refusal from ${from} names the main folder (${how})`, out);
       check(at("rev-parse", "HEAD") === head && at("diff", "--cached", "--name-only") === "" && r.remote() === before,
         `a run from ${from} commits, stages, and pushes nothing (${how})`, out);
     }

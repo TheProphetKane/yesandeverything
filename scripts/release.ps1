@@ -12,7 +12,8 @@
 # whatever another session left staged into your commit. Routines write
 # status/data, dashboard/data and the queue continuously, so an unscoped
 # release almost always carries someone else's work:
-#   .\scripts\release.ps1 -Path status/data/Gnosis.json
+#   .\scripts\release.ps1 -Path projects/gnosis/index.html
+# A status copy goes out by itself through X:\PortfolioOps\scripts\publish-status.py <Name>.
 #
 # -Message is the commit's subject. Without it the push script composes one from the changed paths,
 # and most of those say only how many files moved. The status page and the dashboard both print the
@@ -71,12 +72,44 @@ function Get-UnshippedStatus([string]$Root, [string[]]$Scope) {
     @(Get-ChangedFile $Root @("status/data") | Where-Object { $named -notcontains $_ })
 }
 
+# The status cards origin serves a newer copy of than this machine would write. publish-status.py
+# leaves such a card alone and the older copy stays in status/data as an ordinary edit, so a release
+# committed it and put the rollback live with every check green: they all compare with the private
+# cards on this same machine. $Said is what publish-status.py --check printed, one card to a line,
+# and $Changed the status copies that differ from the last commit. A copy nobody changed rolls
+# nothing back. Everything.json counts either way, because Step 2 rewrites it. A card that is only
+# waiting to be published passes.
+function Get-HeldCard([string[]]$Said, [string[]]$Changed) {
+    @($Said | Where-Object {
+        $_ -match '^(behind|upstream|newer)\s+(\S+\.json)\s' -and ($Matches[2] -eq "Everything.json" -or $Changed -contains "status/data/$($Matches[2])")
+    })
+}
+
 # Refuse a run that cannot ship before it writes anything: a linked worktree, a branch other than
 # main, a main that origin has moved past, or an unscoped run over a file somebody has already
 # staged. The push script asks again, because origin and the index can move while the checks run.
 Push-Location
 try { & (Join-Path $here "push-to-github.ps1") -CheckOnly -Path $Path } finally { Pop-Location }
 if ($LASTEXITCODE -ne 0) { Write-Host "release stopped: nothing was written, committed, or pushed." -ForegroundColor Red; exit 1 }
+
+# Then ask origin about the status cards, still before anything is written, because Step 2.2 stamps
+# the pages from the copies here. The command reads and fetches only. It exits 1 for a card that is
+# only unpublished too, so its lines are read, and an answer that names no card is no answer. The
+# match minds case, because a refusal over a privacy flag starts "FLAG" and names a card as well.
+$said = @(& python "X:\PortfolioOps\scripts\publish-status.py" --check)
+if ($LASTEXITCODE -notin 0, 1 -or @($said | Where-Object { $_ -cmatch '^[a-z]+\s+\S+\.json\s' }).Count -eq 0) {
+    foreach ($line in $said) { Write-Host "    $line" }
+    Write-Host "release stopped: publish-status.py --check could not compare the status cards with origin. Nothing was written, committed, or pushed." -ForegroundColor Red
+    exit 1
+}
+$heldCards = @(Get-HeldCard $said @(Get-ChangedFile $root @("status/data")))
+if ($heldCards.Count -gt 0) {
+    Write-Host "Refusing to ship: origin serves a newer copy of these status cards, and this release would put the older one live." -ForegroundColor Red
+    foreach ($line in $heldCards) { Write-Host "    $line" -ForegroundColor Red }
+    Write-Host "    Pull X:\PortfolioOps, run python X:\PortfolioOps\scripts\project-status.py --all, then release again." -ForegroundColor Red
+    Write-Host "release stopped: nothing was written, committed, or pushed." -ForegroundColor Red
+    exit 1
+}
 
 # Save + restore caller's cwd. push-to-github.ps1 Set-Locations into the
 # repo; if it exits leaving the cwd elsewhere, callers get stranded.

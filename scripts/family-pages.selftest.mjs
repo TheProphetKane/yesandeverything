@@ -111,7 +111,7 @@ const openPage = async (server, { storage = new Map(), search = "", online = tru
     location: { search, protocol: "https:", host: "test.invalid", href: "https://test.invalid/goldens-guzzlers/", pathname: "/goldens-guzzlers/", replace() {} },
     navigator: { userAgent: "", platform: "", maxTouchPoints: 0 },
     localStorage: store(storage), sessionStorage: store(new Map([["goldens-guzzlers-who", "Nick"]])),
-    crypto: globalThis.crypto, URL, URLSearchParams, Blob,
+    crypto: globalThis.crypto, URL, URLSearchParams, Blob, File, AbortController,
     setTimeout: () => 0, clearTimeout() {}, setInterval: () => 0, clearInterval() {},
     FormData: class { constructor(form) { this.f = form.fields; } get(k) { return this.f[k]; } },
     fetch: async (url, init = {}) => {
@@ -261,6 +261,31 @@ const offlinePour = async page => {
   server.apply({ op: "pour", pid: "bbbb" });
   await page.reconnect();
   check(server.board.pours.at(-1).id === "bbbb", "pull: undoing a pull here took back another phone's pour");
+}
+
+// The answer to a pour is lost once, so the board marks the second answer as a repeat.
+for (const folded of [true, false]) {
+  const which = folded ? "a folded pour" : "a pour that landed";
+  const server = makeBoard(night([beer("aaaa", 1)]));
+  let lose = true;
+  const page = await openPage(server, { tweak: ctx => {
+    const real = ctx.fetch;
+    ctx.fetch = async (url, init = {}) => {
+      const res = await real(url, init);
+      if (lose && init.method === "POST" && JSON.parse(init.body).op === "pour") { lose = false; throw new TypeError("Failed to fetch"); }
+      return res;
+    };
+  } });
+  const id = await offlinePour(page);
+  if (folded) server.apply({ op: "pour", pid: "bbbb" });
+  await page.reconnect();
+  check(!lose && page.gg.outbox.length === 7, `lost answer: ${which} is not waiting for its second try`);
+  await page.reconnect();
+  const last = server.board.pours.at(-1);
+  check(server.posts.filter(o => o.op === "pour").length === 2, `lost answer: ${which} was not sent twice`);
+  check(server.board.pours.length === 2 && last.id === (folded ? "bbbb" : id), `lost answer: ${which} left the wrong pour on the board`);
+  check(same(last.votes, VOTES), `lost answer: ${which} lost its votes, left ${JSON.stringify(last.votes)}`);
+  check(!page.gg.outbox.length && !page.toasts.length, `lost answer: ${which} left changes waiting or showed a message: ${page.toasts.join(" | ")}`);
 }
 
 // A vote or guess that waited does not replay over a newer correction.
@@ -719,6 +744,60 @@ const treePage = async (server, opts) => {
   check(page.at() === "now-h", "focus: putting a beer on the board left it on " + page.at());
 }
 
+// Closing the recap card gives the focus back to the button that opened it.
+{
+  const server = makeBoard(night([beer("aaaa", 1)], { final: 5 }));
+  let page = null, card = null;
+  const brush = new Proxy({}, { get: (_, k) => (k === "measureText" ? () => ({ width: 1 }) : () => brush), set: () => true });
+  page = await treePage(server, { tweak: ctx => {
+    ctx.Path2D = class {};
+    const make = ctx.document.createElement;
+    ctx.document.createElement = tag => {
+      if (tag === "canvas") return { getContext: () => brush, toBlob: done => done(new Blob(["x"])) };
+      if (tag !== "div") return make(tag);
+      const button = node("button"), box = node("div", {}, [button]), on = {};
+      button.focus = () => { page.active = button; };
+      box.addEventListener = (type, fn) => { on[type] = fn; };
+      box.querySelector = () => button;
+      box.remove = () => { box.isConnected = button.isConnected = false; page.active = page.el("body"); };
+      card = { box, button, on };
+      return box;
+    };
+  } });
+  for (const how of ["Escape", "Close"]) {
+    card = null;
+    await page.press('#now [data-act="recap"]');
+    check(card && page.active === card.button && page.main.inert, "recap: the card did not open and take the focus: " + page.toasts.join(" | "));
+    if (!card) break;
+    if (how === "Escape") card.on.keydown({ key: "Escape" });
+    else card.on.click({ target: { closest: () => ({ dataset: { recap: "close" } }) } });
+    check(!page.main.inert && page.at() === "recap", `recap: closing the card with ${how} left the focus on ${page.at()}`);
+  }
+}
+
+// The install button goes away once the browser's question is answered, and the focus stays near it.
+{
+  const page = await treePage(makeBoard(night([beer("aaaa", 1)])));
+  const control = (tag, more) => { const n = node(tag, { parentElement: page.footer, ...more }); n.focus = () => { page.active = n; }; return n; };
+  const install = control("button", { id: "install-btn", dataset: { act: "install" } }), next = control("button", { id: "next-btn" });
+  page.footer.querySelectorAll = () => [install, next];
+  page.footer.querySelector = () => null;
+  const find = page.find;
+  page.find = sel => (sel === "#install-btn" ? install : find(sel));
+  let answer;
+  page.events.beforeinstallprompt.forEach(fn => fn({ preventDefault() {}, prompt() {}, userChoice: new Promise(r => { answer = r; }) }));
+  await page.press("#install-btn");
+  check(!install.hidden && page.active === install, "install: the button went away before the question was answered");
+  answer({ outcome: "accepted" });
+  await settle();
+  check(install.hidden && page.active === next, "install: the button that went away left the focus on " + page.at());
+  // The browser can say it is installed before it answers the question.
+  page.events.beforeinstallprompt.forEach(fn => fn({ preventDefault() {} }));
+  install.focus();
+  page.events.appinstalled.forEach(fn => fn({}));
+  check(install.hidden && page.active === next, "install: an installed page left the focus on " + page.at());
+}
+
 // Another phone's change keeps the focus where it was, and never takes it when nothing had it.
 {
   const server = makeBoard(night([pour("aaaa", 1)]));
@@ -1136,6 +1215,121 @@ const pick = async (page, name, value) => {
     await fix(page);
     check(server.reads === reads, "rows: a fix sent at once read the board first");
   }
+}
+
+// A fix sends the words changed in its form. A word another phone corrected while the form was open stays.
+for (const where of ["editor", "log"]) {
+  const openForm = async () => {
+    const server = makeBoard(night([beer("aaaa", 1)]));
+    const page = await openPage(server);
+    if (where === "editor") page.gg.startEdit("aaaa");
+    else { page.gg.LOG.editing = "aaaa"; page.gg.renderLog(); }
+    const shown = fields(page.gg.S.pours[0]);
+    const save = async more => {
+      page.gg[where === "editor" ? "saveEdit" : "saveLogEdit"]({ dataset: { pid: "aaaa" }, fields: { ...shown, ...more } });
+      const local = plain(page.gg.S.pours[0]);
+      await settle();
+      return local;
+    };
+    const correct = more => server.apply({ op: "edit", pid: "aaaa", ...more });
+    return { server, page, save, correct };
+  };
+  {
+    const { server, page, save, correct } = await openForm();
+    correct({ name: "Right Name", style: "Helles", provider: "AJ" });
+    await page.gg.poll();
+    const local = await save({ brewery: "Fixed" });
+    const want = { name: "Right Name", brewery: "Fixed", style: "Helles", provider: "AJ" };
+    check(same(fields(server.board.pours[0]), want), `words: the ${where} put back a word another phone corrected, left ${JSON.stringify(fields(server.board.pours[0]))}`);
+    check(same(fields(local), want), `words: after a save in the ${where} the page shows ${JSON.stringify(fields(local))}`);
+    const sent = server.posts.at(-1);
+    check(sent.name === "Right Name" && sent.brewery === "Fixed" && !("style" in sent) && !("provider" in sent) && !("held" in sent), `words: the ${where} sent more than it changed: ${JSON.stringify(sent)}`);
+  }
+  {
+    // A word cleared in the form is a change like any other.
+    const { server, save } = await openForm();
+    await save({ name: "New Name", style: "" });
+    check(same(fields(server.board.pours[0]), { name: "New Name", brewery: "Maker", style: "", provider: "Bill" }), `words: a new name and a cleared style from the ${where} did not land`);
+  }
+  {
+    // The fix changes the style and the brewery and waits offline behind a newer name and a newer style.
+    const { server, page, save, correct } = await openForm();
+    page.online = false;
+    await save({ brewery: "Fixed", style: "Bock" });
+    correct({ name: "Right Name", style: "Helles" });
+    server.now += 60000;
+    await page.reconnect();
+    check(same(fields(server.board.pours[0]), { name: "Right Name", brewery: "Fixed", style: "Helles", provider: "Bill" }), `words late: a fix from the ${where} left ${JSON.stringify(fields(server.board.pours[0]))}`);
+    check(page.toasts.some(t => /another phone/.test(t) && /the style of pour 1/.test(t) && !/name|brewery/.test(t)), `words late: the ${where} did not name just the style: ${page.toasts.join(" | ")}`);
+    check(page.gg.outbox.length === 0 && same(fields(page.gg.S.pours[0]), fields(server.board.pours[0])), `words late: the page does not show the board after a fix from the ${where}`);
+  }
+  {
+    // The fix changes the name, and another phone changes it too.
+    const { server, page, save, correct } = await openForm();
+    page.online = false;
+    await save({ name: "Older Name", brewery: "Fixed" });
+    correct({ name: "Right Name" });
+    server.now += 60000;
+    await page.reconnect();
+    check(server.board.pours[0].name === "Right Name" && server.board.pours[0].brewery === "Fixed", `words late: an older name from the ${where} replaced a newer one`);
+    check(/the name of pour 1/.test(page.toasts.join(" ")), `words late: the ${where} did not name the name: ${page.toasts.join(" | ")}`);
+  }
+  {
+    // Nobody else touched the pour. The doubled space is one the board takes out.
+    const { server, page, save } = await openForm();
+    page.online = false;
+    await save({ brewery: "Twin  Oaks" });
+    if (where === "editor") page.gg.startEdit("aaaa"); else { page.gg.LOG.editing = "aaaa"; page.gg.renderLog(); }
+    await save({ brewery: "Third Oaks" });
+    server.now += 60000;
+    await page.reconnect();
+    check(server.board.pours[0].brewery === "Third Oaks" && !page.toasts.some(t => /another phone/.test(t)), `words late: two fixes of one word from the ${where} were taken for another phone's: ${page.toasts.join(" | ")}`);
+  }
+}
+
+// A request that never answers is given up on, and what waited behind it goes out.
+for (const stalls of ["the post", "its answer", "the read before a late vote"]) {
+  const server = makeBoard(night([pour("aaaa", 1)]));
+  const timers = new Map();
+  let ids = 0, stall = false;
+  const page = await openPage(server, { tweak: ctx => {
+    const real = ctx.fetch;
+    ctx.setTimeout = (fn, ms) => { timers.set(++ids, { fn, at: server.now + (ms || 0) }); return ids; };
+    ctx.clearTimeout = id => { timers.delete(id); };
+    // Ends only on its signal, as a request with nobody at the other end does.
+    const never = init => new Promise((_, no) => { if (init.signal) init.signal.addEventListener("abort", () => no(new Error("aborted"))); });
+    ctx.fetch = async (url, init = {}) => {
+      if (!stall || (init.method === "POST") !== (stalls !== "the read before a late vote")) return real(url, init);
+      stall = false;
+      return stalls === "its answer" ? { ok: true, status: 200, json: () => never(init), text: async () => "" } : never(init);
+    };
+  } });
+  const pass = async ms => {
+    server.now += ms;
+    for (const [id, t] of [...timers]) if (t.at <= server.now) { timers.delete(id); t.fn(); }
+    await settle();
+  };
+  if (stalls === "the read before a late vote") {
+    page.online = false;
+    await page.vote("aaaa", "Nick", "up");
+    server.now += 60000;
+    stall = true;
+    await page.reconnect();
+  } else {
+    stall = true;
+    await page.vote("aaaa", "Nick", "up");
+  }
+  await page.vote("aaaa", "AJ", "side");
+  check(!stall && page.gg.outbox.length === 2 && server.posts.length === 0, `stalled: ${stalls} did not hold the votes, so this case tests nothing`);
+  await pass(19000);
+  check(page.gg.outbox.length === 2 && page.el("#sync").dataset.state === "saving", `stalled: ${stalls} was given up on too soon`);
+  await pass(2000);
+  check(page.el("#sync").dataset.state === "offline", `stalled: ${stalls} was never given up on, and the line reads ${page.el("#sync").dataset.state}`);
+  await pass(20000);
+  check(same(server.board.pours[0].votes, { Nick: "up", AJ: "side" }) && page.gg.outbox.length === 0, `stalled: after ${stalls} the votes did not land, left ${JSON.stringify(server.board.pours[0].votes)}`);
+  server.apply({ op: "vote", pid: "aaaa", name: "Bill", v: "down" });
+  await page.gg.poll();
+  check(page.gg.S.pours[0].votes.Bill === "down" && page.el("#sync").dataset.state === "live", `stalled: after ${stalls} another phone's vote was not drawn`);
 }
 
 // A drawing fault is logged as one. Only a board that did not answer reads as a lost connection.

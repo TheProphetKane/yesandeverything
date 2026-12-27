@@ -598,7 +598,8 @@
       }
       if (data.barRaise.latestReportAt) body.appendChild(el("span", { className: "when", text: fmtAgo(data.barRaise.latestReportAt) }));
       brPanel.appendChild(body);
-      if (data.barRaise.topFinding) brPanel.appendChild(el("div", { className: "top-finding", text: data.barRaise.topFinding }));
+      // A withheld finding starts with REDACTED. The dashboard skips that line too.
+      if (data.barRaise.topFinding && !/^REDACTED\b/.test(data.barRaise.topFinding)) brPanel.appendChild(el("div", { className: "top-finding", text: data.barRaise.topFinding }));
       if (data.barRaise.actionsOpen != null) {
         var actionLine = data.barRaise.actionsOpen + " actions open / " + (data.barRaise.actionsClosed || 0) + " closed";
         var chronic = (data.barRaise.openFindings || []).filter(function (f) { return f && f.runsOpen >= 5; }).length;

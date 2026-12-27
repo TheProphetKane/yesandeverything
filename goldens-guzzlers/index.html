@@ -6,7 +6,7 @@
 <meta name="robots" content="noindex, nofollow">
 <meta name="color-scheme" content="dark">
 <meta name="theme-color" content="#070b17">
-<meta name="gg-build" content="2026-12-25-0745">
+<meta name="gg-build" content="2026-12-27-0453">
 <meta name="description" content="Golden&rsquo;s Guzzlers, the family's annual blind beer tasting: thumbs votes, reveals, standings and awards.">
 <title>Golden&rsquo;s Guzzlers · Beer Tasting Night</title>
 <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
@@ -1149,7 +1149,7 @@ Not quite beer|Hard Kombucha|kombucha
   const META = { year: S.year, years: [S.year], libRev: -1 };
   // A past year being looked at, read only: {year, board}. Null shows this year's night.
   let VIEW = null;
-  const LOG = { q: '', tab: 'all', adding: false, prefill: '', editing: null };
+  const LOG = { q: '', tab: 'all', adding: false, prefill: '', editing: null, opened: null };
   // Folding (Kane, 2026-11-26): a section folds to its heading, the standings and the beer log show
   // ten until all are asked for, and a profile's tables open on a tap. Kept on this phone.
   const FOLD_KEY = 'goldens-guzzlers-folds';
@@ -1162,6 +1162,8 @@ Not quite beer|Hard Kombucha|kombucha
   const MOVED = new Map(), LOST = new Set();
   // A vote or a guess older than this is checked against the board before it is sent.
   const LATE_MS = 5000;
+  // A change with no answer after this long is let go and sent again.
+  const ANSWER_MS = 20000;
   // Waiting changes this copy did not make, and when a poll first saw exactly that list. The wait is
   // longer than the longest gap between two tries by a copy that was not connected, 15 seconds.
   const STRAY_MS = 20000;
@@ -1290,7 +1292,7 @@ Not quite beer|Hard Kombucha|kombucha
     flush();
   }
   // held stays on this phone and is never posted: the number of a pour started here, and the value a
-  // vote or a guess replaced with the time of the tap. A fix holds the value of each row it changed.
+  // vote or a guess replaced with the time of the tap. A fix holds the value of each row and word it changed.
   function send(op, held) {
     op.opId = newOpId();
     if (op.pid && MOVED.has(op.pid)) op.pid = MOVED.get(op.pid);
@@ -1305,6 +1307,22 @@ Not quite beer|Hard Kombucha|kombucha
     setSync('saving');
     flush();
   }
+  // The four words of a pour, and how a message names each one.
+  const WORDS = { name: 'the name of', brewery: 'the brewery of', style: 'the style of', provider: 'who brought' };
+  // A word as the board keeps it, so a doubled space is not taken for a change.
+  const cleanWord = w => String(w || '').normalize('NFC').replace(/[\u0000-\u001f\u007f]/g, '').replace(/\s+/g, ' ').trim();
+  // A form sends only the words changed in it since it opened, so one it left alone keeps what another
+  // phone wrote. The board asks for a name every time, so an unchanged name is the pour's current one.
+  // had is what each changed word replaced.
+  function changedWords(was, f, now) {
+    const words = { name: now.name || f.name }, had = {};
+    Object.keys(WORDS).forEach(k => {
+      if (cleanWord(was[k]) === cleanWord(f[k])) return;
+      words[k] = f[k];
+      had[k] = now[k] || '';
+    });
+    return { words, had };
+  }
   // A vote or a guess that waited may have been corrected on another phone since. It is late when the
   // board holds neither the value it replaced nor the one it sets.
   function waited(op) {
@@ -1318,7 +1336,7 @@ Not quite beer|Hard Kombucha|kombucha
     const has = ((op.op === 'vote' ? p.votes : p.guesses) || {})[op.name] || '';
     return has !== op.held.was && has !== (op.op === 'vote' ? op.v : op.who) ? `${op.name} on pour ${p.n}` : '';
   }
-  // A fix that waited is set against the board as it stands now. A row another phone has changed since
+  // A fix that waited is set against the board as it stands now. A row or a word another phone has changed since
   // comes out of the fix and is named in the message on screen, and the rest of the fix still goes. The whole lists it
   // carries are built again from the board, so a row entered in the meantime is in them.
   function freshen(op, board) {
@@ -1335,6 +1353,18 @@ Not quite beer|Hard Kombucha|kombucha
       if (!Object.keys(rows).length) { delete op[rk]; delete op[k]; return; }
       op[k] = { ...has };
       Object.keys(rows).forEach(n => { if (rows[n]) op[k][n] = rows[n]; else delete op[k][n]; });
+    });
+    // A fix kept from before the page held its words goes as it is.
+    const had = op.held.words;
+    if (had) Object.keys(WORDS).forEach(k => {
+      const on = cleanWord(p[k]);
+      if (k in had) {
+        if (on === cleanWord(had[k]) || on === cleanWord(op[k])) return;
+        gone.push(`${WORDS[k]} pour ${p.n}`);
+        delete had[k];
+        if (k !== 'name') delete op[k];
+      }
+      if (k === 'name' && on) op.name = p.name;
     });
     return gone;
   }
@@ -1357,6 +1387,18 @@ Not quite beer|Hard Kombucha|kombucha
     LOST.add(sent.pid);
     if (!undone && rest.length) toast(`Another phone had already pulled a different beer, so the entries for ${n ? 'pour ' + n : 'the pour started here'} were not saved.`);
   }
+  // One request to the board, given up on after ANSWER_MS so it cannot hold every later change. The limit
+  // covers reading the answer too. Sending again is safe, because the board knows each change by its id.
+  async function askBoard(init) {
+    const stop = new AbortController();
+    const timer = setTimeout(() => stop.abort(), ANSWER_MS);
+    try {
+      const res = await fetch(api(), { ...init, cache: 'no-store', signal: stop.signal });
+      return { res, body: await res.json().catch(() => null) };
+    } finally {
+      clearTimeout(timer);
+    }
+  }
   async function flush() {
     if (flushing) return;
     flushing = true;
@@ -1370,8 +1412,7 @@ Not quite beer|Hard Kombucha|kombucha
         if (waited(sent)) {
           if (!latest) {
             try {
-              res = await fetch(api(), { cache: 'no-store' });
-              body = await res.json().catch(() => null);
+              ({ res, body } = await askBoard({}));
             } catch (e) { retry(); return; }
             if (!res.ok || !body || !body.board) { retry(res.status === 429 ? 30000 : 0); return; }
             noteState(body);
@@ -1394,8 +1435,7 @@ Not quite beer|Hard Kombucha|kombucha
         }
         const { held, ...post } = sent;
         try {
-          res = await fetch(api(), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(post), cache: 'no-store' });
-          body = await res.json().catch(() => null);
+          ({ res, body } = await askBoard({ method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(post) }));
         } catch (e) { retry(); return; }
         // Only the board's own answer settles a change: a board with a yes, an error in words with a no.
         // Anything else came from the network in between (a sign-in page, a block, a timeout), so the
@@ -1404,7 +1444,10 @@ Not quite beer|Hard Kombucha|kombucha
         if (res.status === 429 || res.status === 408 || res.status >= 500 || !answered) { retry(res.status === 429 ? 30000 : 0); return; }
         dropFromOutbox(sent.opId);
         latest = (body && body.board) || null;
-        if (res.ok && sent.op === 'pour' && body && body.changed === false && !body.repeat) placePour(sent, latest);
+        // A repeat is placed too: the first answer may be the one that was lost. A pour that landed is on
+        // the board, so nothing moves. The one wrong case is accepted as far rarer: the pour landed, was
+        // deleted, and another phone pulled a new one under its number, all before the second try.
+        if (res.ok && sent.op === 'pour' && body && body.changed === false) placePour(sent, latest);
         if (!res.ok) {
           // The changes to a pour the board never made were named in one message already.
           if (!LOST.has(sent.pid)) toast((body && body.error) || 'That change was not saved.');
@@ -2556,10 +2599,11 @@ Not quite beer|Hard Kombucha|kombucha
         if (to[n]) maps[k][n] = to[n]; else delete maps[k][n];
       });
     });
-    S.pours[i] = { ...now, ...f, revealed: true, ...maps };
+    const { words, had: hadWords } = changedWords(was, f, now);
+    S.pours[i] = { ...now, ...words, revealed: true, ...maps };
     UI.flash = d.id;
     renderAll();
-    send({ op: 'edit', pid: d.id, ...f, ...maps, ...rows }, Object.keys(rows).length ? { was: had, at: Date.now() } : null);
+    send({ op: 'edit', pid: d.id, ...words, ...maps, ...rows }, { was: had, words: hadWords, at: Date.now() });
     toast(`Pour ${d.n} fixed.`);
     setTimeout(() => { UI.flash = null; }, 1800);
   }
@@ -2735,8 +2779,10 @@ Not quite beer|Hard Kombucha|kombucha
     if (pid) {
       const p = byId(pid);
       if (!p) { toast('That beer is not on this year’s board.'); LOG.editing = null; renderLog(); return; }
-      Object.assign(p, { name: f.name, brewery: f.brewery, style: f.style, provider: f.provider });
-      send({ op: 'edit', pid, name: f.name, brewery: f.brewery, style: f.style, provider: f.provider });
+      const { words, had } = changedWords(LOG.opened && LOG.opened.id === pid ? LOG.opened : p, f, p);
+      Object.assign(p, words);
+      f.name = words.name;
+      send({ op: 'edit', pid, ...words }, { was: {}, words: had, at: Date.now() });
     } else if (sid) {
       const s = libNow().stash.find(x => x.id === sid);
       if (!s) { toast('That stash entry is gone.'); LOG.editing = null; renderLog(); return; }
@@ -2753,7 +2799,11 @@ Not quite beer|Hard Kombucha|kombucha
   function beerItemHTML(g, stash) {
     const p = g.latest.p;
     const editable = !VIEW && g.latest.year === S.year && !!byId(p.id) && (!S.final || isAdmin());
-    if (editable && LOG.editing === p.id) return logEditHTML(p, 'pid');
+    if (editable && LOG.editing === p.id) {
+      // The words the form shows, so a save can tell which of them were changed in it.
+      LOG.opened = { ...p };
+      return logEditHTML(p, 'pid');
+    }
     const stashed = stash.filter(s => beerKey(s.name, s.brewery) === g.key);
     const shot = g.rows.slice().reverse().find(h => h.p.photo);
     return `<li class="log-item${shot ? ' pic' : ''}">${shot ? `<img class="thumb" src="${photoURL(shot.p)}" alt="" loading="lazy">` : ''}<div>
@@ -3203,7 +3253,7 @@ Not quite beer|Hard Kombucha|kombucha
     installEvt = null;
     evt.prompt();
     try { await evt.userChoice; } catch (e) { /* the browser's choice */ }
-    renderInstall();
+    keepFocus(renderInstall);
   }
 
   /* ---------- secret ballots and photos ---------- */
@@ -3590,10 +3640,11 @@ Not quite beer|Hard Kombucha|kombucha
     el.setAttribute('aria-label', 'The recap card');
     el.innerHTML = `<div class="gate-card recap-card"><img src="${url}" alt="The ${year} recap: the pour of the night, the standings and the awards">
       <div class="actions">${canShare ? '<button type="button" class="btn-gold sm" data-recap="share">Share</button>' : ''}<a class="btn-ghost sm" href="${url}" download="${file.name}">Save the picture</a><button type="button" class="btn-ghost sm" data-recap="close">Close</button></div></div>`;
+    const back = holdFocus();
     document.body.appendChild(el);
     const main = $('main'), wasInert = main.inert;
     main.inert = true;
-    const close = () => { el.remove(); main.inert = wasInert; setTimeout(() => URL.revokeObjectURL(url), 1000); };
+    const close = () => { el.remove(); main.inert = wasInert; back(); setTimeout(() => URL.revokeObjectURL(url), 1000); };
     el.addEventListener('click', e => {
       const b = e.target.closest('[data-recap]');
       if (e.target === el || (b && b.dataset.recap === 'close')) { close(); return; }
@@ -3816,7 +3867,7 @@ Not quite beer|Hard Kombucha|kombucha
   window.addEventListener('storage', e => { if (e.key === ADMIN_KEY || e.key === null) rereadAdmin(); });
   window.addEventListener('online', () => { if (outbox.length) flush(); else poll(); connectLive(); });
   window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvt = e; renderInstall(); });
-  window.addEventListener('appinstalled', () => { installEvt = null; renderInstall(); toast('Installed. It opens from the home screen now.'); });
+  window.addEventListener('appinstalled', () => { installEvt = null; keepFocus(renderInstall); toast('Installed. It opens from the home screen now.'); });
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => { /* the page works without it */ });
   setTimeout(checkBuild, 15000);
   setInterval(checkBuild, 120000);

@@ -60,6 +60,65 @@ const runFrames = (fake, now) => fake.frames.splice(0).forEach((fn) => fn(now));
 // One step of the clock at `now`: its timer fires, then the frame it asked for.
 const step = (fake, now) => { runTimers(fake); runFrames(fake, now); };
 
+// The functions in a script that ask for their own next frame with nothing to end them, each with
+// the line that asks. A condition made only of the reduced-motion flag is read once at load and
+// never changes, so it ends nothing: the dashboard's sky once ran for ever behind one.
+const FLAG = /^(REDUCED|reduceMotion|prefersReduce)$/;
+const onlyFlags = (condition) => condition.split(/&&|\|\|/).every((part) => FLAG.test(part.replace(/[!()\s]/g, "")));
+const findSelfLoops = (script) => {
+  const loops = [];
+  for (const m of script.matchAll(/requestAnimationFrame\((\w+)\)/g)) {
+    const name = m[1], before = script.slice(0, m.index);
+    // The nearest start of that function ahead of the request, in any of its three forms.
+    const start = [...before.matchAll(new RegExp("\\bfunction " + name + "\\s*\\(|\\b" + name + "\\s*=\\s*(?:async\\s+)?(?:function\\b[^(]*\\(|(?:\\([^()]*\\)|\\w+)\\s*=>\\s*)", "g"))].pop();
+    if (!start) continue;
+    let i = start.index + start[0].length;
+    const arrow = /=>\s*$/.test(start[0]);
+    if (!arrow) { // step over the parameters to the body's own opening brace
+      for (let depth = 1; depth && i < m.index; i++) { if (script[i] === "(") depth++; else if (script[i] === ")") depth--; }
+      i = script.indexOf("{", i);
+    }
+    let inside = true; // is the request inside that function's own body?
+    if (script[i] === "{") {
+      if (i >= m.index) continue;
+      for (let depth = 0; inside && i < m.index; i++) { if (script[i] === "{") depth++; else if (script[i] === "}" && --depth === 0) inside = false; }
+    } else { // an arrow with no braces ends at the first comma, semicolon, or closing bracket of its own
+      for (let depth = 0; inside && i < m.index; i++) {
+        if ("([{".includes(script[i])) depth++;
+        else if (")]}".includes(script[i])) { if (--depth < 0) inside = false; }
+        else if (depth === 0 && ",;".includes(script[i])) inside = false;
+      }
+    }
+    if (!inside) continue;
+    const lineAt = before.lastIndexOf("\n") + 1, lineEnd = script.indexOf("\n", m.index);
+    const ahead = script.slice(lineAt, m.index);
+    const ends = [...ahead.matchAll(/\bif \(([^)]*)\)/g)].some((c) => !ahead.slice(c.index + c[0].length).includes(";") && !onlyFlags(c[1]));
+    if (!ends) loops.push(name + ": " + script.slice(lineAt, lineEnd < 0 ? undefined : lineEnd).trim().slice(0, 90));
+  }
+  return loops;
+};
+
+// The scan is tried on small scripts first: an endless loop in each form is found, and one that
+// ends is let through.
+page = "the scan for endless loops";
+for (const [what, text, found] of [
+  ["a plain loop", "function frame(t) {\n  draw(t);\n  requestAnimationFrame(frame);\n}", 1],
+  ["the old sky's loop behind the reduced-motion flag", "function frame(t) {\n  draw(t);\n  if (!REDUCED) requestAnimationFrame(frame);\n}", 1],
+  ["a loop behind two reduced-motion flags", "function frame(t) {\n  if (!reduceMotion && !(prefersReduce)) requestAnimationFrame(frame);\n}", 1],
+  ["an arrow loop", "const spin = (t) => {\n  draw(t);\n  requestAnimationFrame(spin);\n};", 1],
+  ["an arrow loop with no braces", "const spin = () => requestAnimationFrame(spin);", 1],
+  ["a loop in a function held by a name", "var spin = function (t) {\n  draw(t);\n  requestAnimationFrame(spin);\n};", 1],
+  ["a loop whose parameter has braces of its own", "function frame({ t } = {}) {\n  requestAnimationFrame(frame);\n}", 1],
+  ["a request behind t < 1", "function frame(t) {\n  if (t < 1) requestAnimationFrame(frame);\n}", 0],
+  ["an arrow's request behind t < 1", "const frame = (t) => {\n  if (t < 1) requestAnimationFrame(frame);\n};", 0],
+  ["a request behind a flag and t < 1", "function frame(t) {\n  if (!REDUCED && t < 1) requestAnimationFrame(frame);\n}", 0],
+  ["a request behind ++n < 40", "function m(t) { p = t; if (++n < 40) requestAnimationFrame(m); }", 0],
+  ["a first request made outside the function", "const frame = (t) => { draw(t); };\nrequestAnimationFrame(frame);", 0],
+]) {
+  const loops = findSelfLoops(text);
+  check(loops.length === found, what + (found ? " is reported" : " is let through") + " (" + (loops.join(" | ") || "nothing reported") + ")");
+}
+
 const copies = [];
 for (const p of PAGES) {
   page = p.file;
@@ -141,17 +200,7 @@ for (const p of PAGES) {
   // 5. Nothing else on the page asks for a frame every frame: a function that requests its own next
   //    frame is a loop at the screen's rate unless the request sits behind a condition that ends.
   const script = html.slice(html.indexOf("<script"));
-  const selfLoops = [];
-  for (const m of script.matchAll(/requestAnimationFrame\((\w+)\)/g)) {
-    const name = m[1];
-    const fnAt = script.lastIndexOf("function " + name + "(", m.index);
-    if (fnAt < 0) continue;
-    let depth = 0, inside = false; // is the call inside that function's own body?
-    for (let i = script.indexOf("{", fnAt); i < m.index; i++) { if (script[i] === "{") depth++; else if (script[i] === "}") depth--; if (depth === 0) break; inside = true; }
-    if (!(inside && depth > 0)) continue;
-    const line = script.slice(script.lastIndexOf("\n", m.index) + 1, script.indexOf("\n", m.index)).trim();
-    if (!/\bif \([^)]*\)[^;]*requestAnimationFrame\(/.test(line)) selfLoops.push(name + ": " + line.slice(0, 90));
-  }
+  const selfLoops = findSelfLoops(script);
   check(selfLoops.length === 0, "no function asks for its own next frame without a condition (" + selfLoops.join(" | ") + ")");
   for (const fn of p.draws) check(script.includes("idleEach(" + fn + ")"), "the drawing function " + fn + " is on the clock");
 

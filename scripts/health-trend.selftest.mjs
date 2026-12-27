@@ -205,8 +205,8 @@ print(json.dumps({
   ok(late.status === 0 && /"new"/.test(late.usage) && late.output === "" && late.calls === 2, "a 200 on the second try is taken and nothing is reported", said(late));
   const cut = ask(["cut", "cut", "cut"]);
   ok(cut.status === 0 && cut.usage === "old\n" && /^refused=./.test(cut.output), "a 200 whose connection was lost is refused, not read", said(cut));
-  ok(fetchAt >= 0 && /\n        id: fetch\n/.test(steps[fetchAt]) && refusal > publish && refusal === red - 1,
-    "the refused fetch turns the run red after the health row is out, just before the health failure step");
+  ok(fetchAt >= 0 && /\n        id: fetch\n/.test(steps[fetchAt]) && refusal > publish && refusal < red,
+    "the refused fetch turns the run red after the health row is out, before the health failure step");
   ok(refusal >= 0 && sh(HERE, script(steps[refusal])).status === 1, "the refused fetch's own step exits 1");
 
   // An endpoint can take the call and never answer. With no limit the job would wait out the six hours GitHub allows it.
@@ -215,13 +215,15 @@ print(json.dumps({
   ok(waits.length === 3 && waits.every((s) => s > 0), "every try at the endpoint gives up by itself", no.lines.join(" | "));
   ok(limit * 60 > waits[0] * 3 + 20 && limit <= 60, "the job has a time limit, and three full waits fit inside it", `${limit} minutes, ${waits} seconds`);
 
-  // The data guard, run by the step's own script. A payload it refuses must stop the run while main is still clean, and
-  // a damaged health-trend.json must not. PhraseFile names no file, so the phrases kept on this machine stay unread.
+  // The data guard, run by the step's own script. It must refuse a bad payload while main is still clean, and a
+  // damaged health-trend.json must not make it refuse a good one. PhraseFile names no file, so the phrases kept on this machine stay unread.
   const summary = at(/name: Write the one-day summary from the same payload/), held = at(/name: Hold the two usage files to the data guard/);
   ok(summary >= 0 && summary < held && held < health && health < publish
-    && /\n        shell: pwsh\n/.test(steps[held]) && !/\n        (if|continue-on-error):/.test(steps[held]),
+    && /\n        shell: pwsh\n/.test(steps[held]) && !/\n        if:/.test(steps[held]),
     "the data guard runs on every sync, after the one-day summary is written and before the commit");
-  ok(publish >= 0 && !/\n        if:/.test(steps[publish]), "the commit step has no condition of its own, so a stopped guard skips it");
+  const putback = at(/name: Put the usage files back when the payload was refused/);
+  ok(putback > held && putback < publish && !/\n        continue-on-error:/.test(steps[putback]) && !/\n        if:/.test(steps[publish]),
+    "the files are put back before the commit, and a failure to put them back skips the commit");
   const hold = (projects) => {
     const dir = mkdtempSync(join(tmpdir(), "yae-sync-guard-"));
     try {
@@ -243,7 +245,7 @@ print(json.dumps({
   ok(good.status === 0 && /usage\.json and usage-today\.json pass/.test(good.out), "a good payload goes on beside a damaged health-trend.json", `exit ${good.status}: ${good.out}`);
   for (const [what, projects] of [["a private project's daily rows", { Alpha: { daily }, Skylight: { daily } }], ["no project", {}]]) {
     const g = hold(projects);
-    ok(g.status === 1 && /::error::/.test(g.out) && /usage\.json: /.test(g.out), `a payload with ${what} stops the run before the commit`, `exit ${g.status}: ${g.out}`);
+    ok(g.status === 1 && /::error::/.test(g.out) && /usage\.json: /.test(g.out), `a payload with ${what} is refused by the guard step`, `exit ${g.status}: ${g.out}`);
   }
 
   // The push: another writer can land on main between the checkout and the push.
@@ -304,6 +306,86 @@ print(json.dumps({
   ok(clash.status > 0 && clash.log[0] === "their release" && clash.usage === "theirs", "a conflicting change stops the run and leaves main alone", told(clash));
   const shut = push(null, 99);
   ok(shut.status > 0 && shut.tries === 3 && shut.log.length === 1, "a push refused three times fails the run", told(shut));
+
+  // The whole run, step by step as GitHub takes it: a step with no always() in its condition is skipped once the job
+  // has failed, and a step that may fail does not fail the job. A refused payload used to cost the chart its day.
+  const whole = (live, broken) => {
+    const dir = mkdtempSync(join(tmpdir(), "yae-sync-whole-"));
+    try {
+      const git = (...args) => {
+        const r = spawnSync("git", args, { cwd: dir, env, encoding: "utf8" });
+        if (r.status !== 0) throw new Error("git " + args.join(" ") + ": " + r.stderr);
+        return r.stdout;
+      };
+      for (const d of ["scripts", "status/data", "dashboard/data"]) mkdirSync(join(dir, d), { recursive: true });
+      for (const f of ["check-status-json.ps1", "git-guard.ps1", "health-trend.py"]) copyFileSync(join(HERE, f), join(dir, "scripts", f));
+      writeFileSync(join(dir, "status/data/Alpha.json"), JSON.stringify({ barRaise: { health: 81 } }));
+      writeFileSync(join(dir, FILES[0]), "old usage\n");
+      writeFileSync(join(dir, FILES[1]), "old summary\n");
+      writeFileSync(join(dir, FILES[2]), SERIES);
+      git("init", "-q", "-b", "main");
+      for (const [k, v] of [["core.autocrlf", "false"], ["user.name", "t"], ["user.email", "t@example.com"]]) git("config", k, v);
+      git("add", "-A");
+      git("commit", "-q", "-m", "first");
+      writeFileSync(join(dir, "payload.txt"), live);
+      const stand = `curl() { cp payload.txt live.json; printf 200; }
+gh() { echo "$*" >> gh.txt; }
+git() { if [ "$1" = push ] || { [ "$1" = checkout ] && [ -n "${broken ? "x" : ""}" ]; }; then echo "$1" >> gitcalls.txt; [ "$1" = push ]; else command git "$@"; fi; }
+`;
+      const done = {}, ran = [];
+      let red = false, log = "";
+      // An output nobody set, and a step that never ran, both compare equal to the empty string.
+      const known = new Proxy({}, { get: (_, id) => ({ outcome: (done[id] || {}).outcome || "", outputs: new Proxy({}, { get: (_t, k) => ((done[id] || {}).outputs || {})[k] || "" }) }) });
+      const value = (text) => new Function("steps", "always", "success", "github", "return (" + text + ")")(known, () => true, () => !red, { token: "none" });
+      for (const step of steps) {
+        const name = (step.match(/- name: (.*)/) || [])[1];
+        const field = (k) => (step.match(new RegExp("\\n        " + k + ": (.*)")) || [])[1];
+        const id = field("id") || name, when = field("if") || "success()";
+        if (!name) continue; // the checkout
+        if ((red && !/always\(\)/.test(when)) || !value(when)) { done[id] = { outcome: "skipped" }; continue; }
+        const vars = [...((step.match(/\n        env:\n((?: {10}.*\n)+)/) || [, ""])[1]).matchAll(/ {10}(\w+): \$\{\{ (.*) \}\}/g)]
+          .map((m) => `export ${m[1]}='${value(m[2])}'\n`).join("");
+        const oneLine = field("run");
+        writeFileSync(join(dir, "output.txt"), "");
+        let r;
+        if (field("shell") === "pwsh") {
+          writeFileSync(join(dir, "step.ps1"), "$ErrorActionPreference = 'stop'\n" + script(step).replaceAll("check-status-json.ps1", "check-status-json.ps1 -PhraseFile none.txt"));
+          const p = spawnSync("powershell", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", join(dir, "step.ps1")], { cwd: dir, env, encoding: "utf8" });
+          r = { status: p.status, out: p.stdout + p.stderr };
+        } else r = sh(dir, stand + vars + "set -e\n" + (oneLine === "|" ? script(step).replaceAll("/tmp/usage.json", "live.json") : oneLine));
+        ran.push(name);
+        log += `\n[${name}] exit ${r.status}: ${r.out}`;
+        const outputs = Object.fromEntries(readFileSync(join(dir, "output.txt"), "utf8").split("\n").filter(Boolean).map((l) => [l.slice(0, l.indexOf("=")), l.slice(l.indexOf("=") + 1)]));
+        done[id] = { outcome: r.status === 0 ? "success" : "failure", outputs };
+        if (r.status !== 0 && field("continue-on-error") !== "true") red = true;
+      }
+      const main = (f) => git("show", "main:" + f);
+      return {
+        red, log, ran, usage: main(FILES[0]), today: main(FILES[1]), days: JSON.parse(main(FILES[2])).rows.length,
+        commits: git("log", "--pretty=%s").trim().split("\n").length, refused: ((done.putback || {}).outputs || {}).refused || "",
+        deployed: existsSync(join(dir, "gh.txt")),
+      };
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  };
+  const fine = { generatedAt: "2026-12-01T18:00:00Z", projects: { Alpha: { daily: [{ d: "2026-12-01", input: 7, cost: 1 }] } } };
+  const sound = whole(JSON.stringify(fine));
+  ok(!sound.red && sound.usage === JSON.stringify(fine, null, 2) + "\n" && JSON.parse(sound.today).projects.Alpha.input === 7 && sound.days === 3 && sound.deployed && sound.refused === "",
+    "a good payload goes out whole with the health row, and the run is green", sound.log);
+  for (const [what, live, reason] of [
+    ["that is cut off", JSON.stringify(fine).slice(0, 40), /^fetch failure,/],
+    ["with no generatedAt", JSON.stringify({ projects: fine.projects }), /one-day summary failure/],
+    ["the guard refuses", JSON.stringify({ ...fine, projects: { ...fine.projects, Skylight: fine.projects.Alpha } }), /data guard failure$/],
+  ]) {
+    const w = whole(live);
+    ok(w.usage === "old usage\n" && w.today === "old summary\n", `a payload ${what} leaves both usage files as they were`, w.log);
+    ok(w.days === 3 && w.commits === 2 && w.deployed, `the health row still goes out beside a payload ${what}`, w.log);
+    ok(w.red && reason.test(w.refused) && /::error::the live usage payload was refused/.test(w.log), `a payload ${what} ends the run red and says which step refused it`, `refused "${w.refused}"${w.log}`);
+  }
+  const stuck = whole(JSON.stringify({ projects: fine.projects }), true);
+  ok(stuck.red && stuck.commits === 1 && !stuck.deployed && !stuck.ran.includes("Commit and push only if the payload actually moved"),
+    "files that cannot be put back stop the run before the commit", stuck.log);
 
   // The deploy: asked for by a run that pushed, and by no other. The step once read the newest
   // subject on main, so a run that pushed nothing deployed an earlier sync commit again.

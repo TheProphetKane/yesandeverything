@@ -42,9 +42,11 @@ jobs:
 
       # Three tries, each of a minute at most. A last answer other than 200 goes to the step output
       # and the step still ends clean, so the health row below goes out; a step near the end turns
-      # the run red.
+      # the run red. A 200 that cannot be read fails this step, and the run goes on to the step
+      # that puts the usage files back.
       - name: Fetch the live usage payload
         id: fetch
+        continue-on-error: true
         run: |
           set -euo pipefail
           for try in 1 2 3; do
@@ -81,6 +83,8 @@ jobs:
       # public status card gets a line: those are the only readers, and a private project has
       # no card by rule, so no second privacy list is kept here.
       - name: Write the one-day summary from the same payload
+        id: summary
+        continue-on-error: true
         run: |
           set -euo pipefail
           python3 - <<'PY'
@@ -110,17 +114,35 @@ jobs:
           PY
 
       # The deploy runs this guard too, but only once the commit is on main, and a payload it
-      # refuses there fails every deploy until main is clean again. Here a refusal stops the run
-      # before the commit. It reads the two usage files alone: a health-trend.json that is damaged
+      # refuses there fails every deploy until main is clean again. Here a refusal keeps the payload
+      # out of the commit. It reads the two usage files alone: a health-trend.json that is damaged
       # is so on main already, and must not hold a good payload back.
       - name: Hold the two usage files to the data guard
+        id: guard
+        continue-on-error: true
         shell: pwsh
         run: |
           & ./scripts/check-status-json.ps1 -UsageOnly
           if ($LASTEXITCODE -ne 0) {
-            Write-Host "::error::the data guard refused the live payload, so nothing was committed; its reasons are printed above"
+            Write-Host "::error::the data guard refused the live payload, so the usage files stay as they were; its reasons are printed above"
             exit 1
           }
+
+      # A payload that failed any of the three steps above is taken out of the working copy, so the
+      # health row below is committed with the usage files unchanged. The row needs nothing from the
+      # payload, and a refused one used to cost the chart its day. When the files cannot be put back
+      # this step fails, and the commit is skipped.
+      - name: Put the usage files back when the payload was refused
+        id: putback
+        if: steps.fetch.outcome == 'failure' || steps.summary.outcome == 'failure' || steps.guard.outcome == 'failure'
+        env:
+          FETCH: ${{ steps.fetch.outcome }}
+          SUMMARY: ${{ steps.summary.outcome }}
+          GUARD: ${{ steps.guard.outcome }}
+        run: |
+          set -euo pipefail
+          git checkout HEAD -- dashboard/data/usage.json dashboard/data/usage-today.json
+          echo "refused=fetch $FETCH, one-day summary $SUMMARY, data guard $GUARD" >> "$GITHUB_OUTPUT"
 
       # The health chart reads dashboard/data/health-trend.json, one row per project per day.
       # The usage collector used to append that row on the local machine under its no-push
@@ -182,6 +204,14 @@ jobs:
         if: always() && steps.fetch.outputs.refused != ''
         run: |
           echo "::error::the live usage endpoint did not answer 200; its last answer is in the fetch step above"
+          exit 1
+
+      - name: Fail the run when the payload was refused here
+        if: always() && steps.putback.outputs.refused != ''
+        env:
+          REFUSED: ${{ steps.putback.outputs.refused }}
+        run: |
+          echo "::error::the live usage payload was refused and the usage files were left as they were ($REFUSED); the reason is in the step that failed"
           exit 1
 
       - name: Fail the run when the health trend row was not written

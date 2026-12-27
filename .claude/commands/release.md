@@ -10,7 +10,7 @@ staging everything; -Message "<subject>" to say what the commit changes).
    checks the live site.
 2. Pass -Message with one line a stranger can read, because the status page and the
    dashboard print it. Without it the commit usually says only how many files moved.
-3. Pass -Path when shipping a targeted edit (e.g. -Path status/data/Gnosis.json); without
+3. Pass -Path when shipping a targeted edit (e.g. -Path projects/gnosis/index.html); without
    it the push stages everything, which sweeps whatever another session left staged into
    this commit. Routines write status/data, dashboard/data and the queue continuously, so
    an unscoped release on this repo almost always carries someone else's work.

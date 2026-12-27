@@ -301,6 +301,15 @@ await group("why a card is stale", async () => {
   check(pills("Cattery") === 0 && !/frozen/.test(p.card("Cattery").textContent), "a retired card prints neither");
 });
 
+await group("a withheld finding", async () => {
+  const p = await makePage((files) => {
+    files.Gnosis.barRaise.topFinding = "REDACTED: withheld from the public copy.";
+    files.Rising.barRaise.topFinding = "the save file grows without a limit";
+  });
+  check(p.card("Gnosis").byClass("top-finding").length === 0 && !/REDACTED/.test(p.card("Gnosis").textContent), "a withheld finding prints no line");
+  check(p.card("Rising").byClass("top-finding")[0]?.textContent === "the save file grows without a limit", "an open finding still prints");
+});
+
 await group("roll-up actions", async () => {
   const p = await makePage((files) => {
     Object.assign(files.Rising.barRaise, { actionsOpen: 0, actions: [{ id: "listed-01" }], deferred: [{ id: "held-01" }] });

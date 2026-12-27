@@ -23,7 +23,10 @@
 #   2. its generatedAt stamp is younger than -MaxAgeHours
 #   3. the newest day present in it is today or yesterday, so a fresh stamp on an
 #      empty payload cannot pass
-#   4. statuses.json is reachable, parses, and carries at least -MinProjects
+#   4. statuses.json is reachable, parses, and holds exactly the cards data/projects.json calls
+#      public: every id without usageOnly, and no other name. A card whose lastReleaseAt is older
+#      than the one the site itself serves fails too, once that release is more than -MaxAgeHours
+#      old. The feed carries no stamp of its own, so one that froze with no release since is not seen
 #   5. the weekly rollup (constellation.json, Pages-served) is reachable and younger
 #      than -MaxRollupAgeDays, because the band's health score and verdict come from
 #      it and nothing else; its open and closed counts the page recounts live from
@@ -52,7 +55,6 @@ param(
   # The collector runs every 4 hours. 5.5 catches a single missed or failed tick
   # without alarming on ordinary jitter.
   [double]$MaxAgeHours = 5.5,
-  [int]$MinProjects = 8,
   # The rollup runs on Sundays. Eight days catches a missed run without alarming on
   # a run that finished late in the day.
   [double]$MaxRollupAgeDays = 8,
@@ -70,6 +72,7 @@ $ErrorActionPreference = "Continue"
 
 $USAGE_URL    = "https://usage.yesandeverything.com/usage.json"
 $STATUSES_URL = "https://usage.yesandeverything.com/statuses.json"
+$CARD_URL     = "https://yesandeverything.com/status/data/{0}.json"
 $ROLLUP_URL   = "https://yesandeverything.com/status/data/constellation.json"
 $TREND_URL    = "https://yesandeverything.com/dashboard/data/health-trend.json"
 $BEER_URL     = "https://yesandeverything.com/goldens-guzzlers/api/board"
@@ -129,14 +132,56 @@ if ($usage) {
 }
 
 # ----- 4: the statuses bundle ------------------------------------------------
+$statuses = $null
 try {
   $statuses = Get-LiveJson $STATUSES_URL
-  $count = @($statuses.PSObject.Properties).Count
-  $note += "statuses.json carries $count projects"
-  if ($count -lt $MinProjects) { $fail += "statuses.json carries only $count projects (expected at least $MinProjects)" }
 } catch {
   $fail += "statuses.json unreachable: $($_.Exception.Message)"
 }
+$registry = $null
+$siteCards = @{}
+if ($statuses) {
+  try { $registry = Get-Content -LiteralPath (Join-Path $PSScriptRoot "..\data\projects.json") -Raw -Encoding UTF8 | ConvertFrom-Json }
+  catch { $fail += "data/projects.json could not be read, so nothing says which cards the live feed should hold: $($_.Exception.Message)" }
+  foreach ($p in @($registry.projects | Where-Object { $_.id -and -not $_.usageOnly })) {
+    try { $siteCards[$p.id] = Get-LiveJson ($CARD_URL -f $p.id) }
+    catch { $fail += "the site's own status card for $($p.id) is unreachable: $($_.Exception.Message)" }
+  }
+}
+# Until 2026-12-27 this counted names, so a dropped card, a frozen feed, and a stray private card
+# all passed. scripts/check-dashboard-live.selftest.mjs runs the lines between the two markers alone.
+# block:statuses:begin
+if ($statuses -and $registry) {
+  if ($statuses -isnot [System.Management.Automation.PSCustomObject]) {
+    $fail += "statuses.json did not parse into cards"
+  } else {
+    $wantCards = @($registry.projects | Where-Object { $_.id -and -not $_.usageOnly } | ForEach-Object { [string]$_.id })
+    $liveCards = @($statuses.PSObject.Properties | ForEach-Object { $_.Name })
+    $note += "statuses.json carries $($liveCards.Count) projects, $($wantCards.Count) expected"
+    if ($wantCards.Count -eq 0) { $fail += "data/projects.json names no project with a public card" }
+    $lostCards = @($wantCards | Where-Object { $liveCards -cnotcontains $_ })
+    if ($lostCards.Count -gt 0) { $fail += "statuses.json lacks the card of $($lostCards -join ', ')" }
+    $strayCards = @($liveCards | Where-Object { $wantCards -cnotcontains $_ })
+    if ($strayCards.Count -gt 0) { $fail += "statuses.json serves a card data/projects.json does not call public: $($strayCards -join ', ')" }
+    foreach ($id in $wantCards) {
+      if ($lostCards -ccontains $id -or -not $siteCards[$id]) { continue }
+      # Compared as times, because the writers stamp different offsets.
+      $siteAt = [DateTimeOffset]::MinValue
+      $liveAt = [DateTimeOffset]::MinValue
+      $inv = [Globalization.CultureInfo]::InvariantCulture
+      $noStyle = [Globalization.DateTimeStyles]::None
+      if (-not [DateTimeOffset]::TryParse([string]$siteCards[$id].lastReleaseAt, $inv, $noStyle, [ref]$siteAt)) { continue }
+      $cardAgeH = ([DateTimeOffset]::UtcNow - $siteAt).TotalHours
+      if ($cardAgeH -le $MaxAgeHours) { continue }
+      if (-not [DateTimeOffset]::TryParse([string]$statuses.$id.lastReleaseAt, $inv, $noStyle, [ref]$liveAt)) {
+        $fail += "the $id card in statuses.json has no readable lastReleaseAt, and the site's own copy has one"
+      } elseif ($liveAt -lt $siteAt) {
+        $fail += ("the {0} card in statuses.json is old: it names the release of {1:yyyy-MM-dd HH:mm}Z, and the site's own copy names one of {2:yyyy-MM-dd HH:mm}Z, {3:N1}h ago (limit {4}h)" -f $id, $liveAt.UtcDateTime, $siteAt.UtcDateTime, $cardAgeH, $MaxAgeHours)
+      }
+    }
+  }
+}
+# block:statuses:end
 
 # ----- 5: the weekly rollup behind the band ------------------------------------
 try {

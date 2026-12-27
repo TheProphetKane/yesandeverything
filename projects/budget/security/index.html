@@ -148,14 +148,14 @@
   <thead><tr><th>Data</th><th>Location</th><th>Encryption at rest</th><th>Retention</th></tr></thead>
   <tbody>
     <tr><td>Transactions, accounts, categories, rules</td><td><code>data/yesandbudget.db</code> (SQLite)</td><td>OS-layer FDE</td><td>Indefinite, consumer-controlled</td></tr>
-    <tr><td>Pre-import backups</td><td><code>data/backups/*.db</code></td><td>OS-layer FDE</td><td>Default 30 days</td></tr>
+    <tr><td>Automatic and manual backups</td><td><code>data/backups/*.db</code></td><td>OS-layer FDE</td><td>Older than 30 days are removed, except the three newest, which stay until newer backups replace them or the consumer deletes them from Settings</td></tr>
     <tr><td>Plaid client_id + secret</td><td><code>.plaid-token</code> (plain-text, gitignored)</td><td>OS-layer FDE</td><td>Replaced on credential rotation</td></tr>
     <tr><td>Plaid per-item access tokens</td><td><code>plaid_items.access_token</code> column</td><td>OS-layer FDE</td><td>Deleted on unlink (D-009)</td></tr>
     <tr><td>Plaid sync log</td><td><code>plaid_sync_log</code> table</td><td>OS-layer FDE</td><td>Consumer-deletable</td></tr>
   </tbody>
 </table>
 </div>
-<p>None of the data in this table is transmitted to any operator-controlled server. The application's local server calls two outside hosts, and only when the consumer links a bank. The first is Plaid (HTTPS, TLS 1.2+) under the consumer's Plaid credentials, at the host for the configured environment: <code>sandbox.plaid.com</code> by default, <code>production.plaid.com</code> for real banks. The second is <code>webhooks.yesandeverything.com</code>, a webhook relay built on Cloudflare Workers, where the application registers each linked bank and collects Plaid's notifications.</p>
+<p>None of the data in this table is transmitted to any operator-controlled server. Nothing goes out until the consumer opens the bank connection screen. That screen loads Plaid's own connection window from <code>cdn.plaid.com</code> into the browser, before any bank is linked. The application's local server calls two outside hosts. The first is Plaid (HTTPS, TLS 1.2+) under the consumer's Plaid credentials, at the host for the configured environment: <code>sandbox.plaid.com</code> by default, <code>production.plaid.com</code> for real banks. The second is <code>webhooks.yesandeverything.com</code>, a webhook relay built on Cloudflare Workers, where the application registers each linked bank and collects Plaid's notifications.</p>
 <p>The relay is built to store metadata only: a registration that pairs Plaid's item identifier with a random key (up to one year), a queue of waiting notifications (up to one hour), and a registration counter kept under the caller's network address (up to 20 minutes). It never receives transactions, account records, or Plaid tokens.</p>
 
 <h2>3. Access control</h2>
@@ -169,12 +169,12 @@
 <p>Captured at two layers:</p>
 <ol>
   <li><strong>Plaid Link consent</strong> - when the consumer initiates a bank connection, Plaid's own consent screen describes the data being collected and obtains explicit consent before the link completes.</li>
-  <li><strong>YesAndBudget takeover confirmation</strong> - when a Plaid link affects existing CSV-imported data, the application presents a per-account preview showing exactly which prior records will be archived. The consumer must explicitly confirm before any change is made. See D-011.</li>
+  <li><strong>YesAndBudget takeover confirmation</strong> - when a Plaid link affects existing CSV-imported data, the application shows, for each account, how many uploaded records will be archived and from what date, and waits for the consumer to confirm. Later syncs archive further uploaded records as Plaid delivers older history for the same account, without asking again. Archived records are kept and come back when the consumer unlinks. See D-011.</li>
 </ol>
 <p>A first-launch data-use modal presents the consumer with a summary of what the application stores, where, and how to delete it. Acceptance is recorded with a timestamp and the application version.</p>
 
 <h2>6. Deletion and retention</h2>
-<p>The consumer fully controls retention. Per-transaction deletion, per-import rollback, per-Plaid-link unlink, and a Settings "Delete all my data" factory reset are all exposed in the UI. No operator-side copy of consumer financial data survives, because none is ever made. The operator side is one component, the webhook relay described in section 2. Unlinking a bank or running the factory reset asks the relay to remove that bank's registration, and a registration the relay could not be asked to remove expires within a year.</p>
+<p>The consumer fully controls retention. Per-transaction deletion, per-import rollback, per-Plaid-link unlink, and a Settings "Delete all my data" factory reset are all exposed in the UI. After the optional database encryption, the reset does not remove the unencrypted copies that step made. Delete them by hand: <code>data/yesandbudget.db.plaintext-bak</code>, if it is still there, and any folder in <code>data/backups/</code> whose name starts with <code>pre-sqlcipher</code>. No operator-side copy of consumer financial data survives, because none is ever made. The operator side is one component, the webhook relay described in section 2. Unlinking a bank or running the factory reset asks the relay to remove that bank's registration, and a registration the relay could not be asked to remove expires within a year.</p>
 
 <h2>7. Vulnerability management</h2>
 <p>Every pull request runs a <code>pnpm audit</code> check that fails on high and critical findings, and the same check runs again each Monday. Dependabot opens dependency updates weekly. The release script does not run the audit: it runs a type check and the test suite, and stops if either fails. Endpoint hardening on each user's installation relies on the platform's built-in tooling: Windows Defender / equivalent endpoint protection, OS-level patch management, and dependency vulnerability scanning.</p>
@@ -184,7 +184,7 @@
 
 <h2>9. Review</h2>
 <p>This policy is reviewed on every release. The locked decisions it consolidates, kept in the project's decision log, require an ADR-promoter call to change.</p>
-<div class="meta">Mirrored from the source repository, <code>TheProphetKane/yesandbudget</code>, which is private. Material changes are noted in the CHANGELOG of that repo.</div>
+<div class="meta">This page is the published version. The application's source repository is private.</div>
 </div>
 </body>
 </html>

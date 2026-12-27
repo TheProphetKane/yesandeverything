@@ -29,6 +29,8 @@ for (const page of pages) {
   const html = readFileSync(join(root, page), "utf8");
   if (!/<html[^>]*\slang="[a-z-]+"/i.test(html)) fail(page, "the page names no language");
   if (!/<meta[^>]+name="viewport"/i.test(html)) fail(page, "the page carries no viewport line");
+  // A folder path on the owner's machine is no use to a visitor. apothecary/ is another project's mirror.
+  if (!page.startsWith("apothecary/") && /\b[a-z]:\\/i.test(html)) fail(page, "the page prints a drive path");
   // A forwarding stub refreshes at zero seconds. A page meant to be read never moves on its own.
   for (const tag of html.match(/<meta[^>]+http-equiv="?refresh[^>]*>/gi) || []) {
     const wait = /content="\s*([\d.]+)/i.exec(tag);

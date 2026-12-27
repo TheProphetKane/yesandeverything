@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import familyVotes, { VoteBox, HouseMarks, PlanState, PLAN_ROUTE, PLAN_WRITES, PLAN_MAX_JOBS, PLAN_NEW_JOBS, callerOf, cleanDevice, cleanName, rateStep, ROUTE, KV_PREFIX, IP_NEW_DEVICES, IP_WINDOW_MS, HOUSE_ROUTE, HOUSE_WRITES, HOUSE_MAX_SLUGS, BeerBoard, BEER_ROUTE, BEER_LIVE_ROUTE, BEER_WRITES, BEER_MAX_POURS, BEER_ADMIN_FAILS, BEER_ADMIN_FAILS_ALL, BEER_LABEL_READS, BEER_COPY_WRITES, BEER_PHOTO_MAX, beerText, beerKey, beerAdminKey, beerIsAdmin, beerAdminPassword } from "./worker.js";
-import { knownName, beerApply, beerFresh, PLAN_LOG_KEEP, PLAN_LOG_SEND, BEER_LIVE_MAX, BEER_LIVE_PER_ADDRESS } from "./worker.js";
+import { knownName, beerApply, beerFresh, PLAN_LOG_KEEP, PLAN_LOG_SEND, BEER_LIVE_MAX, BEER_LIVE_PER_ADDRESS, BEER_PHOTO_WAS_KEEP, BEER_SNAPSHOT_RETRY_MS } from "./worker.js";
 
 // Every request below goes through here, so every answer the test provokes is held to both headers:
 // the one that keeps the family's shared state out of search, and the one that holds a browser to https.
@@ -1108,6 +1108,69 @@ check("the house marks never reach the Thanksgiving vote", !("17-savoy-dr" in j.
   check("a failed label read is logged with its reason", label.status === 502 && lines.some(l => /label reader failed/.test(l) && l.includes("the reader is down")));
   check("a failed spare copy of a photo is logged with its pour and its reason, and the photo is still kept", photo.status === 200 && photo.j.board.pours[0].photo > 0 && lines.some(l => /spare copy/.test(l) && l.includes("logpour1") && l.includes("the second store is down")));
   check("each failure leaves one line", lines.length === 2);
+}
+
+// A new photo for a pour sets the old one aside, and sending more can never push the first one out.
+{
+  const envW = makeEnv(new FakeKV());
+  const bW = "https://yesandeverything.com" + BEER_ROUTE;
+  const can = n => new Uint8Array([0xff, 0xd8, 0xff, 0xe0, n, 0xff, 0xd9]);
+  const send = (pid, n) => worker.fetch(new Request(bW + "?photo=" + pid, { method: "POST", headers: { "content-type": "image/jpeg" }, body: can(n) }), envW).then(r => r.status);
+  const change = body => worker.fetch(new Request(bW, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }), envW);
+  await change({ op: "pour", opId: "keepold00001", pid: "waspour1" });
+  // The next beer is poured once this one is revealed.
+  await change({ op: "reveal", opId: "keepold00002", pid: "waspour1", name: "Hop Goblin" });
+  await change({ op: "pour", opId: "keepold00003", pid: "waspour2" });
+  const held = async pid => [...(await envW._beer.get("goldens-guzzlers").storage.list({ prefix: "photoWas:" + pid + ":" })).values()].map(r => r.bytes[4]);
+  const served = async pid => new Uint8Array(await (await worker.fetch(new Request(bW + "?photo=" + pid), envW)).arrayBuffer())[4];
+  const codes = [await send("waspour1", 1)];
+  check("a pour's first photo sets nothing aside", (await held("waspour1")).length === 0);
+  codes.push(await send("waspour1", 2));
+  check("a replaced photo is still held, and the new one is served", (await held("waspour1")).join() === "1" && (await served("waspour1")) === 2);
+  // Every photo here can land in the same millisecond, so a name made of the time alone would lose some.
+  const total = BEER_PHOTO_WAS_KEEP + 6;
+  for (let n = 3; n <= total; n++) codes.push(await send("waspour1", n));
+  const newest = Array.from({ length: BEER_PHOTO_WAS_KEEP }, (_, i) => total - BEER_PHOTO_WAS_KEEP + i);
+  check("past the limit the first photo and the newest few are held", codes.every(c => c === 200) && (await held("waspour1")).join() === [1, ...newest].join() && (await served("waspour1")) === total);
+  await send("waspour2", 50);
+  await send("waspour2", 51);
+  check("each pour keeps its own", (await held("waspour2")).join() === "50" && (await held("waspour1")).length === BEER_PHOTO_WAS_KEEP + 1);
+}
+
+// A scheduled copy that cannot be written is tried again in an hour, not dropped.
+{
+  const kvR = new FakeKV();
+  const envR = makeEnv(kvR);
+  const bR = "https://yesandeverything.com" + BEER_ROUTE;
+  const change = body => worker.fetch(new Request(bR, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }), envR);
+  await change({ op: "pour", opId: "retrycopy001", pid: "retrypour1" });
+  const slotR = envR._beer.get("goldens-guzzlers");
+  // The platform clears an alarm before it runs the handler.
+  const fire = async () => { await slotR.storage.setAlarm(null); await slotR.obj.alarm(); };
+  const lines = [], real = console.error;
+  console.error = (...a) => lines.push(a.join(" "));
+  const sooner = Date.now() + 1000;
+  let threw = false, before, after, next, kept, said;
+  try {
+    kvR.put = async () => { throw new Error("the second store is down"); };
+    before = Date.now();
+    try { await fire(); } catch (e) { threw = true; }
+    after = Date.now();
+    next = await slotR.storage.getAlarm();
+    said = [...lines];
+    // A change that lands while the copy is failing has already set its own alarm.
+    kvR.put = async () => { await slotR.storage.setAlarm(sooner); throw new Error("the second store is down"); };
+    try { await fire(); } catch (e) { threw = true; }
+    kept = await slotR.storage.getAlarm();
+  } finally { console.error = real; }
+  check("a copy that fails does not throw, and is set to run again in an hour", !threw && next >= before + BEER_SNAPSHOT_RETRY_MS && next <= after + BEER_SNAPSHOT_RETRY_MS);
+  check("and leaves one line with its reason", said.length === 1 && /scheduled copy/.test(said[0]) && said[0].includes("the second store is down"));
+  check("an alarm already set is left as it is", !threw && kept === sooner);
+  delete kvR.put;
+  await change({ op: "vote", opId: "retrycopy002", pid: "retrypour1", name: "Bill", v: "up" });
+  await fire();
+  const copy = JSON.parse((await kvR.get("goldens-guzzlers:live:latest")) || "{}");
+  check("once the store is back the next try writes the latest board", !!copy.boards && copy.boards["2026"].pours[0].votes.Bill === "up" && !(await slotR.storage.getAlarm()));
 }
 
 // A fix names the rows it changed, and every other row stays as the board holds it.

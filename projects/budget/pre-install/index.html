@@ -152,8 +152,16 @@
 <h2>Optional hardening</h2>
 <ul>
   <li><strong>Run YesAndBudget under a non-administrator OS account.</strong></li>
-  <li><strong>Network egress filtering.</strong> Block all outbound from the YesAndBudget process except to three hosts: <code>sandbox.plaid.com</code>, the Plaid host the application uses by default; <code>production.plaid.com</code>, the Plaid host for real banks; and <code>webhooks.yesandeverything.com</code>, the relay the application checks for Plaid's notifications once a bank is linked. On Windows, a Windows Defender Firewall outbound rule scoped to <code>node.exe</code>.</li>
+  <li><strong>Network egress filtering.</strong> Block all outbound from the YesAndBudget process except to three hosts: <code>sandbox.plaid.com</code>, the Plaid host the application uses by default; <code>production.plaid.com</code>, the Plaid host for real banks; and <code>webhooks.yesandeverything.com</code>, the relay the application checks for Plaid's notifications once a bank is linked. On Windows, a Windows Defender Firewall outbound rule scoped to <code>node.exe</code>. The bank connection screen also loads Plaid's own window from <code>cdn.plaid.com</code>, but your browser makes that request, so a rule on the browser has to allow that host.</li>
   <li><strong>Periodic data export</strong> for off-device backup. The existing backup endpoint writes a SQLite snapshot to <code>data/backups/</code>. Copy to an external encrypted drive or a personal cloud backup.</li>
+</ul>
+
+<h2>Before encrypting the database</h2>
+<p>Database encryption is optional. If you run it, back up its key first.</p>
+<ul>
+  <li><strong>The database key is separate from the disk recovery key.</strong> A BitLocker or FileVault recovery key does not recover it.</li>
+  <li><strong>It lives in the operating system's credential store</strong>: Windows Credential Manager, macOS Keychain, or the Secret Service on Linux.</li>
+  <li><strong>Copy it to a password manager before running <code>--finalize</code>.</strong> That step deletes the unencrypted original, and without the key nobody can open the database.</li>
 </ul>
 
 <h2>Verification before linking a real bank</h2>
@@ -163,9 +171,10 @@
   <li>The <code>.plaid-token</code> file exists and is gitignored.</li>
   <li>The application's HTTP server is bound to localhost only. <code>netstat -ano | findstr :8787</code> on Windows; the listening row must show address <code>127.0.0.1</code>, not <code>0.0.0.0</code>.</li>
   <li>Plaid Link round-trips against the Sandbox environment before pointing the app at a real institution.</li>
+  <li>You expect the cost. Plaid charges for its Production environment, and the charge goes to your own Plaid account. Sandbox is free.</li>
 </ul>
 <p>If any required item fails, do not connect a real bank. Connect Sandbox only until the failing item is resolved.</p>
-<div class="meta">Mirrored from the source repository, <code>TheProphetKane/yesandbudget</code>, which is private. Material changes are noted in the CHANGELOG of that repo.</div>
+<div class="meta">This page is the published version. The application's source repository is private.</div>
 </div>
 </body>
 </html>

@@ -12,7 +12,8 @@
 //   4. a file already staged was found only at the push, after the release had rewritten its own files;
 //   5. a comment gave the push the wrong step number, and three stood above a step they do not explain;
 //   6. a self-test that failed stopped the release with what it had printed thrown away;
-//   7. the release took no message, so its commit said only how many files moved.
+//   7. the release took no message, so its commit said only how many files moved;
+//   8. it committed an older status copy the publisher had held back, over the newer one on origin.
 
 import { spawnSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -32,6 +33,9 @@ const at = (needle) => code.indexOf(needle);
 
 const canShip = at('"push-to-github.ps1") -CheckOnly');
 check(canShip >= 0 && canShip < at("install-hooks.py") && canShip < at("Step 1/6"), "the branch and origin check runs before anything is written");
+
+const cards = at('publish-status.py" --check');
+check(cards > canShip && cards < at("install-hooks.py") && cards < at("Step 1/6"), "the status cards are compared with origin before anything is written");
 
 const gate = at("& $gateCheck"), live = at("check-live-build.mjs\") --commit"), push = at("Step 5/6");
 check(gate >= 0 && live >= 0 && gate < live, "the gate check runs before the live build check, which can end the script");
@@ -64,6 +68,17 @@ try {
   for (const f of ["release.ps1", "push-to-github.ps1", "git-guard.ps1", "check-secret-exposure.ps1"]) copyFileSync(join(here, f), join(dir, "scripts", f));
   // The stand-in marks that the release got this far, then fails, so no case goes further.
   writeFileSync(join(dir, "scripts", "hooks", "install-hooks.py"), "import pathlib, sys\npathlib.Path(__file__).with_name('reached').write_text('x')\nsys.exit(1)\n");
+  // The real publisher reads the live repositories, so the copy asks a stand-in that prints what a
+  // case wrote for it, and exits as told.
+  const copy = join(dir, "scripts", "release.ps1"), asks = 'python "X:\\PortfolioOps\\scripts\\publish-status.py" --check';
+  const publisher = join(scratch, "publisher.py"), answer = join(scratch, "answer.json");
+  check(text.split(asks).length === 2, "release.ps1 asks the publisher once, read only");
+  writeFileSync(copy, text.replace(asks, () => `python "${publisher}" --check`));
+  writeFileSync(publisher, "import json, pathlib, sys\na = json.loads(pathlib.Path(__file__).with_name('answer.json').read_text())\nprint('\\n'.join(a['lines']))\nsys.exit(a['exit'])\n");
+  const says = (exit, ...lines) => writeFileSync(answer, JSON.stringify({ exit, lines }));
+  says(0, "same     Jars.json            origin serves the projection");
+  mkdirSync(join(dir, "status", "data"), { recursive: true });
+  for (const f of ["Jars", "Lids"]) writeFileSync(join(dir, "status", "data", f + ".json"), "{}\n");
   git("add", "-A");
   git("commit", "-qm", "base");
   git("push", "-q", "origin", "main");
@@ -87,6 +102,33 @@ try {
   check(loose.status !== 0 && !existsSync(reached), "a second path typed without a comma stops the release before it writes\n" + loose.stdout + loose.stderr);
   const allowed = release();
   check(allowed.status === 1 && existsSync(reached), "a release on main in the main folder goes on to its first step\n" + allowed.stdout + allowed.stderr);
+
+  // What the publisher says about each card, and whether the release goes on to its first step.
+  const goes = () => { rmSync(reached, { force: true }); const r = release(); return { on: existsSync(reached), said: r.stdout + r.stderr, status: r.status }; };
+  const lids = join(dir, "status", "data", "Lids.json");
+  writeFileSync(lids, '{"older": true}\n');
+  for (const action of ["behind", "upstream", "newer"]) {
+    says(1, "same     Jars.json            origin serves the projection", `${action.padEnd(8)} Lids.json            the reason`);
+    const r = goes();
+    check(r.status === 1 && !r.on && /Refusing to ship: origin serves a newer copy/.test(r.said) && new RegExp(`${action} +Lids\\.json +the reason`).test(r.said) && !/Jars\.json/.test(r.said) && /project-status\.py --all/.test(r.said),
+      `an older copy of a card that is "${action}" stops the release before it writes, and is named\n` + r.said);
+  }
+  says(1, "publish  Lids.json            origin differs from the projection");
+  let r = goes();
+  check(r.on, "a card that is only waiting to be published stops nothing\n" + r.said);
+  says(0, "behind   Jars.json            the reason", "publish  Lids.json            origin differs from the projection");
+  r = goes();
+  check(r.on, "a card that is behind, whose copy here nobody changed, stops nothing\n" + r.said);
+  says(1, "newer    Everything.json      the reason");
+  r = goes();
+  check(!r.on && /newer +Everything\.json/.test(r.said), "Everything.json stops it unchanged, because the release rewrites that one\n" + r.said);
+  for (const [exit, line] of [[1, "publish: FAILED, could not compare PortfolioOps with its upstream"], [1, "FLAG     Jars.json carries private: 1, which is neither true nor false."], [2, "same     Jars.json            origin serves the projection"]]) {
+    says(exit, line);
+    r = goes();
+    check(r.status === 1 && !r.on && r.said.includes(line) && /could not compare the status cards with origin/.test(r.said), `a publisher that gives no answer (exit ${exit}) stops it and shows what it printed\n` + r.said);
+  }
+  git("checkout", "-q", "--", "status");
+  rmSync(reached, { force: true });
 
   // Each piece runs under the release's own parameters, with the scripts folder it is given.
   const lift = (pattern) => (text.match(pattern) || ["", ""])[1];

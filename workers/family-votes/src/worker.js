@@ -641,6 +641,8 @@ export const BEER_LIVE_PER_ADDRESS = 40;
 export const BEER_LOG_KEEP = 20000;
 // A copy of every year goes to the second store this long after a change, and once a day.
 export const BEER_SNAPSHOT_MS = 5 * 60 * 1000;
+// A scheduled copy that fails is tried again this long after.
+export const BEER_SNAPSHOT_RETRY_MS = 60 * 60 * 1000;
 // Writes one board may make to the key-value store in a day: two for each copy, one for each photo.
 // The free plan stops at 1,000 a day for the whole account, so both boards at this limit still fit.
 // A six-hour night of steady changes is about 150. Past it the scheduled copy waits for the next
@@ -649,6 +651,8 @@ export const BEER_COPY_WRITES = 400;
 export const BEER_REMOVED_STASH_KEEP = 200;
 // A photo of the can, shrunk on the phone before it is sent: one per pour, replaced when sent again.
 export const BEER_PHOTO_MAX = 400 * 1024;
+// A replaced photo is set aside in the board's storage: a pour's first one, and this many of the newest.
+export const BEER_PHOTO_WAS_KEEP = 4;
 export const BEER_PHOTO_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
 // Photos one address may send per hour. Each one also costs a write to the key-value store.
 export const BEER_PHOTO_WRITES = 60;
@@ -1132,8 +1136,18 @@ export class BeerBoard {
   }
 
   async alarm() {
+    let at;
+    try {
+      at = await this.writeSnapshot();
+    } catch (e) {
+      // An alarm that keeps throwing is dropped after a few quick tries, so the next try is set here.
+      // A change that landed while the copy was failing may have set a sooner one already.
+      console.error("beer board: the scheduled copy was not written:", (e && e.message) || String(e));
+      if (!(await this.storage.getAlarm())) await this.storage.setAlarm(Date.now() + BEER_SNAPSHOT_RETRY_MS);
+      return;
+    }
     // A copy that ran into the day's limit goes out just after the next day starts.
-    if ((await this.writeSnapshot()) === false) await this.storage.setAlarm(Math.floor(Date.now() / 86400000 + 1) * 86400000 + BEER_SNAPSHOT_MS);
+    if (at === false) await this.storage.setAlarm(Math.floor(Date.now() / 86400000 + 1) * 86400000 + BEER_SNAPSHOT_MS);
   }
 
   // Count writes to the key-value store against the day's limit. False when they do not fit; the
@@ -1207,6 +1221,20 @@ export class BeerBoard {
   // What every answer carries: the year, every year, the log's revision and this year's board.
   async state(m, board) {
     return { ok: true, year: m.year, years: m.years, libRev: m.libRev, board: board || await this.board(m.year) };
+  }
+
+  // Set a pour's photo aside before a new one takes its place. The first one a pour ever had always
+  // stays, so sending photos over and over cannot push it out. No route serves these.
+  async keepOldPhoto(pid) {
+    const old = await this.storage.get("photo:" + pid);
+    if (!old) return;
+    const prefix = "photoWas:" + pid + ":";
+    const kept = [...(await this.storage.list({ prefix })).keys()];
+    // Named by the time it was taken, moved past the last one kept so two never share a name.
+    const last = kept.length ? Number(kept[kept.length - 1].slice(prefix.length)) : 0;
+    const key = prefix + String(Math.max(old.at || 0, last + 1)).padStart(15, "0");
+    await this.storage.put(key, old);
+    for (const k of [...kept, key].slice(1, -BEER_PHOTO_WAS_KEEP)) await this.storage.delete(k);
   }
 
   // Keep the newest entries under one prefix and drop the rest.
@@ -1321,6 +1349,7 @@ export class BeerBoard {
       const board = await this.board(m.year);
       const out = beerApply(board, { op: "photo", pid }, now);
       if (out.error) return json({ error: out.error, ...(await this.state(m, board)) }, 400);
+      await this.keepOldPhoto(pid);
       await this.storage.put("photo:" + pid, { type, bytes, at: now });
       await this.storage.put("board:" + m.year, out.board);
       const where = request.headers.get("x-beer-board") === "test" ? "test" : "live";

@@ -79,6 +79,29 @@ refuse(LAUNCHER, ["GDD mirror"]);
 // The relay and the optional database encryption both shipped in v0.13.0.
 for (const page of [DESIGN, SECURITY]) refuse(page, ["future hardening step", "Plaid Phase 2"]);
 
+// Faults found on 2026-12-27. What unlinking, the factory reset, and a takeover do to the records.
+refuse(PRIVACY, ["permanently deletes the Plaid-imported records", "Transactions, Accounts, and Categories pages", "No copy of your data survives"]);
+const need = (page, phrases) => {
+  const text = flat(read(page));
+  for (const p of phrases) if (!text.includes(p)) fail(page, `the page no longer says "${p}"`);
+};
+need(PRIVACY, ["are archived: hidden from every total, but still in the database"]);
+for (const page of [PRIVACY, SECURITY]) need(page, ["data/yesandbudget.db.plaintext-bak", "pre-sqlcipher"]);
+refuse(SECURITY, ["exactly which prior records", "Default 30 days"]);
+need(SECURITY, ["without asking again", "three newest"]);
+
+// Opening the bank connection screen loads Plaid's window before anything is linked.
+refuse(PRODUCT, ["you never link a bank, nothing leaves"]);
+refuse(PRIVACY, ["unless you link a bank", "Only when you connect a bank"]);
+refuse(SECURITY, ["only when the consumer links a bank"]);
+for (const page of [PRIVACY, SECURITY, PRE_INSTALL]) need(page, ["cdn.plaid.com"]);
+
+// Losing the database key loses the data, and Plaid bills the person who linked the bank.
+need(PRE_INSTALL, ["--finalize", "without the key nobody can open the database", "your own Plaid account"]);
+
+// The outlier rule is a multiple of the median with a floor, not the median absolute deviation.
+for (const page of [PRODUCT, DESIGN]) refuse(page, ["MAD outlier"]);
+
 // No page sends a reporter to a key that is not there.
 if (!read(KEY).includes("BEGIN PGP PUBLIC KEY BLOCK"))
   for (const page of [KEY, NOTICES]) {
@@ -92,6 +115,8 @@ const budgetPages = readdirSync(join(root, "projects/budget"), { recursive: true
 if (budgetPages.length < 7) fail("projects/budget", `only ${budgetPages.length} pages found, so the list is wrong`);
 for (const page of budgetPages) {
   const html = read(page);
+  // The pages are the published version, and their changes are not logged in the private repository.
+  refuse(page, ["Mirrored from the source repository", "CHANGELOG of that repo"]);
   for (const [name, re] of [
     ["title", /<title>([^<]*)<\/title>/],
     ["og:title", /<meta property="og:title" content="([^"]*)"/],

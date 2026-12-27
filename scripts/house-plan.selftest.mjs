@@ -19,6 +19,9 @@
 // switch to take it out, and a source changed without a build shipped old pages with every check green.
 // One more: the builder needs the markdown package and nothing recorded which version built the pages.
 //
+// The last checks cover the list holding every job, the names on the switch buttons, where a jump lands,
+// the text of a finished job, the size of the Done boxes, and the shelf and permit figures.
+//
 // The script is cut out of the built page and run against a small fake document, with its job
 // cards read from the page, so the test runs the code that ships.
 
@@ -43,8 +46,9 @@ const STALE = "Somebody changed that job more recently. Check it and tap again."
 const settle = () => new Promise(r => setTimeout(r, 5));
 
 const element = () => {
-  const on = {}, classes = new Set();
+  const on = {}, classes = new Set(), attrs = {};
   return {
+    attrs, setAttribute: (k, v) => { attrs[k] = v; },
     dataset: {}, hidden: true, textContent: "", checked: false,
     classList: {
       add: c => classes.add(c), remove: (...cs) => cs.forEach(c => classes.delete(c)),
@@ -279,7 +283,6 @@ const [A, B] = marked.map(c => c.id);
 
 // 4. The list moves a row only when its place changed, so a ticked box keeps keyboard focus.
 {
-  // Not every job card has a row in the list, so take a needed job that does.
   const L = marked.map(c => c.id).find(id => listTags.some(t => t.includes(`data-job="${id}"`)));
   check(!!L, "the list holds a needed job");
   const p = open({ withList: true });
@@ -495,6 +498,18 @@ check(page.includes("Each total is rounded outward to the hundred on its own, so
     check(!/sale[ -]record|record of the sale/i.test(text), `${at}: no sale record`);
     check(!/\bListed at\b|\bSold new by\b/i.test(text), `${at}: no listing price and no first sale`);
     check(!carries(text), `${at}: the owner is named Nick`);
+    // Nothing tells a reader how to get into the house, or when.
+    for (const [what, words] of [
+      ["how many keys are out", /how many keys|every key the|still opens the door/i],
+      ["how the slider is held", /slider bar|bar the slider|\bbar in the|slider stays|\bbarred\b/i],
+      ["when the house is empty", /(?:house )?(?:stands|sits) empty/i],
+      ["a door that fails to close", /door between the garage and the house does not|garage entry (?:door )?did not|no latch at|not close at all|will not latch|garage door's latch/i],
+      ["the day a door code changes", /(?:door|garage)(?: door)? code/i],
+    ]) check(!words.test(text), `${at}: nothing says ${what}`);
+    // The numbers on the family's private papers, and the people and folders behind them, stay private.
+    check(!/report number|\bserial\b|\bproposal\s+(?:number\s+|no\.?\s*|#\s*)?\d/i.test(text), `${at}: no reference number off a private paper`);
+    check(!/\brun by [A-Z][a-z]+ [A-Z][a-z]+ of\b/.test(text), `${at}: the radon test names its company and no person`);
+    check(!/media folder/i.test(text), `${at}: no private folder is named`);
   }
   // The drawings show on the same pages, so neither a drawing nor its page quotes a size off the county record.
   for (const dir of ["floors", "basement", "bins", "dnd-room"]) {
@@ -562,6 +577,64 @@ check(page.includes("Each total is rounded outward to the hundred on its own, so
     "a stale page under another markdown version names both versions\n" + (other.stdout + other.stderr).trim().split(/\r?\n/).slice(-3).join("\n"));
   check(same.status === 1 && /is stale/.test(same.stdout) && !/last built with/.test(same.stdout),
     "a stale page under the recorded version does not blame the package");
+}
+
+// 18. The one list holds every needed and wanted job once, and says when a price is not in the total.
+const cells = new Map([...page.matchAll(/<tr data-job="([^"]*)"[^>]*>.*?<\/td><td>(.*?)<\/td><\/tr>/g)].map(m => [m[1], m[2]]));
+{
+  const rowIds = listTags.filter(t => t.includes("data-job=")).map(t => /data-job="([^"]*)"/.exec(t)[1]);
+  const want = cardTags.filter(t => / data-mark="(?:need|want)"/.test(t)).map(t => /data-job="([^"]*)"/.exec(t)[1]);
+  const missing = want.filter(id => rowIds.filter(r => r === id).length !== 1);
+  check(!missing.length && rowIds.length === want.length, `every needed and wanted job has one row in the list: ${missing.join(", ")}`);
+  const uncounted = cardTags.filter(t => / data-mark="(?:need|want)"/.test(t) && / data-fam=""/.test(t)).map(t => /data-job="([^"]*)"/.exec(t)[1]);
+  check(uncounted.length > 1 && uncounted.every(id => /^(?:Free|No price listed|\$.*<small>not in the total<\/small>)$/.test(cells.get(id) || "")), "a list row whose price is not counted says so");
+  check([...cells].every(([id, c]) => uncounted.includes(id) || !/not in the total|No price/.test(c)), "a counted price is not called uncounted");
+  check(/\$[\d,]+ to \$[\d,]+ if needed<small>/.test(cells.get("job-furnace") || ""), "the furnace is in the list with its price");
+}
+
+// 19. Every switch names its job, and keeps naming it after the job moves.
+{
+  const labels = [...page.matchAll(/<button [^>]*class="switch"( aria-label="([^"]*)")?>(Move to [A-Za-z]+)</g)].map(m => [m[2] || "", m[3]]);
+  check(labels.length > 1 && labels.every(([l, words]) => l.startsWith(words + ": ") && l.length > words.length + 2), "every switch names its job after its own words");
+  check(new Set(labels.map(([l]) => l)).size === labels.length, "no two switches share a name");
+  const p = open();
+  await p.asked[0].answer(plan());
+  const label = () => p.switches[A].attrs["aria-label"] || "", first = label();
+  await p.flip(A);
+  check(/^Move to Wanted: \S/.test(first) && label() === first.replace("Wanted", "Needed"), "a moved job's switch says where a press sends it now");
+}
+
+// 20. The stylesheet. A jump lands below the menu, which stays on one row at every width. A finished job
+// keeps its text at full strength. The Done boxes are at least 24 pixels to press.
+for (const name of ["", "floors", "basement", "bins", "dnd-room", "done"]) {
+  const html = readFileSync(join(root, "house-plan", name, "index.html"), "utf8").replace(/\r\n/g, "\n"), at = `house-plan/${name}`;
+  const style = html.slice(html.indexOf("<style>") + 7, html.indexOf("</style>"));
+  check(/^html \{[^}]*scroll-padding-top: 4\.5rem;/m.test(style) && !/scroll-margin-top/.test(style), `${at}: a jump stops below the menu`);
+  check(/^\.site-nav \{[^}]*flex-wrap: nowrap;[^}]*overflow-x: auto;/m.test(style) && /^\.site-nav > \* \{[^}]*flex-shrink: 0;[^}]*white-space: nowrap;/m.test(style), `${at}: the menu keeps to one row`);
+  if (name) continue;
+  check(/^#newer-build \{ position: sticky; right: 0; \}/m.test(style), "the newer version button stays in sight at the end of a menu wider than the window");
+  check(!/^\.job\.done [^{]*\{[^}]*opacity/m.test(style), "a finished job's text is not faded");
+  for (const cls of ["done-label", "list-done"])
+    check(new RegExp(`^\\.${cls} \\{[^}]*min-width: 24px; min-height: 24px;`, "m").test(style), `.${cls} is at least 24 pixels each way`);
+  check(Number((/^\.price small \{[^}]*font-size: ([\d.]+)rem/m.exec(style) || [])[1]) >= 0.7, "the word over a price is no smaller than a tag");
+}
+
+// 21. The house pages agree on the shelves and the permits: one store, straps into studs, and the city's fee rule.
+{
+  const text = n => readFileSync(join(root, "house-plan", n, "index.html"), "utf8");
+  const card = id => page.slice(page.indexOf(`<article class="job want" id="job-${id}"`)).split("</article>")[0];
+  const shelves = card("bin-shelving");
+  check(shelves.length > 100 && /Lowe(?:'|&#x27;)s on December 2/.test(shelves) && !shelves.includes("Home Depot"), "the shelves card buys its wood at the store the shelves page names");
+  for (const n of ["bins", "dnd-room"]) check(!/concrete screw anchors|masonry bit/.test(text(n)), `${n}: the shelf straps need no concrete anchors`);
+  const total = (/All three shelves, the wood from Lowe.s<\/td>.*?(\$[\d.]+)<\/td>/s.exec(text("bins")) || [])[1];
+  check(!!total && text("bins").includes(`All three come to ${total} `) && text("dnd-room").includes(`${total} for the shelves`), "the shelves page and the D&D room page give the shelves one total");
+  const money = s => Number(s.replace(/[$,]/g, "")), bins = text("bins");
+  const hardware = [...bins.slice(bins.indexOf("Hardware, from the")).split("</table>")[0].matchAll(/<tr>.*?<\/tr>/gs)].map(m => (m[0].match(/\$[\d.]+(?=<\/td>\s*<\/tr>)/) || [])[0]).filter(Boolean).map(money);
+  const wood = money((/The wood at one store<\/td>.*?\$[\d.]+.*?(\$[\d.]+)/s.exec(bins) || [, "0"])[1]);
+  const sum = hardware.slice(0, -2).reduce((a, b) => a + b, 0);
+  check(hardware.length === 5 && Math.abs(sum - hardware.at(-2)) < 0.005 && Math.abs(sum + wood - hardware.at(-1)) < 0.005, "the hardware and the wood add up to the shelves' total");
+  const permits = [...page.matchAll(/the permit (\$[^,.;<]*)|data-name="[^"]*[Pp]ermit[^"]*" data-fam="(\d+,\d+)"/g)].map(m => m[1] || m[2]);
+  check(permits.length === 3 && permits.every(v => v === "$85" || v === "85,85"), `every permit on the plan is $85: ${permits.join(" | ")}`);
 }
 
 if (failed) { console.log(`house-plan self-test: ${failed} of ${ran} checks failed`); process.exit(1); }
