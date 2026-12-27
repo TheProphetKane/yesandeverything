@@ -65,70 +65,143 @@
     "release-pipeline"
   ],
   "barRaise": {
-    "latestReportPath": "docs/audits/markdown files/BAR_RAISE-2026-12-12.md",
-    "latestReportAt": "2026-12-13T00:45:00Z",
+    "latestReportPath": "docs/audits/markdown files/BAR_RAISE-2026-12-26.md",
+    "latestReportAt": "2026-12-27T00:39:56Z",
     "verdict": "working",
-    "topFinding": "REDACTED: this text named a weakness and the file it lives in, which together are an address. Severity and project are kept; the location is in the project's own report under X:\\PortfolioOps.",
-    "actionsOpen": 0,
+    "topFinding": "REDACTED: this run's top-finding narrative discusses a MED severity security-lens vulnerability. Full detail is in this project's own bar-raise report; withheld from the public copy.",
+    "actionsOpen": 5,
     "actionsClosed": 107,
-    "health": 91,
+    "health": 89,
     "lensScores": {
       "architecture": 91,
-      "reliability": 90,
-      "security": 93,
-      "performance": 91,
-      "data-integrity": 88,
-      "maintainability": 88,
-      "solo-tool-ux": 91,
-      "cost-economics": 88,
-      "dependency": 94,
-      "observability": 93,
-      "strategic-kill-this": 91,
-      "compliance-data-steward": 92,
+      "reliability": 86,
+      "security": 95,
+      "performance": 88,
+      "data-integrity": 83,
+      "maintainability": 89,
+      "solo-tool-ux": 85,
+      "cost-economics": 90,
+      "dependency": 93,
+      "observability": 85,
+      "strategic-kill-this": 93,
+      "compliance-data-steward": 84,
       "cloud-edge-worker-cpu-budget": 92,
-      "cloud-edge-kv-data-shape": 88,
+      "cloud-edge-kv-data-shape": 87,
       "cloud-edge-auth-token-hygiene": 91,
       "release-pipeline-ps1-stack": 90,
-      "release-pipeline-discord-notify": 95,
+      "release-pipeline-discord-notify": 82,
       "release-pipeline-version-pill-drift": 96,
       "release-pipeline-gate-page-publish": 92
     },
-    "actions": [],
+    "actions": [
+      {
+        "id": "observability-10",
+        "severity": "MED",
+        "priority": 15,
+        "title": "List every failed read and skipped row in the export under notBackedUp, and have kv-snapshot.mjs refuse a copy that carries one.",
+        "lens": "observability"
+      },
+      {
+        "id": "observability-11",
+        "severity": "MED",
+        "priority": 15,
+        "title": "Warn when the newest ingest is more than one day old, and write both routine dates into the status card.",
+        "lens": "observability"
+      },
+      {
+        "id": "compliance-data-steward-08",
+        "severity": "MED",
+        "priority": 15,
+        "title": "Point the rule at G:/Archive/Tabletop and replace the history check with one that can fail, such as a scan that refuses corpus paths as write targets.",
+        "lens": "compliance-data-steward"
+      },
+      {
+        "id": "compliance-data-steward-09",
+        "severity": "MED",
+        "priority": 12,
+        "title": "Write a retention rule for audio beside the one for answers and add its step to session-ingest.md. Delete no existing recording without the owner's word.",
+        "lens": "compliance-data-steward"
+      },
+      {
+        "id": "release-pipeline-discord-notify-08",
+        "severity": "MED",
+        "priority": 12,
+        "title": "REDACTED: a MED severity finding in the release-pipeline-discord-notify lens is withheld from the public copy. See this project's own bar-raise report for detail.",
+        "lens": "release-pipeline-discord-notify",
+        "redacted": true
+      }
+    ],
     "deferred": [],
-    "openFindings": [],
+    "openFindings": [
+      {
+        "id": "observability-10",
+        "severity": "MED",
+        "priority": 15,
+        "runsOpen": 1,
+        "firstSeen": "2026-12-26"
+      },
+      {
+        "id": "observability-11",
+        "severity": "MED",
+        "priority": 15,
+        "runsOpen": 1,
+        "firstSeen": "2026-12-26"
+      },
+      {
+        "id": "compliance-data-steward-08",
+        "severity": "MED",
+        "priority": 15,
+        "runsOpen": 1,
+        "firstSeen": "2026-12-26"
+      },
+      {
+        "id": "compliance-data-steward-09",
+        "severity": "MED",
+        "priority": 12,
+        "runsOpen": 1,
+        "firstSeen": "2026-12-26"
+      },
+      {
+        "id": "release-pipeline-discord-notify-08",
+        "severity": "MED",
+        "priority": 12,
+        "runsOpen": 1,
+        "firstSeen": "2026-12-26"
+      }
+    ],
     "tensionsOpen": [
       {
         "lenses": [
           "architecture",
           "maintainability"
         ],
-        "runsSeen": 11
+        "runsSeen": 12
       },
       {
         "lenses": [
           "security",
           "solo-tool-ux"
         ],
-        "runsSeen": 2
+        "runsSeen": 3
       },
       {
         "lenses": [
           "cost-economics",
           "performance"
         ],
-        "runsSeen": 2
-      },
-      {
-        "lenses": [
-          "cost-economics",
-          "data-integrity"
-        ],
-        "runsSeen": 1
+        "runsSeen": 3
       },
       {
         "lenses": [
           "dependency",
           "solo-tool-ux"
+        ],
+        "runsSeen": 3
+      },
+      {
+        "lenses": [
+          "cost-economics",
+          "data-integrity"
         ],
         "runsSeen": 2
       },
@@ -136,6 +209,27 @@
         "lenses": [
           "observability",
           "reliability"
+        ],
+        "runsSeen": 2
+      },
+      {
+        "lenses": [
+          "data-integrity",
+          "performance"
+        ],
+        "runsSeen": 1
+      },
+      {
+        "lenses": [
+          "release-pipeline-discord-notify",
+          "solo-tool-ux"
+        ],
+        "runsSeen": 1
+      },
+      {
+        "lenses": [
+          "compliance-data-steward",
+          "data-integrity"
         ],
         "runsSeen": 1
       }
