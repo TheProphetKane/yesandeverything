@@ -102,6 +102,23 @@ need(PRE_INSTALL, ["--finalize", "without the key nobody can open the database",
 // The outlier rule is a multiple of the median with a floor, not the median absolute deviation.
 for (const page of [PRODUCT, DESIGN]) refuse(page, ["MAD outlier"]);
 
+// The launcher's one field has a name, and its two status lines are read aloud when they change.
+const tagOf = (html, id) => (flat(html).match(/<[a-z][^>]*>/gi) || []).find((t) => t.includes(` id="${id}"`)) || "";
+const launcher = read(LAUNCHER);
+if (!/ aria-label="[^"]+"/.test(tagOf(launcher, "pw")) && !/<label\b[^>]* for="pw"/.test(launcher))
+  fail(LAUNCHER, "the passphrase field has no label");
+for (const id of ["gate-err", "api-status"])
+  if (!/ aria-live="polite"/.test(tagOf(launcher, id))) fail(LAUNCHER, `#${id} is not a live region`);
+
+// The decision log is private, so a code from it means nothing to a reader of these two pages.
+for (const page of [SECURITY, LAUNCHER]) {
+  const code = /\bD-\d{3}\b|\bADR\b/.exec(read(page));
+  if (code) fail(page, `the page prints the internal code "${code[0]}"`);
+}
+
+// The code goes directly to the people who run a copy, and no publication is planned.
+refuse(PRODUCT, ["not yet published"]);
+
 // No page sends a reporter to a key that is not there.
 if (!read(KEY).includes("BEGIN PGP PUBLIC KEY BLOCK"))
   for (const page of [KEY, NOTICES]) {

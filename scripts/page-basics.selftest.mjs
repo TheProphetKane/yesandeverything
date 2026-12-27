@@ -237,12 +237,15 @@ const refuse = (page, words, why) => {
 // The Gnosis wiki is public. Only its pages about future plans ask for a password.
 const gnosisPages = ["index.html", "projects/gnosis/index.html", "projects/gnosis/design.html"];
 for (const page of gnosisPages) refuse(page, ["without a login", "Live &middot; gated"], "the wiki is open to read");
+for (const page of gnosisPages) refuse(page, ["Elder Domain"], "the world is called Anevarr Domina");
+for (const page of ["projects/gnosis/index.html", "projects/gnosis/design.html"])
+  refuse(page, ["five cultures"], "the name generator has eight");
 refuse("index.html", ["live behind a gate", "a gated worldbuilding wiki"], "the wiki is open to read");
 refuse("data/projects.json", ["a gated worldbuilding wiki"], "the wiki is open to read, and the deploy writes this line into the homepage");
 refuse("projects/gnosis/design.html", ["never reaches a player-visible surface", "Generate-and-save-to-vault", "A player-safe view"],
   "secret pages are listed, the save flow was cut and the public site replaced the separate view");
 
-refuse("projects/brackish-rising/design.html", ["32x16", "NavigationAgent2D", "three zoom tiers", "M0 to M3 are done", "mute-MVP"],
+refuse("projects/brackish-rising/design.html", ["32x16", "NavigationAgent2D", "three zoom tiers", "M0 to M3 are done", "mute-MVP", "viewport-stretch", "open across M1 to M8"],
   "the game's own design document says otherwise");
 for (const page of ["projects/brackish-rising/index.html", "projects/brackish-rising/design.html"])
   refuse(page, ["optional sorties", "only victory condition"], "sorties are required to expand, and a campaign mission may add an objective");
@@ -254,6 +257,9 @@ refuse("projects/chains/design.html", ["course_data.json"], "that file was delet
 
 refuse("index.html", ["Everything runs on the same system"], "only the active projects still get the morning check");
 refuse("projects/here-be-hordes/index.html", ["every night"], "the game has no day and night cycle");
+for (const page of ["projects/here-be-hordes/index.html", "projects/here-be-hordes/design.html"])
+  refuse(page, ["rather than a fixed script", "escalates based on how the run is going"], "Terror weakens the colony, and the waves follow a fixed formula");
+refuse("projects/here-be-hordes/design.html", ["real art wired across"], "most of the art is still to come");
 
 refuse("projects/apothecary/index.html", ["current focus is symbol and label polish"], "that milestone shipped as v1.0");
 refuse("index.html", ["five print-exact"], "the tool has eight sizes across two label kinds");
@@ -262,6 +268,24 @@ for (const page of ["projects/apothecary/index.html", "projects/apothecary/desig
 const apothecaryNext = /<h3>Next<\/h3>([\s\S]*?)<\/ul>/.exec(read("projects/apothecary/design.html"));
 if (!apothecaryNext) fail("projects/apothecary/design.html", "no Next list found");
 else if (/\btea\b/i.test(apothecaryNext[1])) fail("projects/apothecary/design.html", "the tea label is listed as next and shipped in v1.4.0");
+
+for (const page of ["projects/cattery/index.html", "projects/cattery/design.html"])
+  refuse(page, ["cannot read another user", "published views only"], "the project's own data notes say otherwise");
+refuse("projects/cattery/design.html", ["as the entire backend", "breeder-to-buyer"], "a Worker ran the payments, and a deposit goes from the buyer to the breeder");
+// Favourites shipped in phase one, so each page names them there and nowhere in the list of phase two work.
+if (!/Phase one shipped:[^.]*favourites[^.]*\./.test(read("projects/cattery/index.html")) || /Phase two[^.]*favourites/.test(read("projects/cattery/index.html")))
+  fail("projects/cattery/index.html", "favourites are not listed under phase one");
+if (!/<li>[^<]*favourites[^<]*phase-one/.test(read("projects/cattery/design.html")) || /<li>Escrow[^<]*favourites/.test(read("projects/cattery/design.html")))
+  fail("projects/cattery/design.html", "favourites are not listed under phase one");
+
+// The stylesheet draws the section sign before a locked decision, so a typed one shows it twice.
+for (const page of pages.filter((p) => /^projects\/[^/]+\/design\.html$/.test(p)))
+  if (/class="dec">\s*(?:\u00a7|&sect;|&#167;|&#xa7;)/i.test(read(page))) fail(page, "a locked decision types the section sign the stylesheet already draws");
+
+// The breadcrumb and footer links are small type, so padding makes them at least 24 pixels tall.
+for (const slug of ["apothecary", "brackish-rising", "gnosis", "here-be-hordes"])
+  for (const page of [`projects/${slug}/index.html`, `projects/${slug}/design.html`])
+    if (!read(page).includes(".crumb a,footer a{display:inline-block;padding:4px 0}")) fail(page, "the breadcrumb and footer links are under 24 pixels tall");
 
 // A retired project's own two pages say so wherever a search result or a shared link quotes them.
 for (const p of PROJECTS.filter((x) => x.slug && x.retired)) {

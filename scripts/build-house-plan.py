@@ -207,7 +207,6 @@ dialog .bar { display: flex; justify-content: space-between; align-items: center
 dialog .bar button { font: inherit; background: var(--raise); color: var(--ink); border: 1px solid var(--line); border-radius: 8px; padding: 0.35rem 0.8rem; cursor: pointer; }
 dialog .pic { overflow: auto; max-height: calc(94vh - 3.2rem); background: #fff; }
 dialog .pic img { display: block; width: 100%; height: auto; }
-dialog .pic.zoom img { width: auto; max-width: none; }
 @media (max-width: 860px) {
   .table-wrap.cards { border: 0; background: none; overflow: visible; }
   .cards table, .cards tbody, .cards tr, .cards td { display: block; width: 100%; }
@@ -344,9 +343,13 @@ SCRIPT = """
   document.querySelectorAll('a.shot').forEach(a => a.addEventListener('click', ev => {
     ev.preventDefault();
     img.src = a.href; img.alt = a.dataset.title; title.textContent = a.dataset.title; full.href = a.href;
-    pic.classList.remove('zoom'); dlg.showModal();
+    zoom(false); dlg.showModal();
   }));
-  img.addEventListener('click', () => pic.classList.toggle('zoom'));
+  // Twice the larger of the drawing's own width and the box's, so a tap always enlarges it.
+  function zoom(on) {
+    img.style.width = on ? 2 * Math.max(img.naturalWidth, pic.clientWidth) + 'px' : '';
+  }
+  img.addEventListener('click', () => zoom(!img.style.width));
   dlg.querySelector('.close').addEventListener('click', () => dlg.close());
   dlg.addEventListener('click', ev => { if (ev.target === dlg) dlg.close(); });
 })();
@@ -547,6 +550,19 @@ PLAN_SCRIPT = r"""
     showLog();
     warn('load', '');
   }
+  // Each request gets twenty seconds for its whole answer, body included. A save cut off there may still
+  // have landed, so its message says so and the shared state is read again.
+  const LIMIT = 20000;
+  const LATE = 'No answer came, so that change may not have saved. Check it, and tap again if it did not.';
+  function ask(opts) {
+    const cut = new AbortController();
+    const limit = setTimeout(() => cut.abort(), LIMIT);
+    return fetch(API, Object.assign({ signal: cut.signal }, opts))
+      .then(r => r.json().catch(err => { if (cut.signal.aborted) throw err; return {}; }).then(j => ({ ok: r.ok, j })))
+      .catch(err => { throw cut.signal.aborted ? Object.assign(new Error(LATE), { late: true }) : err; })
+      .finally(() => clearTimeout(limit));
+  }
+  let unsure = false;
   function change(id, field, value) {
     const who = askName(false);
     if (!who) { render(); return; }
@@ -558,28 +574,30 @@ PLAN_SCRIPT = r"""
     waiting.push(mine);
     draw();
     const body = JSON.stringify({ job: id, field, value, name: who, set: Date.now() });
-    queue = queue.then(() => fetch(API, { method: 'POST', headers: { 'content-type': 'application/json' }, body })
-      .then(r => r.json().catch(() => ({})).then(j => {
-        if (!r.ok) throw new Error(j.error || 'The save was refused.');
+    queue = queue.then(() => ask({ method: 'POST', headers: { 'content-type': 'application/json' }, body })
+      .then(({ ok, j }) => {
+        if (!ok) throw new Error(j.error || 'The save was refused.');
         take(j);
         settle();
         // A stale answer means the Worker kept a change stamped later than this one.
         const kept = saved[id] || {};
         const now = field === 'done' ? !!kept.done : kept.mark || base[id];
         warn(owner, j.stale && now !== value ? 'Somebody changed that job more recently. Check it and tap again.' : '');
-      }))
+      })
       .catch(err => {
+        if (err.late) unsure = true;
         settle();
-        warn(owner, 'Not saved: ' + err.message + ' Try it again.');
-      }));
+        warn(owner, err.late ? err.message : 'Not saved: ' + err.message + ' Try it again.');
+      })
+      .then(() => { if (unsure && !waiting.length) { unsure = false; load(); } }));
   }
   function load() {
     if (waiting.length) return;
     const turn = ++turns;
     // The Worker names who made each change only to a reader whose own name is already in the log.
-    fetch(API, { cache: 'no-store', headers: name ? { 'x-viewer-name': encodeURIComponent(name) } : {} })
-      .then(r => (r.ok ? r.json() : Promise.reject(new Error('the saved changes did not load.'))))
-      .then(j => {
+    ask({ cache: 'no-store', headers: name ? { 'x-viewer-name': encodeURIComponent(name) } : {} })
+      .then(({ ok, j }) => {
+        if (!ok) throw new Error('the saved changes did not load.');
         if (turn < newest) return;
         take(j);
         newest = turn;
@@ -752,26 +770,28 @@ def gallery():
             '<div class="gallery">' + "".join(card(f) for f in PLAN_GALLERY) + "</div></section>")
 
 
+# How each drawing's spoken description ends. Only the floors are drawn over a grid.
+GRID, MEASURED = "drawn to a 1-foot grid", "with its measurements"
 FIGURES = {
-    "layout-office": ("basement", "layout-office.svg", "The basement with the studio beside the office"),
-    "main-floor": ("floors", "main.svg", "The main floor"),
-    "upper-floor": ("floors", "upper.svg", "The upper floor"),
-    "dnd-room": ("dnd-room", "dnd-room.svg", "The D&D room and the office, closets back to back"),
-    "tote-shelf": ("bins", "tote-shelf.svg", "The tote shelf units, front and side"),
-    "box-shelf": ("bins", "box-shelf.svg", "The cardboard box shelf, front and side"),
+    "layout-office": ("basement", "layout-office.svg", "The basement with the studio beside the office", GRID),
+    "main-floor": ("floors", "main.svg", "The main floor", GRID),
+    "upper-floor": ("floors", "upper.svg", "The upper floor", GRID),
+    "dnd-room": ("dnd-room", "dnd-room.svg", "The D&D room and the office, closets back to back", MEASURED),
+    "tote-shelf": ("bins", "tote-shelf.svg", "The tote shelf units, front and side", MEASURED),
+    "box-shelf": ("bins", "box-shelf.svg", "The cardboard box shelf, front and side", MEASURED),
 }
 
 
 def layout_figure(marker, page_dir):
     """A drawing placed on a page, its address written relative to the page's own folder, so the floors page
     can show the basement drawing from the basement's folder."""
-    folder, file, title = FIGURES[marker]
+    folder, file, title, ending = FIGURES[marker]
     name = stamped(file, ROOT / "house-plan" / folder)
     if (ROOT / "house-plan" / folder) != page_dir:
         name = f"../{folder}/{name}"
     return (f'<figure class="layout" style="margin:0">'
             f'<a class="shot" href="{name}" data-title="{title}" target="_blank" rel="noopener">'
-            f'<img src="{name}" alt="{title}, drawn to a 1-foot grid"></a>'
+            f'<img src="{name}" alt="{title}, {ending}"></a>'
             f'<figcaption><a href="{name}" target="_blank" rel="noopener">Full size in a new tab</a></figcaption></figure>')
 
 

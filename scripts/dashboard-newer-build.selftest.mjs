@@ -34,12 +34,13 @@ if (!(start > 0 && end > start)) {
 }
 const block = html.slice(html.lastIndexOf("/*", start), html.lastIndexOf("/*", end));
 
+const heldLine = (/^  window\.buildHeld = .*$/m.exec(html) || [])[0];
 const MIN = 60000;
 const settle = async () => { for (let i = 0; i < 6; i++) await new Promise((r) => setImmediate(r)); };
 
 // A fake page. Answers to the page's reads of its own address queue up in `answers`: a text, or
 // "fail" for a dead network, or { ok: false } for a refused one.
-const makeWorld = ({ kept, storageBroken, reducedData, noFetch, answers = [] } = {}) => {
+const makeWorld = ({ kept, storageBroken, reducedData, noFetch, dialog, answers = [] } = {}) => {
   const w = { now: 1700000000000, answers: [...answers], asked: [], timers: [], intervals: [], onWindow: {}, onDocument: {}, reloads: 0, store: new Map(kept || []) };
   const storage = (fn) => (...a) => { if (storageBroken) throw new Error("storage is shut"); return fn(...a); };
   const world = {
@@ -64,6 +65,10 @@ const makeWorld = ({ kept, storageBroken, reducedData, noFetch, answers = [] } =
   };
   vm.createContext(world);
   vm.runInContext(block + "\nbuildWatch();", world);
+  // the page's own line that says a dialog is open, run against a dialog the test opens and shuts
+  w.overlay = { hidden: !dialog };
+  world.$ = (id) => (id === "overlay" ? w.overlay : null);
+  if (heldLine) vm.runInContext(heldLine, world);
   return { w, world };
 };
 // Ten minutes pass and the page's own timer fires, with `answer` waiting for its read.
@@ -272,6 +277,51 @@ for (const [opts, why] of [[{ reducedData: true }, "a reader who asked for less 
   check(html.split("buildWatch()").length - 1 === 2, "the watch is named once and started once");
   check(!/querySelector|getElementsBy|outerHTML|innerHTML/.test(block), "the block never reads the running page, which an extension may have added to");
   check(!/requestAnimationFrame/.test(block), "the block asks for no frame");
+}
+
+// ---- 14. a dialog somebody is reading ----------------------------------------------------------
+{
+  check(!!heldLine, "the page says when a dialog holds the reload");
+  // The next timer the page armed runs when it is due.
+  const wake = (page) => { const t = page.w.timers.shift(); if (!t) return false; page.w.now += t.ms; t.fn(); return true; };
+  const reading = async () => {
+    const page = await opened({ answers: [OLD], dialog: true });
+    page.w.now += 5 * MIN;
+    page.w.onWindow.pointerdown[0]();
+    await tick(page, NEW, 5);
+    return page;
+  };
+  let page = await reading();
+  check(page.w.reloads === 0 && page.w.timers.length === 1, "an open dialog holds the reload after two quiet minutes");
+  check(wake(page) && page.w.reloads === 0 && page.w.timers.length === 1, "and still holds it when the page looks again");
+  page.w.overlay.hidden = true;
+  page.w.onWindow.keydown[0]();
+  const shut = page.w.now;
+  page.w.now += MIN;
+  page.w.timers[0].ms = 0;
+  wake(page);
+  check(page.w.reloads === 0, "a dialog shut a minute ago still counts as somebody there");
+  wake(page);
+  check(page.w.reloads === 1 && page.w.now - shut >= 2 * MIN && page.w.now - shut < 3 * MIN, "two quiet minutes after it shuts, the page reloads");
+
+  page = await reading();
+  let looks = 0;
+  while (page.w.reloads === 0 && looks < 100 && wake(page)) looks++;
+  check(page.w.reloads === 1 && looks > 20 && looks < 40, "an hour without input lets the reload go, dialog or not (" + looks + " looks)");
+
+  // back at the tab after a quarter of an hour, and then after two hours, with a dialog open
+  for (const away of [15, 120]) {
+    page = await opened({ answers: [OLD], dialog: true });
+    page.w.onWindow.pointerdown[0]();
+    page.world.document.hidden = true;
+    page.w.onDocument.visibilitychange.forEach((fn) => fn());
+    page.w.now += away * MIN;
+    page.world.document.hidden = false;
+    page.w.answers.push(NEW);
+    page.w.onDocument.visibilitychange.forEach((fn) => fn());
+    await settle();
+    check(page.w.asked.length === 2 && page.w.reloads === 0 && page.w.timers.length === 1, "a return after " + away + " minutes to an open dialog does not reload under it");
+  }
 }
 
 console.log(failed ? `${failed} fault(s) in the open board's own reload` : "  ok    an open board takes a newer build once, while nobody is at it");

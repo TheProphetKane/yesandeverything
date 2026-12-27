@@ -6,7 +6,7 @@ Every spot marked "about" comes from the marks, the photos and the video, not a 
 
 {{layout-office}}
 
-The D&D room goes first, on a permit of its own, and it changes one thing from the drawing above: the shared wall with the office gets a closet on each side, and the connecting door moves to the foundation end of that wall. The office's closet is built later, with the office, so the drawing keeps it in place until then. [The D&D room page](../dnd-room/) has that drawing, with every material and its price. The bins hang on two tote shelf units beside a shelf for cardboard boxes, on [the bin room shelves page](../bins/).
+The D&D room goes first, on a permit of its own. The drawing above shows its side of the shared wall as it will be built: the minis closet, with the connecting door at the foundation end. It leaves out only the office's closet, which backs onto the minis closet and is built later, with the office. [The D&D room page](../dnd-room/) has a drawing with both closets, beside every material and its price. The bins hang on two tote shelf units beside a shelf for cardboard boxes, on [the bin room shelves page](../bins/).
 
 | Room | Size | Square feet | What it holds |
 |---|---|---|---|

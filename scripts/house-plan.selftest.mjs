@@ -22,6 +22,9 @@
 // The last checks cover the list holding every job, the names on the switch buttons, where a jump lands,
 // the text of a finished job, the size of the Done boxes, and the shelf and permit figures.
 //
+// After those: a save or a read that never gets an answer, the drawings' spoken descriptions and their
+// zoom, and the old plans, file numbers and promises the closed page carried.
+//
 // The script is cut out of the built page and run against a small fake document, with its job
 // cards read from the page, so the test runs the code that ships.
 
@@ -102,7 +105,8 @@ const cardTags = [...page.matchAll(/<article [^>]*data-job="[^>]*>/g)].map(m => 
 // Opens the page. Every request waits in `asked` until the test answers it.
 const open = ({ storedName = "Jane", withList = false, typed = "Jane" } = {}) => {
   const pages = [], clock = { now: 1e12, reloads: 0 };
-  const asked = [], cards = [], boxes = {}, switches = {}, tags = {};
+  const asked = [], cards = [], boxes = {}, switches = {}, tags = {}, timers = new Map();
+  let timerId = 0;
   const tiles = [...page.matchAll(/ data-g="([^"]*)">([^<]*)</g)].map(([, g, text]) => Object.assign(element(), { dataset: { g }, textContent: text }));
   for (const tag of cardTags) {
     const card = element();
@@ -131,19 +135,32 @@ const open = ({ storedName = "Jane", withList = false, typed = "Jane" } = {}) =>
   const table = withList ? list(document) : null;
   const window = Object.assign(win, { prompt: () => typed });
   vm.runInNewContext(script, {
-    document, window, console, Date: Clock,
+    document, window, console, Date: Clock, AbortController,
+    setTimeout: (fn, ms) => { timers.set(++timerId, { fn, at: clock.now + ms }); return timerId; },
+    clearTimeout: id => { timers.delete(id); },
     location: { pathname: "/house-plan/", reload: () => { clock.reloads++; } },
     localStorage: { getItem: () => storedName, setItem() {} },
-    fetch: (url, opts = {}) => new Promise((resolve, reject) => (url === "/house-plan/" ? pages : asked).push({
+    fetch: (url, opts = {}) => new Promise((resolve, reject) => {
+      const cut = new Promise((_, no) => opts.signal?.addEventListener("abort", () => no(new Error("The user aborted a request."))));
+      cut.catch(reject);
+      (url === "/house-plan/" ? pages : asked).push({
       cache: opts.cache, viewer: (opts.headers || {})["x-viewer-name"],
       page: async (html, status = 200) => { resolve({ ok: status < 400, status, text: async () => html }); await settle(); },
       post: opts.method === "POST", body: opts.body ? JSON.parse(opts.body) : null,
       answer: async (j, status = 200) => { resolve({ ok: status < 400, status, json: async () => j }); await settle(); },
       fail: async () => { reject(new Error("Failed to fetch")); await settle(); },
-    })),
+      // The answer starts and its body never ends.
+      stall: async () => { resolve({ ok: true, status: 200, json: () => cut }); await settle(); },
+      });
+    }),
   });
   return {
-    asked, boxes, switches, tags, tiles, note, progress, log, controls, table, document, pages, clock, newer,
+    asked, boxes, switches, tags, tiles, note, progress, log, controls, table, document, pages, clock, newer, timers,
+    wait: async seconds => {
+      clock.now += seconds * 1000;
+      for (const [id, t] of [...timers]) if (t.at <= clock.now) { timers.delete(id); t.fn(); }
+      await settle();
+    },
     setName: async () => { nameButton.fire("click"); await settle(); },
     tick: async (id, want) => { boxes[id].checked = want; boxes[id].fire("change"); await settle(); },
     flip: async id => { switches[id].fire("click"); await settle(); },
@@ -635,6 +652,95 @@ for (const name of ["", "floors", "basement", "bins", "dnd-room", "done"]) {
   check(hardware.length === 5 && Math.abs(sum - hardware.at(-2)) < 0.005 && Math.abs(sum + wood - hardware.at(-1)) < 0.005, "the hardware and the wood add up to the shelves' total");
   const permits = [...page.matchAll(/the permit (\$[^,.;<]*)|data-name="[^"]*[Pp]ermit[^"]*" data-fam="(\d+,\d+)"/g)].map(m => m[1] || m[2]);
   check(permits.length === 3 && permits.every(v => v === "$85" || v === "85,85"), `every permit on the plan is $85: ${permits.join(" | ")}`);
+}
+
+// 22. A save or a read with no answer is let go after twenty seconds. The save says it may not have landed,
+// the next tap goes out, and the shared state is read again.
+{
+  const LATE = "No answer came, so that change may not have saved. Check it, and tap again if it did not.";
+  for (const how of ["no answer", "a body that never ends"]) {
+    const p = open();
+    await p.asked[0].answer(plan());
+    await p.tick(A, true);
+    await p.tick(B, true);
+    if (how !== "no answer") await p.asked[1].stall();
+    await p.wait(15);
+    check(p.asked.length === 2 && p.boxes[A].checked && p.note.hidden, `${how}: a slow save has longer than fifteen seconds`);
+    await p.wait(6);
+    check(p.note.textContent === LATE && !p.note.hidden, `${how}: a save cut off says it may not have saved`);
+    check(!p.boxes[A].checked && p.boxes[B].checked, `${how}: the cut off tap comes off and the next one stays`);
+    check(p.asked.length === 3 && p.asked[2].post && p.asked[2].body.job === B, `${how}: the next tap is sent`);
+    await p.asked[2]?.answer(plan({ [B]: { done: true } }));
+    check(p.asked.length === 4 && !p.asked[3].post, `${how}: the shared state is read once nothing waits`);
+    await p.asked[3]?.answer(plan({ [A]: { done: true }, [B]: { done: true } }));
+    check(p.boxes[A].checked && p.boxes[B].checked, `${how}: a save that landed after all is drawn`);
+    check(p.note.textContent === LATE, `${how}: the read leaves the message showing`);
+    check(p.timers.size === 0, `${how}: no limit is left running`);
+  }
+  const q = open();
+  await q.wait(21);
+  check(q.note.textContent === LOAD && !q.note.hidden && q.controls.hidden, "a read with no answer shows the note");
+  await q.online();
+  await q.asked[1]?.answer(plan());
+  check(q.note.hidden && !q.controls.hidden, "the read after it clears the note");
+}
+
+// 23. A drawing's description says grid only where one is drawn, and a tap on an open drawing enlarges it
+// whether the box is narrower or wider than the drawing.
+{
+  const html = n => readFileSync(join(root, "house-plan", n, "index.html"), "utf8").replace(/\r\n/g, "\n");
+  const alts = n => [...html(n).matchAll(/<figure class="layout".*?<img [^>]*alt="([^"]*)"/gs)].map(m => m[1]);
+  for (const n of ["floors", "basement"]) check(alts(n).length > 0 && alts(n).every(a => / grid$/.test(a)), `${n}: every drawing is described with its grid`);
+  for (const n of ["bins", "dnd-room"]) check(alts(n).length > 0 && alts(n).every(a => !/grid/i.test(a) && /, with its measurements$/.test(a)), `${n}: no drawing is described with a grid`);
+
+  for (const n of ["", "floors", "basement", "bins", "dnd-room", "done"]) {
+    const text = html(n), at = text.indexOf("(() => {\n  const dlg = ");
+    const img = Object.assign(element(), { style: {}, naturalWidth: 716 }), pic = Object.assign(element(), { clientWidth: 345 });
+    const shot = Object.assign(element(), { href: "x.svg", dataset: { title: "The basement" } }), blank = element();
+    const press = () => shot.press({ preventDefault() {} });
+    shot.addEventListener = (type, fn) => { shot.press = fn; };
+    const dlg = Object.assign(element(), {
+      showModal() {}, close() {},
+      querySelector: sel => ({ img, ".pic": pic })[sel] || blank,
+    });
+    vm.runInNewContext(at < 0 ? "" : text.slice(at, text.indexOf("\n})();", at) + 6), {
+      document: { getElementById: () => dlg, querySelectorAll: () => [shot] },
+    });
+    press();
+    check(!img.style.width, `house-plan/${n}: a drawing opens at the box's width`);
+    img.fire("click");
+    check(img.style.width === "1432px", `house-plan/${n}: a tap on a phone shows twice the drawing's own size`);
+    img.fire("click");
+    check(!img.style.width, `house-plan/${n}: a second tap goes back`);
+    pic.clientWidth = 1800;
+    img.fire("click");
+    check(img.style.width === "3600px", `house-plan/${n}: a tap in a wide window enlarges the drawing`);
+    press();
+    check(!img.style.width, `house-plan/${n}: the next drawing opens unzoomed`);
+  }
+}
+
+// 24. The pages state today's plans and only what a reader can open.
+{
+  const text = n => readFileSync(join(root, "house-plan", n, "index.html"), "utf8");
+  const done = text("done");
+  for (const [what, words] of [
+    ["the old paint order", /upstairs then the main floor/i],
+    ["the pit in the studio", /back corner of the planned studio|where the studio(?:'|&#x27;)s minis closet goes/i],
+    ["a rug in the D&D room", /a rug under the D&amp;D table/i],
+    ["alarms on move-in day", /alarms (?:go in )?on move-in day/i],
+    ["a promise that every figure has three pages", /Every figure (?:is an installed price|comes from at least)/],
+    ["a list the page does not have", /facts below|before-closing list/i],
+    ["a photo or video number", /\b160\d\d\b|\bP\d\d\b|\b(?:photos?|videos?) [A-Z]?\d/],
+  ]) check(!words.test(done), `the closed page does not hold ${what}`);
+  for (const n of ["", "floors", "basement", "bins", "dnd-room", "done"]) {
+    const heads = [...text(n).matchAll(/<h[1-3][^>]*>(.*?)<\/h[1-3]>/gs)].map(m => m[1].replace(/<[^>]+>/g, ""));
+    check(heads.length > 0 && heads.every(h => !/this week(?!, [A-Z][a-z]+ \d)/i.test(h)), `house-plan/${n}: a heading that says this week gives its dates`);
+  }
+  const floors = text("floors"), drawn = readFileSync(join(root, "house-plan", "floors", "main.svg"), "utf8");
+  check(/About 510 square feet/.test(floors) && /about 510 sq ft/.test(drawn), "the garage has the size it is drawn at, on the page and the drawing");
+  check(/<li>The loft\. /.test(floors.slice(floors.indexOf("Where the drawing may not match"))), "the floors page says the loft departs from the builder's drawing");
+  check(!/changes one thing from the drawing/.test(text("basement")), "the basement page does not call a wall already drawn a change");
 }
 
 if (failed) { console.log(`house-plan self-test: ${failed} of ${ran} checks failed`); process.exit(1); }

@@ -184,6 +184,7 @@ await group("refresh timer", () => {
   const background = make();
   background.world.document.hidden = true;
   background.run("boot()");
+  check(minutes(background.w, 60000) === 0 && background.world.refreshes === 1, "a board opened in a background tab loads once and has no timer yet (" + minutes(background.w, 60000) + ", " + background.world.refreshes + ")");
   background.show(true);
   check(minutes(background.w, 60000) === 1, "a board opened in a background tab has one timer once shown (" + minutes(background.w, 60000) + ")");
   background.show(false);
@@ -534,7 +535,7 @@ await group("wheel moves", async () => {
   p.world.REDUCED = true;
   stage.kids[0].kids[1].focus(); p.run("turn(1)");
   check(Node.focused === stage.kids[0].kids[0], "the same holds with reduced motion");
-  check(/setInterval\(function \(\) \{ if \(!hoverHold && !spinning && \$\("overlay"\)\.hidden\) advance\(1\); \}/.test(html), "the auto wheel calls advance alone");
+  check(/setInterval\(function \(\) \{ if \(!hoverHold && !spinning && \$\("overlay"\)\.hidden && !\$\("spotlight"\)\.querySelector\(":focus-visible"\)\) advance\(1\); \}/.test(html), "the auto wheel calls advance alone");
   check(/el\("h2", \{ className: "name", tabindex: "-1" \}\)/.test(html), "the card's name can take focus and is no tab stop");
 });
 
@@ -583,6 +584,23 @@ await group("the dialog", () => {
   pointer("mouseleave"); pointer("touchstart"); pointer("mouseenter"); pointer("mouseleave");
   pointer("mouseenter"); p.run("openOverlay('eight', node())"); p.run("closeOverlay()");
   check(turned() === 0, "and so does one that came after a tap had moved off the card");
+  // Keyboard focus in the card holds it too. A browser matches :focus-visible, not a mouse click.
+  pointer("mouseleave");
+  const spot = p.world.$("spotlight"), chip = new Node("button");
+  spot.appendChild(chip);
+  spot.querySelector = (q) => (q === ":focus-visible" && Node.focused && spot.contains(Node.focused) ? Node.focused : null);
+  check(turned() === 1, "the wheel turns with focus outside the card");
+  chip.focus();
+  check(turned() === 0, "keyboard focus in the card holds it");
+  opener.root = true; opener.focus();
+  check(turned() === 1, "and focus leaving the card lets it go");
+  check(/paused on hover or focus$/.test(p.w.nodes["auto-btn"].title), "the button says so (" + p.w.nodes["auto-btn"].title + ")");
+  // A hidden tab arms no wheel, and the button is still labelled.
+  tick = null; p.world.autoTimer = null; p.world.AUTO = "jump"; p.w.nodes["auto-btn"].textContent = "";
+  p.world.document.hidden = true; p.run("resetAuto()");
+  check(tick === null && p.world.autoTimer === null && p.w.nodes["auto-btn"].textContent === "auto: jump", "a hidden tab sets no wheel timer and keeps the label");
+  p.world.document.hidden = false; p.run("resetAuto()");
+  check(typeof tick === "function", "shown, it sets one");
 });
 
 // 17. The strip never scrolls, and its two cut-off cards are no tab stops.
@@ -726,6 +744,7 @@ await group("rollup actions", () => {
     Everything: { barRaise: { actionsOpen: 0, actions: [{ id: "listed-01" }] } },
     Gnosis: { barRaise: { actionsOpen: 2 } },
     Hordes: { barRaise: {} },
+    Apothecary: { barRaise: { actionsOpen: 2, actions: [{ id: "open-01" }, { id: "open-02" }], deferred: [{ id: "held-01" }] } },
   };
   const kept = (list) => { p.world.list = list; return p.run("stillOpenActions(list, st)").map((a) => a.label).join(); };
   check(kept([{ project: "Rising", id: "scope-01", label: "parked" }]) === "parked", "an action whose finding is parked stays");
@@ -733,6 +752,12 @@ await group("rollup actions", () => {
   check(kept([{ project: "Rising", id: "scope-02", label: "closed" }]) === "", "one whose finding closed goes");
   check(kept([{ project: "Rising", label: "bare" }]) === "", "one with no id goes when its project has nothing open");
   check(kept([{ project: "Gnosis", label: "a" }, { project: "Hordes", label: "b" }, { project: "cross-cutting", label: "c" }]) === "a,b,c", "an open project, one with no count, and a cross-cutting action all stay");
+  const busy = (id, label) => ({ project: "Apothecary", id, label });
+  check(kept([busy("open-02", "open"), busy("held-01", "parked"), busy("shut-01", "closed"), busy(undefined, "bare")]) === "open,parked,bare", "beside other open findings, an action goes once its own finding closed (" + kept([busy("open-02", "open"), busy("held-01", "parked"), busy("shut-01", "closed"), busy(undefined, "bare")]) + ")");
+  const withheld = [{ project: "cross-cutting", label: "REDACTED: withheld", redacted: true }, { project: "cross-cutting", label: "a flagged row", redacted: true }, { project: "Gnosis", label: "REDACTED: withheld" }, { project: "Gnosis", label: "a" }];
+  check(kept(withheld) === "a", "a withheld row goes, flagged or by its label (" + kept(withheld) + ")");
+  p.world.list = withheld;
+  check(p.run("stillOpenActions(list, null)").length === 1, "with no statuses held too");
   p.world.list = [{ label: "a" }];
   check(p.run("stillOpenActions(list, null)").length === 1, "with no statuses held every action stays");
   check(/stillOpenActions\(c\.topActions, LAST && LAST\.statuses\)/.test(fnText("renderBand")), "the band draws from it");

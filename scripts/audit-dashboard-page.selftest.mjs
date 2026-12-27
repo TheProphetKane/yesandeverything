@@ -133,6 +133,7 @@ const statuses = {
   Rising: { barRaise: { actionsOpen: 0, actions: [{ id: "a-01" }], deferred: [{ id: "d-01" }] } },
   Gnosis: { barRaise: { actionsOpen: 2 } },
   Hordes: { barRaise: {} },
+  Apothecary: { barRaise: { actionsOpen: 2, actions: [{ id: "o-01" }, { id: "o-02" }], deferred: [{ id: "h-01" }] } },
 };
 const open = [
   [{ project: "Rising", id: "d-01" }, true, "a parked finding stays"],
@@ -142,6 +143,12 @@ const open = [
   [{ project: "Gnosis" }, true, "a project with something open keeps its action"],
   [{ project: "Hordes" }, true, "a project with no count keeps its action"],
   [{ project: "cross-cutting" }, true, "a cross-cutting action stays"],
+  [{ project: "Apothecary", id: "o-02" }, true, "one of two open findings stays"],
+  [{ project: "Apothecary", id: "h-01" }, true, "a finding parked beside open ones stays"],
+  [{ project: "Apothecary", id: "s-01" }, false, "a finding closed beside open ones goes"],
+  [{ project: "Apothecary" }, true, "an action with no id stays beside open findings"],
+  [{ project: "cross-cutting", label: "a flagged row", redacted: true }, false, "a flagged withheld action goes"],
+  [{ project: "Gnosis", label: "REDACTED: withheld" }, false, "a withheld action with no flag goes"],
 ];
 
 // The All Projects card sums every open backlog row, where a project publishes a count of part of them.

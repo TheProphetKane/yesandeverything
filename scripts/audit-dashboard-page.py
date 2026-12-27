@@ -271,13 +271,18 @@ def feed_rows(usage, statuses, constellation, pages, local_text):
 
 def action_open(a, statuses):
     """Whether a rollup action is still to do, by the rule of stillOpenActions on the dashboard and
-    the status page. An action whose project has nothing open is done, unless the project still
-    lists its finding, open or parked. An action with no project status always stays."""
+    the status page. An action that names its finding is open only while the project lists that
+    finding, open or parked. With no id, or no lists, it is done once the project has nothing open.
+    An action with no project status always stays. A withheld one is never shown."""
+    if a.get("redacted") or re.match(r"REDACTED\b", str(a.get("label") or "")):
+        return False
     br = (statuses.get(a.get("project")) or {}).get("barRaise")
-    if not br or br.get("actionsOpen") is None or br["actionsOpen"] > 0:
+    if not br:
         return True
-    listed = [r for k in ("actions", "deferred") if isinstance(br.get(k), list) for r in br[k]]
-    return bool(a.get("id")) and any(isinstance(r, dict) and r.get("id") == a["id"] for r in listed)
+    lists = [br[k] for k in ("actions", "deferred") if isinstance(br.get(k), list)]
+    if a.get("id") and lists:
+        return any(isinstance(r, dict) and r.get("id") == a["id"] for rows in lists for r in rows)
+    return br.get("actionsOpen") is None or br["actionsOpen"] > 0
 
 
 def ver_text(v):

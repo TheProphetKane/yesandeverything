@@ -18,7 +18,7 @@ The furniture is a first placement, there to be moved. Pieces the family owns ar
 | Foyer | About 120 square feet | The front door, the coat closet and the foot of the stair. |
 | Half bath | About 4.4 by 5 feet | Beside the stair, its door on the family room side. |
 | Laundry | About 11 by 9 feet | Between the kitchen and the garage, with a closet at its garage end. |
-| Garage | About 560 square feet | Two cars, in an L around the laundry. |
+| Garage | About 510 square feet | Two cars, in an L around the laundry. |
 
 The stair splits. One flight climbs from the foyer and a second from the family room, both to one landing, and the run to the loft leaves from there. The basement door sits under the high end of that run.
 
@@ -81,6 +81,7 @@ The frogs go in the dining room. The shelf stands on an inside wall there, out o
 
 ## Where the drawing may not match
 
+- The loft. The builder's drawing leaves it open over the foyer. The plan floors it to the front wall, on Nick's word.
 - The rear bays. The builder centers one on the breakfast room and one on the family room, and the plan follows that. The county's sketch puts the pair about four feet toward the garage.
 - The fridge. A dashed outline marks its spot on the drawing, where the counter ends beside the laundry door. The plan reads it that way.
 - The closets and the linen shelves. They are drawn as the brochure shows them. A previous owner may have changed any of them.

@@ -71,7 +71,7 @@ const makePage = async (change, hidden = false, live = null) => {
   }
   const doc = {
     activeElement: null, hidden, on: {}, addEventListener(ev, fn) { (this.on[ev] ||= []).push(fn); },
-    getElementById: (id) => p.nodes.grid?.all((n) => n.attrs.id === id)[0] || (id.startsWith("lens-") ? null : (p.nodes[id] ||= new Node("div"))),
+    getElementById: (id) => p.nodes.grid?.all((n) => n.attrs.id === id)[0] || (/^(lens|repo)-/.test(id) ? null : (p.nodes[id] ||= new Node("div"))),
     createElement: (tag) => { const n = new Node(tag); n.page = doc; return n; },
     createTextNode: (s) => new Node("#text", s),
   };
@@ -79,12 +79,14 @@ const makePage = async (change, hidden = false, live = null) => {
   for (const id of ["last-refreshed", "error-banner"]) doc.getElementById(id);
   // A file here is its answer, a number is a status to answer with, "torn" is a body that does not
   // parse, and "down" is no network. "stalled" never answers and "half" never ends its body, so
-  // only the page's own abort signal ends either.
+  // only the page's own abort signal ends either. "waits" answers once p.release() is called.
   const fetch = async (path, opts = {}) => {
     const name = /([\w-]+)\.json$/.exec(path)[1], f = p.files[name];
     p.asks.push({ name, cache: opts.cache });
     const never = () => new Promise((_, no) => opts.signal?.addEventListener("abort", () => no(new Error("aborted"))));
     if (f === "stalled") return never();
+    if (f === "waits") await new Promise((go, no) => { (p.waiting ||= []).push(go); opts.signal?.addEventListener("abort", () => no(new Error("aborted"))); });
+    if (f === "waits") return { ok: true, status: 200, json: async () => card(name) };
     if (f === "half") return { ok: true, status: 200, json: never };
     if (f === "down") throw new TypeError("Failed to fetch");
     if (typeof f === "number") return { ok: false, status: f, statusText: "refused" };
@@ -120,6 +122,7 @@ const makePage = async (change, hidden = false, live = null) => {
     p.now = end;
   };
   p.show = async (on) => { doc.hidden = !on; for (const fn of doc.on.visibilitychange) fn(); await settle(); };
+  p.release = async () => { p.waiting.splice(0).forEach((go) => go()); await settle(); };
   p.repeating = () => [...p.timers.values()].filter((t) => t.every).length;
   p.limits = () => p.timers.size - p.repeating();
   p.down = () => { for (const k in p.files) p.files[k] = "down"; };
@@ -196,6 +199,15 @@ await group("chart values as text", async () => {
   check(list() !== was && list().open === true, "an opened list is still open after a refresh");
   check(p.doc.activeElement === list().kids[0], "the focus stays on it");
   check(!p.card("Rising").all((n) => n.tag === "details")[0].open, "the other lists stay shut");
+});
+
+await group("focus on a card's repo link", async () => {
+  const p = await makePage((files) => { files.Everything.repoUrl = "https://example.com/repo"; });
+  const link = () => p.card("Everything").all((n) => n.tag === "a")[0];
+  const was = link();
+  was.focus();
+  await p.refresh();
+  check(link() !== was && p.doc.activeElement === link(), "the link drawn by a refresh takes the focus the old one held");
 });
 
 await group("sections", async () => {
@@ -314,6 +326,7 @@ await group("roll-up actions", async () => {
   const p = await makePage((files) => {
     Object.assign(files.Rising.barRaise, { actionsOpen: 0, actions: [{ id: "listed-01" }], deferred: [{ id: "held-01" }] });
     Object.assign(files.Gnosis.barRaise, { actionsOpen: 2 });
+    Object.assign(files.Apothecary.barRaise, { actionsOpen: 2, actions: [{ id: "open-01" }, { id: "open-02" }], deferred: [{ id: "held-01" }] });
     files.constellation.topActions = [
       { project: "Rising", id: "held-01", label: "waits on a ruling" },
       { project: "Rising", id: "listed-01", label: "still listed" },
@@ -323,8 +336,21 @@ await group("roll-up actions", async () => {
       { project: "cross-cutting", label: "belongs to no project" },
     ];
   });
-  const shown = p.nodes["cn-top-actions"].all((n) => n.tag === "li").map((n) => n.textContent.split("  ").pop().replace(/^.*?\/ \S+ /, ""));
-  check(shown.join("|") === "waits on a ruling|still listed|project has open work|belongs to no project", "a deferred or listed finding stays, a closed one and one with no id go (" + shown.join("|") + ")");
+  const shown = () => p.nodes["cn-top-actions"].all((n) => n.tag === "li").map((n) => n.textContent.split("  ").pop().replace(/^.*?\/ \S+ /, "")).join("|");
+  check(shown() === "waits on a ruling|still listed|project has open work|belongs to no project", "a deferred or listed finding stays, a closed one and one with no id go (" + shown() + ")");
+  p.files.constellation.topActions = [
+    { project: "cross-cutting", label: "REDACTED: withheld", redacted: true },
+    { project: "cross-cutting", label: "a flagged row", redacted: true },
+    { project: "Gnosis", label: "REDACTED: withheld with no flag" },
+    { project: "Apothecary", id: "open-02", label: "one of two open" },
+    { project: "Apothecary", id: "held-01", label: "parked beside them" },
+    { project: "Apothecary", id: "shut-01", label: "finished beside them" },
+    { project: "Apothecary", label: "names no finding" },
+    { project: "Gnosis", label: "fourth to print" },
+    { project: "Gnosis", label: "fifth to print" },
+  ];
+  await p.refresh();
+  check(shown() === "one of two open|parked beside them|names no finding|fourth to print|fifth to print", "withheld rows and a finding closed beside open ones leave before the five are counted (" + shown() + ")");
 });
 
 await group("one refresh timer, and none while hidden", async () => {
@@ -397,6 +423,18 @@ await group("a stalled refresh ends after a newer good one", async () => {
   check(/Newer Rising/.test(p.text("grid")) && p.banner() === "", "the button draws the page while the first load waits");
   await p.tick(10000);
   check(/Newer Rising/.test(p.text("grid")) && p.banner() === "" && p.text("last-refreshed") === time, "the late one changes nothing (" + p.banner() + ")");
+});
+
+await group("a stalled refresh is cut off while a newer one still waits", async () => {
+  const p = await makePage((files) => { files.Budget = "stalled"; });
+  await p.tick(10000);
+  p.files.Budget = "waits";
+  await p.refresh();
+  await p.tick(10000);
+  check(/Budget\.json/.test(p.banner()), "the older one says what it missed (" + p.banner() + ")");
+  await p.release();
+  check(/Card Budget/.test(p.text("grid")) && /^refreshed /.test(p.text("last-refreshed")), "the newer one draws every card and a time");
+  check(p.banner() === "", "and takes the older one's banner down (" + p.banner() + ")");
 });
 
 const newerBlock = (page, name) => {

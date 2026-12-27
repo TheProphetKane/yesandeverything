@@ -10,7 +10,7 @@ The studio is 11.4 by 15.9 feet in the front corner on the far side, beside the 
 
 - **Foundation walls.** The far wall, about 18.5 feet counting the passage, with the room's one small high window; the street wall, 11.4 feet, has none. The sellers' 2x4 walls already stand in front of both, so these get no new framing. Foam board is cut to fit between their studs, tight to the concrete, its edges sealed with spray foam. R-13 fiberglass fills the bays in front of it.
 - **Hall and center walls.** The hall wall, about 16.4 feet with the 36-inch studio door, and the center of the shared wall, about 11.4 feet with the 32-inch door at the foundation end. Plain 2x4 walls, 16 inches on center, R-13 fiberglass in the bays, 5/8-inch drywall on each face. The bedrooms are two floors up, so the room skips a full sound wall and leaves the quieting to the batts and the heavier drywall.
-- **Closets.** Both 24 inches deep: about 7 feet of front in the studio, between the boxed post and the passage, for the minis. The studio's gets framed and drywalled now. Its sliding doors and shelves come later. The office's, about 8 feet, waits for the office build; the drawings keep it so the shared wall leaves room for it.
+- **Closets.** Both 24 inches deep: about 7 feet of front in the studio, between the boxed post and the passage, for the minis. The studio's gets framed and drywalled now. Its sliding doors and shelves come later. The office's, about 8 feet, waits for the office build; the drawing above keeps it so the shared wall leaves room for it.
 - **Ceiling.** Black speaker grill cloth stapled across the bottoms of the joists, with R-19 fiberglass batts held up between the joists above it. Sound passes through the cloth into the batts, which soak it up about as well as the black tiles would. The batts also cut what carries upstairs. From below it reads as a flat black felt ceiling. The south steel beam crosses the studio about 2 feet in from the shared wall, right over the closet front, so it gets boxed and the closet front stops under it.
 - **Wiring, by AJ.** A 20-amp circuit for the game computer, one ceiling light on a wall switch, outlets every 12 feet with one up high for the Hue strips, a ceiling outlet over the table, and network cable to a wall jack. The two ceiling boxes sit flush with the bottom of the joists, where the cloth goes. The family's own wall fixtures and Hue strips do the rest of the lighting. The fixtures are hardwired.
 - **Air.** One supply and one return. The return keeps air moving with the door shut and six people at the table.
@@ -18,7 +18,7 @@ The studio is 11.4 by 15.9 feet in the front corner on the far side, beside the 
 
 The office itself is finished later, on the second permit, and its closet goes in with it. The connecting door goes in now, since it sits in the shared wall.
 
-## What can start this week
+## Before the framing starts
 
 The permit comes first, and the city takes 5 to 7 business days to approve one, so framing starts about December 14. Before then:
 
@@ -62,7 +62,7 @@ About 80 feet of wall in all, at 8 feet tall. About 30 feet of it, the two found
 | Hall wall | About 16.4 feet, 36-inch door | 2x4 studs 16 inches on center, R-13 fiberglass | 2 faces, 218 square feet of 5/8-inch |
 | Center of the shared wall | About 11.4 feet, 32-inch door at the foundation end | Same as the hall wall | 2 faces, 142 square feet of 5/8-inch |
 | Studio closet | About 7 feet of front, 2-foot end wall | 2x4 studs 16 inches on center; sliding doors later | 62 square feet |
-| Office closet | About 8 feet of front, 2-foot end wall | Built later, with the office; kept on the drawing | None now |
+| Office closet | About 8 feet of front, 2-foot end wall | Built later, with the office; kept on this page's drawing | None now |
 | Post box and beam soffit | 1-foot square post, 11.4 feet of beam | 2x4 | 46 square feet |
 | Ceiling | 181 square feet | R-19 batts between the joists, black grill cloth stapled across them | None |
 

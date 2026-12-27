@@ -154,7 +154,7 @@ footer{max-width:900px;margin:40px auto 0;padding:20px 22px;border-top:1px dashe
       <li class="dec"><strong>Row-level security is the boundary.</strong> Every table ships with RLS policies; a missing policy is a release blocker, not a style nit.</li>
       <li class="dec"><strong>Backend-first.</strong> Schema, policies, and flows are proven in Supabase before UI polish.</li>
       <li class="dec"><strong>Phase one had no payments.</strong> Listings and messaging only; that phase is done.</li>
-      <li class="dec"><strong>Money moves as escrow, not as trust.</strong> A deposit is held and then released or refunded through the ledger; nothing is wired breeder-to-buyer directly. Shipped in phase two.</li>
+      <li class="dec"><strong>Money moves as escrow, not as trust.</strong> A deposit is held and then released or refunded through the ledger; nothing is wired from buyer to breeder directly. Shipped in phase two.</li>
       </ul></div>
   </div>
   <div class="panel" id="systems" role="tabpanel">
@@ -162,9 +162,9 @@ footer{max-width:900px;margin:40px auto 0;padding:20px 22px;border-top:1px dashe
     <p class="ptag">Boring infrastructure, deliberate trust mechanics.</p>
     <div class="sec"><h3>Stack</h3>
       <ul>
-      <li>Supabase Auth + Postgres (RLS) as the entire backend.</li>
+      <li>Supabase for sign-in, data, and photos.</li>
       <li>Vanilla-JS front end; no framework.</li>
-      <li>Cloudflare in front for serving and headers.</li>
+      <li>A Cloudflare Worker served the site and ran the deposit payments.</li>
       </ul></div>
     <div class="sec"><h3>Screening</h3>
       <ul>
@@ -177,7 +177,7 @@ footer{max-width:900px;margin:40px auto 0;padding:20px 22px;border-top:1px dashe
     <div class="sec"><h3>Core tables</h3>
       <ul>
       <li>Catteries (profile, screening state), litters and listings, inquiries, message threads.</li>
-      <li>All personally identifying data stays behind RLS; public pages read published views only.</li>
+      <li>Access rules on each table decide which rows the public can read.</li>
       </ul></div>
   </div>
   <div class="panel" id="roadmap" role="tabpanel">
@@ -185,8 +185,8 @@ footer{max-width:900px;margin:40px auto 0;padding:20px 22px;border-top:1px dashe
     <p class="ptag">The launch plan as it stood when the project retired.</p>
     <div class="sec"><h3>Done</h3>
       <ul>
-      <li>Listings and messaging, the phase-one vertical slice.</li>
-      <li>Escrow deposits and refunds, reviews, waitlists, favourites, and admin tiers.</li>
+      <li>Listings, messaging, and favourites, the phase-one vertical slice.</li>
+      <li>Escrow deposits and refunds, reviews, waitlists, and admin tiers.</li>
       </ul></div>
     <div class="sec"><h3>Not reached before retirement, 31 August 2026</h3>
       <ul>

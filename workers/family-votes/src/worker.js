@@ -176,8 +176,9 @@ export function callerOf(ip) {
   return groups.slice(0, 4).map(g => g.replace(/^0+(?=.)/, "")).join(":") + "::/64";
 }
 
-// On every answer, the photos included. robots.txt does not name the family pages, so this header is
-// what keeps their shared state out of search. The second line holds a returning browser to https.
+// On every answer, the photos included. robots.txt keeps an obedient crawler off these routes with one
+// line that names no page; the noindex header is the second guard, for a crawler that asks anyway.
+// The last line holds a returning browser to https.
 const SITE_HEADERS = {
   "x-content-type-options": "nosniff",
   "x-robots-tag": "noindex, nofollow",
@@ -872,19 +873,35 @@ function beerStashHolds(s, pour, year) {
   return s.pouredYear === year && s.pouredPour === pour.n && beerKey(s.name, s.brewery) === beerKey(pour.name, pour.brewery);
 }
 
+// The star and the ban one beer holds, as they stand.
+function beerMarksOf(marks, key) {
+  return { star: ((marks && marks.bringBack) || {})[key] || null, ban: ((marks && marks.banned) || {})[key] || null };
+}
+
+// The records of moved marks that still hold after the marks went from was to now. A record is good only
+// while both its beers stand as its move left them, so a star or a ban changed since is never undone.
+// touched names a beer whose star or ban was just set, cleared or moved onto, even when that changed nothing.
+export function beerMovesHeld(moves, was, now, touched) {
+  const same = key => key !== touched && JSON.stringify(beerMarksOf(was, key)) === JSON.stringify(beerMarksOf(now, key));
+  return Object.fromEntries(Object.entries(moves || {}).filter(([, r]) => same(r.from) && same(r.to)));
+}
+
 // What a change to the board does to the beer log's lists. A first reveal takes the oldest waiting
 // match off the stash. A pour that turns out to be another beer puts its entry back and takes the
 // right one, and its bring-back mark or ban goes with it once no revealed pour in any year is still
 // the old beer. A pour that leaves the board puts its entry back. Banning is the admin's, so only
-// the admin's own edit takes a ban off the old name. Pure, like beerApply. was and now are the
-// year's board before and after, others the boards of every other year.
+// the admin's own edit takes a ban off the old name. When a mark moves, or the new beer already had one,
+// moves keeps what both beers held before the edit, under the pour's id, so an edit back to the old beer
+// puts both as they were.
+// Pure, like beerApply. was and now are the year's board before and after, others the boards of every
+// other year.
 export function beerLibFollow(lib, was, now, op, year, others, byAdmin) {
   const stash = (lib.stash || []).map(s => ({ ...s }));
   const marks = {
     bringBack: { ...((lib.marks && lib.marks.bringBack) || {}) },
     banned: { ...((lib.marks && lib.marks.banned) || {}) },
   };
-  let changed = false;
+  let changed = false, record = null;
   const release = pour => {
     for (const s of stash) if (beerStashHolds(s, pour, year)) {
       delete s.pouredYear;
@@ -908,7 +925,27 @@ export function beerLibFollow(lib, was, now, op, year, others, byAdmin) {
       waiting.pouredId = after.id;
       changed = true;
     }
-    const kept = from === null || [now, ...others].some(b => b.pours.some(p => p.revealed && beerKey(p.name, p.brewery) === from));
+    const back = from !== null && Object.hasOwn(lib.moves || {}, after.id) ? lib.moves[after.id] : null;
+    const undo = !!back && back.from === to;
+    if (undo) {
+      const keys = [back.from, back.to];
+      // The bans first, since a banned beer takes no star. A ban the admin's own edit moved stays on
+      // the other beer too, unless the admin is the one going back.
+      for (const key of keys) {
+        if (back.was[key].ban) marks.banned[key] = back.was[key].ban;
+        else if (byAdmin || !back.byAdmin) delete marks.banned[key];
+      }
+      for (const key of keys) {
+        const star = back.was[key].star;
+        if (star && !beerBanHit(marks.banned, star.name, star.brewery)) marks.bringBack[key] = star;
+        else delete marks.bringBack[key];
+      }
+      changed = true;
+    }
+    // An edit straight back is finished here. One that comes back by way of a third beer still brings
+    // along whatever mark that beer picked up.
+    const kept = from === null || (undo && back.to === from) || [now, ...others].some(b => b.pours.some(p => p.revealed && beerKey(p.name, p.brewery) === from));
+    const held = from === null ? null : { [from]: beerMarksOf(marks, from), [to]: beerMarksOf(marks, to) };
     if (!kept) {
       const words = { name: after.name, brewery: after.brewery, style: after.style };
       const ban = marks.banned[from], star = marks.bringBack[from];
@@ -924,8 +961,23 @@ export function beerLibFollow(lib, was, now, op, year, others, byAdmin) {
         changed = true;
       }
     }
+    // A beer that already had a mark is recorded even when nothing moved, or the edit back would take
+    // that mark along. An older record of this pour is kept over one like that.
+    const moved = !!held && [from, to].some(key => JSON.stringify(held[key]) !== JSON.stringify(beerMarksOf(marks, key)));
+    const already = !!held && (held[to].star || held[to].ban) && (!back || (undo && back.to !== from));
+    if (moved || already) {
+      record = { from, to, byAdmin: !!byAdmin, was: held };
+    }
+    if (undo || record) {
+      // This pour's mark may have met one that another pour's move left on the same beer. It belongs to
+      // both from here, so the other record goes.
+      const moves = beerMovesHeld(lib.moves, lib.marks, marks, moved ? to : undefined);
+      delete moves[after.id];
+      if (record) moves[after.id] = record;
+      return { lib: { marks, stash, moves }, changed };
+    }
   }
-  return changed ? { lib: { marks, stash }, changed } : { lib, changed };
+  return changed ? { lib: { marks, stash, moves: lib.moves }, changed } : { lib, changed };
 }
 
 // Text from the page: no control characters, one space at a time, cut to a length.
@@ -1218,6 +1270,16 @@ export class BeerBoard {
     };
   }
 
+  // What each pour's last move of a star or a ban replaced, by the pour's id. Kept apart from the marks,
+  // which the library view sends to every phone.
+  async moves() {
+    return (await this.storage.get("moves")) || {};
+  }
+
+  async keepMoves(moves) {
+    if (JSON.stringify(moves) !== JSON.stringify(await this.moves())) await this.storage.put("moves", moves);
+  }
+
   // What every answer carries: the year, every year, the log's revision and this year's board.
   async state(m, board) {
     return { ok: true, year: m.year, years: m.years, libRev: m.libRev, board: board || await this.board(m.year) };
@@ -1480,6 +1542,10 @@ export class BeerBoard {
       const before = await this.lib();
       const out = beerLibApply(before, op, now);
       if (out.error) return json({ error: out.error, ...(await this.state(m)) }, 400);
+      // A star or a ban set by hand stands, so no later edit undoes it.
+      if (op.op === "ban" || op.op === "bringback") {
+        await this.keepMoves(beerMovesHeld(await this.moves(), before.marks, out.lib.marks, beerKey(beerText(op.name, 80), beerText(op.brewery, 80))));
+      }
       if (out.changed) {
         // A beer taken out of the stash is kept, so a slipped tap loses nothing.
         const gone = op.op === "stash-remove" ? before.stash.find(s => s.id === op.sid) : null;
@@ -1524,7 +1590,9 @@ export class BeerBoard {
       if (op.op === "reveal" || op.op === "edit" || op.op === "remove" || op.op === "clear") {
         const others = [];
         for (const y of m.years) if (y !== m.year) others.push(await this.board(y));
-        const next = beerLibFollow(await this.lib(), board, out.board, op, m.year, others, fixByAdmin);
+        const next = beerLibFollow({ ...(await this.lib()), moves: await this.moves() }, board, out.board, op, m.year, others, fixByAdmin);
+        // A pour that left the board takes its record with it.
+        await this.keepMoves(Object.fromEntries(Object.entries(next.lib.moves || {}).filter(([pid]) => out.board.pours.some(p => p.id === pid))));
         if (next.changed) {
           await this.storage.put("marks", next.lib.marks);
           await this.storage.put("stash", next.lib.stash);

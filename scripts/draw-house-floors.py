@@ -362,7 +362,7 @@ def main_floor():
     p.room("Pantry", "storage", [(9.25, 12.8, 12.1, 16.15)], (10.7, 15.0), compact=True, line2="")
     p.room("Laundry", "utility", [(-11.2, 7.6, -0.4, 16.3)], (-4.0, 13.0), compact=True)
     p.room("Two-car garage", "utility", [(-20.9, 16.7, -0.4, 37.6), (-20.9, 7.6, -11.6, 16.7)], (-10.6, 26.0),
-           line2="L-shaped, about 560 sq ft")
+           line2="L-shaped, about 510 sq ft")
     p.room("Landing", "stair", [(12.4, 12.8, 15.2, 19.0)], (13.8, 15.6), compact=True, line2="")
 
     # outside walls: the house block, the two rear bays, the projection at the front door, the garage and laundry wing

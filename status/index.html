@@ -653,7 +653,7 @@
       var links = el("div", { className: "links" });
       // A private repository answers 404 to everyone but its owner, so only an open one is linked.
       links.appendChild(proj.publicRepo
-        ? el("a", { href: data.repoUrl, target: "_blank", rel: "noopener", text: "repo" })
+        ? el("a", { id: "repo-" + proj.id, href: data.repoUrl, target: "_blank", rel: "noopener", text: "repo" })
         : txt("private repo"));
       card.appendChild(links);
     }
@@ -665,15 +665,19 @@
   // actions, the action closed after the rollup ran and the list must not still carry
   // it (four of five did on 2026-09-23). Cross-cutting actions have no project to check.
   // Zero open can still leave work waiting on a person or a ruling, so an action that names
-  // its finding stays while that finding is in the project's open or deferred list.
+  // its finding stays only while that finding is in the project's open or deferred list. The
+  // count decides for an action with no id, or a project with no lists. A withheld action has
+  // no text to act on, so it is never shown, flagged or known by its label alone.
   function stillOpenActions(list, byId) {
     return (list || []).filter(function (a) {
-      var s = byId && byId[a.project];
-      if (!s || !s.barRaise || s.barRaise.actionsOpen == null) return true;
-      if (s.barRaise.actionsOpen > 0) return true;
-      return !!a.id && [].concat(s.barRaise.actions || [], s.barRaise.deferred || []).some(function (x) {
-        return x && x.id === a.id;
+      if (a.redacted || /^REDACTED\b/.test(a.label || "")) return false;
+      var br = byId && byId[a.project] && byId[a.project].barRaise;
+      if (!br) return true;
+      var lists = [br.actions, br.deferred].filter(Array.isArray);
+      if (a.id && lists.length) return lists.some(function (rows) {
+        return rows.some(function (x) { return x && x.id === a.id; });
       });
+      return br.actionsOpen == null || br.actionsOpen > 0;
     });
   }
   function renderConstellation(data, byId) {
@@ -821,6 +825,8 @@
         $("error-banner").textContent = "Refresh failed: " + missed.join(", ") + " did not arrive. The last good answer stays up where there is one.";
         $("error-banner").style.display = "block";
       } else {
+        // an older refresh cut off while this one waited may have put its banner up
+        $("error-banner").style.display = "none";
         $("last-refreshed").textContent = "refreshed " + new Date().toLocaleTimeString();
       }
       completeAt = missed.length || leanMissed ? null : Date.now();
@@ -855,7 +861,8 @@
      printing the wrong day for an evening release. So the page reads its own address every ten
      minutes while it shows. It compares the styles and scripts in that answer with the ones in
      the copy it was built from, and reloads when they differ, after two minutes with no pointer,
-     key, wheel, touch, or scroll. A reload shuts any lens list that was open.
+     key, wheel, touch, or scroll. A reload shuts any lens list that was open: the block asks
+     window.buildHeld whether to wait, and this page sets none.
      This is the dashboard's block, copied whole, under a storage key of its own. Change both
      together: scripts/status-page.selftest.mjs fails when the code differs.
      Three brakes keep a wrong comparison from becoming a loop: one reload a build, one reload an
@@ -887,6 +894,7 @@
     buildRetry = null;
     if (!buildNext || document.hidden) return;
     if (now - buildTouch < BUILD_QUIET_MS) { buildRetry = setTimeout(buildTake, BUILD_QUIET_MS - (now - buildTouch) + 1000); return; }
+    if (window.buildHeld && window.buildHeld() && now - buildTouch < BUILD_REST_MS) { buildRetry = setTimeout(buildTake, BUILD_QUIET_MS); return; }
     try {
       kept = String(sessionStorage.getItem(BUILD_KEY) || "").split("@");
       if (kept[0] === buildNext || now - Number(kept[1] || 0) < BUILD_REST_MS) return;
@@ -910,7 +918,11 @@
     if (!window.fetch || (window.matchMedia && window.matchMedia("(prefers-reduced-data: reduce)").matches)) return;
     ["pointermove", "pointerdown", "keydown", "wheel", "touchstart"].forEach(function (ev) { window.addEventListener(ev, touched, { passive: true }); });
     document.addEventListener("scroll", touched, { passive: true, capture: true });
-    document.addEventListener("visibilitychange", buildCheck);
+    document.addEventListener("visibilitychange", function () {
+      // coming back to a page that holds the reload is a sign of a reader, as a key press is
+      if (!document.hidden && window.buildHeld && window.buildHeld()) touched();
+      buildCheck();
+    });
     // the copy this page was built from is the one the browser kept; with none kept, the first answer stands in
     buildRead("force-cache").then(function (mine) { buildMine = buildMine || mine || null; }).catch(function () {});
     setInterval(buildCheck, BUILD_CHECK_MS);

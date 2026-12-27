@@ -10,7 +10,8 @@ import familyVotes, { VoteBox, HouseMarks, PlanState, PLAN_ROUTE, PLAN_WRITES, P
 import { knownName, beerApply, beerFresh, PLAN_LOG_KEEP, PLAN_LOG_SEND, BEER_LIVE_MAX, BEER_LIVE_PER_ADDRESS, BEER_PHOTO_WAS_KEEP, BEER_SNAPSHOT_RETRY_MS } from "./worker.js";
 
 // Every request below goes through here, so every answer the test provokes is held to both headers:
-// the one that keeps the family's shared state out of search, and the one that holds a browser to https.
+// the noindex one, the second guard behind the robots.txt line that keeps an obedient crawler off these
+// routes, and the one that holds a browser to https.
 const marked = r => r.headers.get("x-robots-tag") === "noindex, nofollow"
   && r.headers.get("strict-transport-security") === "max-age=63072000; includeSubDomains";
 const unmarked = new Set();
@@ -959,6 +960,133 @@ check("the house marks never reach the Thanksgiving vote", !("17-savoy-dr" in j.
   await post({ op: "edit", pid: "followp9", name: "Bomb Three", brewery: "Prairie", admin: k });
   l = await library();
   check("the admin's own edit moves the ban to the new name", !l.marks.banned[right] && !!l.marks.banned[third] && !!l.marks.banned[typo]);
+
+  // A mistaken rename and the edit that takes it back leave both lists as they began.
+  const bomb = ["Bomb", "Prairie"], fog = ["Lake Fog", "Test"], haze = ["Haze", "Test"];
+  const fogKey = beerKey(...fog), hazeKey = beerKey(...haze);
+  const rename = (pid, beer, admin) => post({ op: "edit", pid, name: beer[0], brewery: beer[1], ...(admin ? { admin } : {}) });
+  const ban = (beer, on = true) => post({ op: "ban", name: beer[0], brewery: beer[1], on, admin: k });
+  const lists = async () => JSON.stringify((await library()).marks, (key, v) => (v && typeof v === "object" ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : 1))) : v));
+  const kept = async () => (await slot().get("moves")) || {};
+  const starred = m => Object.keys(m.marks.bringBack).sort().join(","), banned = m => Object.keys(m.marks.banned).sort().join(",");
+
+  k = await fresh();
+  await pour("backpr01", ...bomb);
+  await pour("backpr02", ...fog);
+  await star(...bomb);
+  let began = await lists();
+  await rename("backpr01", fog);
+  check("a mistaken rename to a beer already revealed takes the star along", starred(await library()) === fogKey);
+  check("the record of a move stays out of what the phones are sent", !("moves" in (await library())) && !!(await kept()).backpr01);
+  await rename("backpr01", bomb);
+  check("renaming it back returns the star, with the other beer still on the board", (await lists()) === began);
+  check("and the record is spent", Object.keys(await kept()).length === 0);
+
+  // Back by way of a third name.
+  await rename("backpr01", fog);
+  await rename("backpr01", haze);
+  await rename("backpr01", bomb);
+  check("coming back by way of a third beer returns the star too", (await lists()) === began);
+
+  // Two pours whose names really were swapped.
+  await rename("backpr01", fog);
+  await rename("backpr02", bomb);
+  check("a real swap of two pours moves the star with its pour", starred(await library()) === fogKey);
+
+  // The ban, moved and returned with the admin's key.
+  k = await fresh();
+  await pour("backpr03", ...bomb);
+  await pour("backpr04", ...fog);
+  await ban(bomb);
+  began = await lists();
+  await rename("backpr03", fog, k);
+  check("the admin's mistaken rename moves the ban", banned(await library()) === fogKey);
+  await rename("backpr03", bomb, k);
+  check("the admin's edit back returns the ban", (await lists()) === began);
+  await rename("backpr03", fog, k);
+  await rename("backpr03", bomb);
+  check("an edit back without the key never lifts a ban the admin's edit moved", banned(await library()) === [typo, fogKey].sort().join(","));
+
+  // A copied ban that took the other beer's star.
+  k = await fresh();
+  await pour("backpr05", ...bomb);
+  await ban(bomb);
+  await star(...fog);
+  began = await lists();
+  await rename("backpr05", fog);
+  l = await library();
+  check("a mistaken rename of a banned beer copies the ban and takes the other star", banned(l) === [typo, fogKey].sort().join(",") && starred(l) === "");
+  await rename("backpr05", bomb);
+  check("the edit back lifts the copied ban and returns the other star", (await lists()) === began);
+
+  // Marks set by hand after the move stand.
+  await rename("backpr05", fog);
+  await ban(fog);
+  await rename("backpr05", bomb);
+  check("a ban the admin sets again after the move outlasts the edit back", banned(await library()) === [typo, fogKey].sort().join(","));
+  k = await fresh();
+  await pour("backpr06", ...bomb);
+  await pour("backpr07", ...fog);
+  await star(...bomb);
+  await rename("backpr06", fog);
+  await post({ op: "bringback", name: fog[0], brewery: fog[1], on: false });
+  await rename("backpr06", bomb);
+  check("a star cleared by hand after the move is not brought back", starred(await library()) === "");
+
+  // Another pour's move changes the same marks, and a pour that leaves takes its record.
+  await star(...bomb);
+  await rename("backpr06", fog);
+  await rename("backpr07", haze);
+  await rename("backpr06", haze);
+  check("a later move replaces the pour's record", starred(await library()) === hazeKey && (await kept()).backpr06?.from === fogKey);
+  await pour("backpr08", "Third Beer", "Test");
+  await star("Third Beer", "Test");
+  await rename("backpr08", fog);
+  check("a record goes once another pour's move changes one of its beers", Object.keys(await kept()).join(",") === "backpr08");
+  await post({ op: "remove", pid: "backpr08", admin: k, confirm: "DELETE" });
+  check("a removed pour takes its record with it", Object.keys(await kept()).length === 0);
+
+  // A mistaken rename onto a marked beer that has no pour of its own, from a beer with no marks.
+  for (const twin of [false, true]) {
+    k = await fresh();
+    await pour("backpr09", ...bomb);
+    if (twin) await pour("backpr10", ...bomb);
+    await star(...haze);
+    began = await lists();
+    await rename("backpr09", haze);
+    await rename("backpr09", bomb);
+    check("an edit back leaves the other beer its own star" + (twin ? ", with a second pour of the first beer" : ""), (await lists()) === began);
+  }
+  k = await fresh();
+  await pour("backpr11", ...bomb);
+  await ban(haze);
+  began = await lists();
+  await rename("backpr11", haze);
+  await rename("backpr11", bomb);
+  check("an edit back brings no ban along from the other beer", (await lists()) === began);
+
+  // A second pour that passes through the same beer moves no mark, so the first pour's record stands.
+  k = await fresh();
+  await pour("backpr14", ...bomb);
+  await pour("backpr15", ...haze);
+  await star(...bomb);
+  began = await lists();
+  await rename("backpr14", fog);
+  await rename("backpr15", fog);
+  await rename("backpr14", bomb);
+  await rename("backpr15", haze);
+  check("two mistaken renames to one beer, both taken back, leave the star where it began", (await lists()) === began);
+
+  // Two bans that meet on one beer: the copy goes back, the admin's own does not.
+  k = await fresh();
+  await pour("backpr12", ...bomb);
+  await pour("backpr13", ...haze);
+  await ban(bomb);
+  await ban(haze);
+  await rename("backpr12", fog);
+  await rename("backpr13", fog, k);
+  await rename("backpr12", bomb);
+  check("an edit back never lifts a ban the admin has since moved onto the same beer", banned(await library()) === [typo, fogKey].sort().join(","));
 }
 
 // The two reads the pages poll, and the refusal that builds its own headers.
