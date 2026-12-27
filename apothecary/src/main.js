@@ -343,20 +343,33 @@ async function main() {
   // spam timers or announcements.
   const saveIndicator = document.querySelector('[data-save-indicator]');
   const saveIndicatorText = saveIndicator?.querySelector('.app-status-text');
-  function flashSaveIndicator() {
+  // A failed write turns the header to "Not saved" and it stays that way, so
+  // the warning outlives the status line message that a later one replaces.
+  // The next write that reaches storage flashes it back to "Saved".
+  let saveIndicatorTimer = null;
+  function showSaveResult(kept) {
     if (!saveIndicator) return;
-    saveIndicator.classList.add('is-saving');
-    if (saveIndicatorText) saveIndicatorText.textContent = 'Saving';
-    setTimeout(() => {
+    clearTimeout(saveIndicatorTimer);
+    const setText = (t) => {
+      if (saveIndicatorText && saveIndicatorText.textContent !== t) saveIndicatorText.textContent = t;
+    };
+    if (!kept) {
       saveIndicator.classList.remove('is-saving');
-      if (saveIndicatorText) saveIndicatorText.textContent = 'Saved';
+      saveIndicator.classList.add('is-failed');
+      setText('Not saved');
+      return;
+    }
+    saveIndicator.classList.remove('is-failed');
+    saveIndicator.classList.add('is-saving');
+    setText('Saving');
+    saveIndicatorTimer = setTimeout(() => {
+      saveIndicator.classList.remove('is-saving');
+      setText('Saved');
     }, 1100);
   }
-  // A save that failed flashes nothing, since the status line already says the
-  // label was not kept and "Saved" beside it would deny that.
   const autosave = createAutosave((s) => {
     const kept = saveState(s);
-    if (kept) flashSaveIndicator();
+    showSaveResult(kept);
     return kept;
   });
   // Only a change that owes storage a write queues one (persist.js
