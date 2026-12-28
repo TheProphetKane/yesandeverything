@@ -1,9 +1,9 @@
 {
   "project": "Rising",
   "displayName": "Brackish Rising",
-  "version": "0.99.47",
-  "lastReleaseAt": "2026-12-27T15:23:30-06:00",
-  "lastReleaseMessage": "The noise the colony makes now fades on the game clock tick. Until now the field that holds it walked a quarter of its cells every frame, so its work grew with the frame rate. One walk a tick now visits every cell. Each cell still fades by the game seconds since its last visit, so a sound dies away at the same rate as before. A paused clock sends no tick, so a pause leaves every sound where it was. The count of scripts that run a frame step falls from 19 to 18. Tests hold the field to a plain walk over every cell and check that it takes the tick with no frame step of its own; each new check fails with its rule taken out. No game value changed.",
+  "version": "0.99.48",
+  "lastReleaseAt": "2026-12-27T19:59:16-06:00",
+  "lastReleaseMessage": "The wave director now counts its two spawn timers on the game clock tick. The ambient timer, which sends one enemy every 30 seconds, and the pulse timer, which sends a pulse every 135, used to add up game time each frame. They now count it a tick at a time, so each still fires on the same game second, within a tenth of a second. The spawn queue still drains each frame at 8 a second, at most 3 a frame, because a drain on the tick would land its spawns in clumps. A test checks that ten ticks move both timers by one second, that a frame moves neither, and that a stopped director counts nothing; each check fails with its rule taken out. The save tests step the timers on the tick as well, and the structure spawn check now holds the director out of the garrison count it measures. No game value changed.",
   "milestone": {
     "id": "M6",
     "label": "Art Integration",
@@ -727,7 +727,7 @@
     },
     {
       "k": "gdd kb",
-      "v": "2024"
+      "v": "2025"
     }
   ],
   "workQueueDepth": 0,
