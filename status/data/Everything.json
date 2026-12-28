@@ -24,8 +24,8 @@
     "latestReportAt": "2026-12-25T00:47:31Z",
     "verdict": "working",
     "topFinding": "Hub healthy at 90 across 18 lenses, verdict working, with all four hard rules measured passing and the newest release live. Three medium actions are new: the three secret scans hold different pattern lists, a late offline edit can overwrite newer rows on one family page, and one page needs its figures rounded. One high item waits on a ruling from Nick. Three Worker deploys are also his to run, and the live check stays red until they land.",
-    "actionsOpen": 3,
-    "actionsClosed": 115,
+    "actionsOpen": 2,
+    "actionsClosed": 116,
     "actions": [
       {
         "id": "architecture-02",
@@ -33,13 +33,6 @@
         "title": "Keep the secret patterns in one file that the hook, the push script and the deploy scan all read, with a self-test that feeds every shape to all three.",
         "lens": "architecture",
         "priority": 15
-      },
-      {
-        "id": "data-integrity-04",
-        "severity": "MED",
-        "title": "Send only the changed rows in an edit made offline, merge them in the Worker, and hold a late edit against the values it replaced.",
-        "lens": "data-integrity",
-        "priority": 12
       },
       {
         "id": "compliance-data-steward-05",
@@ -98,13 +91,6 @@
         "id": "architecture-02",
         "severity": "MED",
         "priority": 15,
-        "runsOpen": 1,
-        "firstSeen": "2026-12-24"
-      },
-      {
-        "id": "data-integrity-04",
-        "severity": "MED",
-        "priority": 12,
         "runsOpen": 1,
         "firstSeen": "2026-12-24"
       },
@@ -421,6 +407,12 @@
         "id": "observability-03",
         "by": "bar-raise-rotating 2026-12-17",
         "evidence": "scripts/audit-dashboard-page.py repo_names() lines 165-190 no longer read the last 40 commit subjects (7fb49ec8); docs/DASHBOARD_AUDIT-2026-12-17.md:5 reads Rows 423, Failing 0."
+      },
+      {
+        "date": "2026-12-27",
+        "id": "data-integrity-04",
+        "by": "constellation 2026-12-27",
+        "evidence": "Shipped in YesAndEverything e8b4d36a: an edit names only the rows it changed, the Worker merges them, and a late edit is held against the values it replaced. Worker self-test and 274 family page checks passed 2026-12-27; the live page carries voteRows."
       }
     ]
   },
