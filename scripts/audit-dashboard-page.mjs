@@ -20,10 +20,10 @@ const worker = "https://usage.yesandeverything.com";
 const gateHash = (readFileSync("dashboard/index.html", "utf8").match(/GATE_HASH = "([0-9a-f]+)"/) || [])[1];
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-// The two worker feeds the dashboard reads. Every release on the collecting machine runs the
+// The feeds the dashboard reads that can move while it is read: two from the worker, one from the site. Every release on the collecting machine runs the
 // collector, so they can move during the minute a capture takes. On 2026-11-20 one landed two
 // minutes after the page was read, and every usage number was then judged against data the
-// page never showed. So the capture reads both feeds before and after the dashboard, keeps
+// page never showed. So the capture reads them before and after the dashboard, keeps
 // them only when the two reads agree, and reads the dashboard again when they do not.
 const readFeeds = async () => {
   try {
@@ -33,6 +33,10 @@ const readFeeds = async () => {
       if (!r.ok) throw new Error(`${k}.json answered ${r.status}`);
       o[k] = await r.text();
     }
+    // The health view's chart draws this file, which a data sync replaces every four hours.
+    const t = await fetch(`${site}/dashboard/data/health-trend.json?audit=${Date.now()}`, { headers: { "Cache-Control": "no-cache" } });
+    if (!t.ok) throw new Error(`health-trend.json answered ${t.status}`);
+    o.trend = await t.text();
     // The local copy is held in the same reads. On the collecting machine a collector run
     // between the capture and the comparison rewrote it, and the worker then read as older
     // than a file it had never been compared with (review of 2026-11-21).
@@ -40,7 +44,7 @@ const readFeeds = async () => {
     return o;
   } catch (err) {
     // An error page read twice would match itself, so a failed read counts as a mismatch.
-    console.error(`could not read the worker feeds: ${err.message}`);
+    console.error(`could not read the feeds: ${err.message}`);
     return null;
   }
 };
@@ -84,6 +88,14 @@ try {
     D.totals = await texts("#totals .total");
     D.legend = await texts("#core-legend > span");
     D.radar = await ev('document.getElementById("panel-radar").innerText');
+    // The core and the chart in each of the four views. The numbers count up for most of a second
+    // after a view is picked. The page ends back in the view it opened in, before the wheel turns.
+    D.views = {};
+    for (const v of ["flow", "cost", "cache", "health", "flow"]) {
+      await ev(`([...document.querySelectorAll(".fpill.vmode")].find(function(b){return b.textContent==="${v}"})||{click:function(){}}).click()`); await sleep(2000);
+      const got = await ev(`JSON.stringify((function(){var on=document.querySelector(".fpill.vmode.active"),t=document.querySelectorAll("#core svg > text"),c=document.querySelector("#spotlight .flow .plot svg");return on&&on.textContent==="${v}"?{centre:t.length?t[0].textContent:null,chart:c?c.getAttribute("aria-label"):null}:null})())`);
+      if (typeof got === "string" && got.startsWith("{")) D.views[v] = JSON.parse(got);
+    }
     D.wheel = (await spotPos())[1];
     D.spotlights = [];
     // The card's header is read element by element. Read as text, the stale badge ran into
@@ -114,8 +126,8 @@ try {
     cap.capturedAt = new Date().toISOString();
     cap.dashboard = await captureDashboard();
     const after = await readFeeds();
-    if (before && after && before.usage === after.usage && before.statuses === after.statuses && before.local_usage === after.local_usage) { cap.feeds = after; break; }
-    console.log(`the worker feeds moved during dashboard read ${attempt} of 3; reading it again`);
+    if (before && after && before.usage === after.usage && before.statuses === after.statuses && before.trend === after.trend && before.local_usage === after.local_usage) { cap.feeds = after; break; }
+    console.log(`the feeds moved during dashboard read ${attempt} of 3; reading it again`);
   }
   // ----- status page -----
   await send("Page.navigate", { url: `${site}/status/?audit=${Date.now()}` });

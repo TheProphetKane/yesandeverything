@@ -15,6 +15,9 @@
 // A third pass that day pinned the requests: one timer and none while hidden, no second download
 // on a quick return, and a file that never answers cut off after twenty seconds.
 //
+// On 2026-12-27 the token count took the time it runs to, the review sentence took its day, the
+// queue count left the card, and the lens bars took the dashboard's scale.
+//
 // A page left open takes the next build by itself. The code is the dashboard's, and
 // scripts/dashboard-newer-build.selftest.mjs tests it line by line. Here it has to match that
 // copy, start beside the refresh timer, reload once on a changed script, and never while hidden.
@@ -239,8 +242,62 @@ await group("tokens today before the first sync of the day", async () => {
   }
   for (const lean of [404, old]) {
     p = await load(lean, full("2026-12-23T17:00:00Z", "2026-12-23"));
-    check(meta(p, "Gnosis", "tokens today") === "1.5k", "a full file stamped today stands in for a missing or old one-day copy");
+    check(meta(p, "Gnosis", "tokens today") === "1.5k as of 11:00", "a full file stamped today stands in for a missing or old one-day copy");
   }
+});
+
+await group("tokens today carry the time of the count", async () => {
+  const load = (generatedAt) => makePage((files) => { files["usage-today"].generatedAt = generatedAt; });
+  const line = (p) => p.card("Gnosis").byClass("meta-row")[0].kids.find((d) => d.kids[0].textContent === "tokens today");
+  // The clock stands at noon Central on the 23rd.
+  for (const [at, time] of [["2026-12-23T14:38:00Z", "08:38"], ["2026-12-23T06:05:00Z", "00:05"]]) {
+    const tk = line(await load(at));
+    check(tk.byClass("v")[0].textContent === "1.5k" && tk.textContent === "tokens today1.5k as of " + time, "a one-day file of " + time + " says so after the figure (" + tk.textContent + ")");
+    check(tk.attrs.title === "tokens burned on this project today, counted up to " + time + " Central time", "the tooltip says how far the count runs (" + tk.attrs.title + ")");
+  }
+  for (const bad of [undefined, null, "not a date", "2026-12-22T14:38:00Z"]) {
+    const tk = line(await load(bad));
+    check(tk.textContent === "tokens today1.5k" && tk.attrs.title === "tokens burned on this project today", "a one-day file stamped " + bad + " prints the figure with no time (" + tk.textContent + ")");
+  }
+});
+
+await group("a queue that mirrors the findings", async () => {
+  const p = await makePage((files) => { files.Apothecary.workQueueDepth = 7; Object.assign(files.Apothecary.barRaise, { actionsOpen: 7, actionsClosed: 84 }); });
+  const text = p.card("Apothecary").textContent;
+  check(/7 actions open \/ 84 closed/.test(text), "the open actions are printed");
+  check(meta(p, "Apothecary", "queue") === undefined && !/queue/.test(text), "the same seven are not printed again as a queue");
+});
+
+await group("a review sentence beside the count of today", async () => {
+  const p = await makePage((files) => {
+    const br = { topFinding: "Five are medium.", latestReportAt: "2026-12-22T00:39:56Z", actionsOpen: 0, actionsClosed: 112 };
+    for (const id of ["Gnosis", "Budget", "Rising", "Cattery", "Apothecary", "Everything"]) Object.assign(files[id].barRaise, br);
+    files.Rising.paused = { since: "2026-12-22" };
+    files.Cattery.retired = { on: "2026-08-31" };
+    delete files.Apothecary.barRaise.latestReportAt;
+    files.Everything.barRaise.topFinding = "REDACTED: withheld from the public copy.";
+  });
+  const said = (id) => p.card(id).byClass("top-finding").map((n) => n.textContent).join("|");
+  check(said("Gnosis") === "Review of 2026-12-21: Five are medium.", "the sentence opens with the Central day of its review (" + said("Gnosis") + ")");
+  check(p.card("Gnosis").byClass("body").some((n) => n.textContent === "now 0 actions open / 112 closed"), "the count says it is today's");
+  for (const [id, why] of [["Budget", "a project the registry calls paused"], ["Rising", "a project its own file calls paused"], ["Cattery", "a retired project"], ["Apothecary", "a review with no stamp"]]) {
+    check(said(id) === "Five are medium.", why + " gets no review day (" + said(id) + ")");
+  }
+  check(said("Everything") === "" && !/Review of/.test(p.card("Everything").textContent), "a withheld sentence leaves no opening behind");
+});
+
+await group("lens scores on the dashboard's scale", async () => {
+  const want = { a: [80, "top"], b: [79, "high"], c: [74, "high"], d: [65, "high"], e: [64, "mid"], f: [50, "mid"], g: [49, "low"], h: [40, "low"], i: [35, "low"], j: [34, "bottom"], k: [15, "bottom"] };
+  const p = await makePage((files) => { files.Gnosis.barRaise.lensScores = Object.fromEntries(Object.entries(want).map(([k, [s]]) => [k, s])); });
+  const bars = p.card("Gnosis").byClass("bar");
+  const theirs = /function lensColor\(v\) \{[\s\S]*?\n  \}/.exec(readFileSync(join(root, "dashboard/index.html"), "utf8").replace(/\r\n/g, "\n"));
+  check(theirs, "the dashboard's lensColor is where this test reads it");
+  const lensColor = vm.runInNewContext("(" + theirs[0] + ")");
+  Object.values(want).forEach(([score, cls], i) => {
+    check(bars[i].className === "bar " + cls, score + " is " + cls + " (" + bars[i].className + ")");
+    const paint = (new RegExp("\\.lens-bars \\.bar\\." + cls + " \\{ background: ([^;]+);").exec(css) || [])[1];
+    check(paint === lensColor(score), score + " has the dashboard's colour (" + paint + ", " + lensColor(score) + ")");
+  });
 });
 
 await group("dates are Central days", async () => {

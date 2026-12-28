@@ -111,6 +111,13 @@ try {
   # An unparseable timestamp is not staleness; the write goes on with the flag down.
 }
 
+# Measured, not assumed. A scoped release leaves other writers' changed files
+# in place, so the release does not make the tree clean by itself. Everything.json is left out,
+# because this script's own projection rewrites it. Git's error stream is not redirected: Windows
+# PowerShell would then stop on a mere warning, and the exit code is what decides.
+$changed = @(& git --no-optional-locks -C $RepoRoot status --porcelain -- . ":(exclude)status/data/Everything.json")
+if ($LASTEXITCODE -ne 0) { throw "git status failed in $RepoRoot; Everything's status left as it was" }
+
 $payload = [ordered]@{
   project = "Everything"
   displayName = $(if ($ctx -and $ctx.display_name) { $ctx.display_name } else { "Yes& Everything" })
@@ -121,7 +128,7 @@ $payload = [ordered]@{
   completion = $(if ($ctx -and $ctx.completion) { [ordered]@{ pct = $ctx.completion.pct; anchored = $ctx.completion.anchored } } else { $null })
   itemsLeft = $(if ($ctx -and $ctx.completion -and $ctx.completion.remaining) { [ordered]@{ gates = @($ctx.completion.remaining).Count } } else { $null })
   repoUrl = "https://github.com/TheProphetKane/yesandeverything"
-  workTreeClean = $true   # the release commits everything, this file included
+  workTreeClean = ($changed.Count -eq 0)
   audit = $(if ($existing -and $existing.audit) { $existing.audit } else { $null })
   barRaise = $(if ($existing -and $existing.barRaise) { $existing.barRaise } else { $null })
   stale = $staleFlag

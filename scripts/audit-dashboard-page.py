@@ -315,7 +315,7 @@ def tokens_row(pid, txt, src, today):
 
 
 # ---------- layer 2: feeds -> dashboard page ----------
-def dashboard_rows(cap, usage, statuses, constellation, backfill, reg):
+def dashboard_rows(cap, usage, statuses, constellation, backfill, reg, trend):
     """Judge the captured dashboard against the feeds it is handed. Fetches nothing, so
     scripts/audit-dashboard-page.selftest.mjs runs it on a capture of its own. Returns the
     capture's Central day and the rollup actions still open, which the status page rows use."""
@@ -336,6 +336,20 @@ def dashboard_rows(cap, usage, statuses, constellation, backfill, reg):
     today = today_c.strftime("%Y-%m-%d")
     yester = (today_c.date() - timedelta(days=1)).isoformat()
     withheld = set(usage.get("dailyCurvesWithheld") or [])
+    # dayPending in dashboard/index.html: until the first collection of the Central day the feed
+    # holds nothing for today, and the page prints two hyphens where a figure for it would stand.
+    pending = central(gen).strftime("%Y-%m-%d") < today
+
+    def of_today(figure):
+        return "--" if pending else figure
+
+    # stoppedWords in dashboard/index.html: nothing reviews or audits a retired or paused project
+    # any more, so its last verdict and its last audit count are in no figure over every project.
+    flagged = set(p["id"] for p in roster if p.get("stalled"))
+
+    def stopped(pid):
+        return pid in RETIRED or pid in flagged or bool(((statuses.get(pid) or {}).get("paused") or {}).get("since"))
+
     t_tok = t_cost = y_tok = a_tok = a_cost = 0
     sessions = 0
     per_today = {}
@@ -353,14 +367,14 @@ def dashboard_rows(cap, usage, statuses, constellation, backfill, reg):
         sessions += u.get("sessions") or 0
     bf = backfill.get("totals") or {}
     cell = [t.split("\n")[0] for t in D["totals"]]
-    row("dashboard", "tokens today", cell[0], fmt_tok(t_tok) + "tok")
-    row("dashboard", "cost today", cell[1], fmt_usd(t_cost) + "est")
+    row("dashboard", "tokens today", cell[0], of_today(fmt_tok(t_tok) + "tok"))
+    row("dashboard", "cost today", cell[1], of_today(fmt_usd(t_cost) + "est"))
     # The page prints "--" when yesterday has no tokens, and Math.round sends a half up.
-    delta = "--" if y_tok <= 0 else str(abs(math.floor((t_tok - y_tok) / y_tok * 100 + 0.5)))
+    delta = "--" if y_tok <= 0 or pending else str(abs(math.floor((t_tok - y_tok) / y_tok * 100 + 0.5)))
     row("dashboard", "vs yesterday (percent)", re.sub(r"[^\d-]", "", cell[2]), delta, note="sign carried by the arrow")
     row("dashboard", "all-time tokens", cell[3], fmt_tok(a_tok + (bf.get("estTokens") or 0)) + "tok est")
     row("dashboard", "all-time cost", cell[4], fmt_usd(a_cost + (bf.get("estCostUSD") or 0)) + "est")
-    row("dashboard", "burn rate today", cell[5], "$%s/1M" % to_fixed((t_cost / (t_tok / 1000000)) if t_tok else 0, 2))
+    row("dashboard", "burn rate today", cell[5], of_today("$%s/1M" % to_fixed((t_cost / (t_tok / 1000000)) if t_tok else 0, 2)))
     open_sum = sum((s.get("barRaise") or {}).get("actionsOpen") or 0 for s in statuses.values())
     row("dashboard", "review actions open", cell[6], "%dopen" % open_sum)
     # The page floors the age into one unit, as fmtAgo in dashboard/index.html does: seconds,
@@ -410,9 +424,9 @@ def dashboard_rows(cap, usage, statuses, constellation, backfill, reg):
     row("dashboard", "band open / closed", D["band"]["sub"], "%d open / %d closed" % (open_sum, closed_since))
     closed_sum = sum((s.get("barRaise") or {}).get("actionsClosed") or 0 for s in statuses.values() if (s.get("barRaise") or {}).get("actionsClosed") is not None)
     audit_sum = 0
-    for s in statuses.values():
+    for pid, s in statuses.items():
         f = (s.get("audit") or {}).get("findings")
-        if f:
+        if f and not stopped(pid):
             audit_sum += sum(f.get(k) or 0 for k in ("critical", "high", "medium", "low"))
     stale_sum = sum(1 for s in statuses.values() if s.get("stale") is True)
     nums = {n.split("\n")[1].lower(): n.split("\n")[0] for n in D["band"]["nums"] if "\n" in n}
@@ -426,7 +440,7 @@ def dashboard_rows(cap, usage, statuses, constellation, backfill, reg):
         row("dashboard", "band action still open: " + lbl[:40], "shown", "open", any(lbl in (x.get("label") or "") for x in open_actions))
     legend_read = []
     for line in D["legend"] or []:
-        m = re.match(r"^(\S+) (private|(\S+) · (\d+)%)$", line)
+        m = re.match(r"^(\S+) (private|--|(\S+) · (\d+)%)$", line)
         if not m:
             continue
         pid = m.group(1)
@@ -438,7 +452,7 @@ def dashboard_rows(cap, usage, statuses, constellation, backfill, reg):
         # coreRows in dashboard/index.html: the live roster has the legend's rows, and a retired
         # project's use today is one more row of the ring, so a share is of every project in the registry
         core_tok = sum(v for k, v in per_today.items() if k in live_ids or k in RETIRED)
-        row("dashboard", "legend " + pid, m.group(2), "%s · %d%%" % (fmt_tok(tok), math.floor(tok / core_tok * 100 + 0.5) if core_tok else 0))
+        row("dashboard", "legend " + pid, m.group(2), of_today("%s · %d%%" % (fmt_tok(tok), math.floor(tok / core_tok * 100 + 0.5) if core_tok else 0)))
     # Coverage for the legend, the radar, and the strip, as for the spotlight cards below: a line
     # that stops matching fails here instead of dropping its row. Expected names follow the page.
     row("dashboard", "legend names read", ", ".join(sorted(legend_read)), ", ".join(sorted(live_ids)), note="the live roster in data/projects.json")
@@ -462,7 +476,7 @@ def dashboard_rows(cap, usage, statuses, constellation, backfill, reg):
     day_keys = [(today_c.date() - timedelta(days=i)).isoformat() for i in range(30)]
 
 
-    def window_sums(scope):
+    def window_sums(scope, money=False):
         per = {}
         for pid, u in usage["projects"].items():
             if scope == "ALL" and (pid == "unattributed" or pid not in REGISTERED):
@@ -470,10 +484,10 @@ def dashboard_rows(cap, usage, statuses, constellation, backfill, reg):
             if scope != "ALL" and pid != scope:
                 continue
             for d in u.get("daily") or []:
-                per[d.get("d")] = per.get(d.get("d"), 0) + total_tok(d)
+                per[d.get("d")] = per.get(d.get("d"), 0) + ((d.get("costUSD") or 0) if money else total_tok(d))
         est = (backfill.get("totals") or {}) if scope == "ALL" else ((backfill.get("projects") or {}).get(scope) or {})
         for e in est.get("perDay") or []:
-            per[e.get("d")] = per.get(e.get("d"), 0) + (e.get("tok") or 0)
+            per[e.get("d")] = per.get(e.get("d"), 0) + (e.get("cost" if money else "tok") or 0)
         return sum(per.get(k, 0) for k in day_keys[:7]), sum(per.get(k, 0) for k in day_keys)
 
 
@@ -482,6 +496,54 @@ def dashboard_rows(cap, usage, statuses, constellation, backfill, reg):
         s7, s30 = window_sums(scope)
         row("dashboard", "spotlight %s 7d and 30d sums" % label, (ms.group(1) + " " + ms.group(2)) if ms else "absent",
             fmt_tok(s7) + " " + fmt_tok(s30), note="every token the day's figure counts, cache reads and writes included")
+
+    # The core's centre and the chart's spoken label in each of the four views, as coreRows,
+    # flowLabel and buildHealth in dashboard/index.html work them out. A view the capture could not
+    # open has no entry, and both its rows fail.
+    views = D.get("views") or {}
+
+    def core_today(count):
+        return sum(count(d) for pid, u in usage["projects"].items() if pid in REGISTERED for d in u.get("daily") or [] if d.get("d") == today)
+
+    def chart_sums(chart, money):
+        ms = re.search(r"7 days (\S+?)(?: tokens)?, 30 days (\S+?)(?: tokens)?, busiest", chart)
+        s7, s30 = window_sums("ALL", money)
+        shown = (ms.group(1) + " " + ms.group(2)) if ms else ("no use recorded" if "no use recorded" in chart else "absent")
+        fmt = fmt_usd if money else fmt_tok
+        return shown, (fmt(s7) + " " + fmt(s30)) if s30 else "no use recorded"
+
+    def chart_health(chart):
+        ms = re.search(r"latest (.*); peak ", chart)
+        shown = ms.group(1) if ms else "absent"
+        days = [r for r in ((trend or {}).get("rows") or [])[-30:] if r.get("projects")]
+        if not days:
+            return shown, "absent"
+        last = days[-1]["projects"]
+        found = sum(v.get("open") or 0 for v in last.values())
+        closed = sum(v.get("closed") or 0 for v in last.values())
+        health = [v["health"] for v in last.values() if v.get("health") is not None]
+        oldest = max(v.get("oldestOpen") or 0 for v in last.values())
+        audited = sum(v.get("audit") or 0 for pid, v in last.items() if not stopped(pid))
+        bits = ["%d open" % found]
+        if closed:
+            bits.append("%d closed" % closed)
+        if health:
+            bits.append("health %d" % math.floor(sum(health) / len(health) + 0.5))
+        if oldest:
+            bits.append("oldest %dd" % oldest)
+        if audited:
+            bits.append("%d from the nightly audit" % audited)
+        return shown, "%s: %s" % (days[-1]["d"], ", ".join(bits))
+
+    live_open = sum((statuses.get(pid, {}).get("barRaise") or {}).get("actionsOpen") or 0 for pid in live_ids)
+    for v, centre in (("flow", of_today(fmt_tok(core_today(total_tok)))),
+                      ("cost", of_today(fmt_usd(core_today(lambda d: d.get("costUSD") or 0)))),
+                      ("cache", of_today(fmt_tok(core_today(lambda d: (d.get("cacheRead") or 0) + (d.get("cacheWrite") or 0))))),
+                      ("health", fmt_tok(live_open))):
+        seen = views.get(v) or {}
+        row("dashboard", "core centre, %s view" % v, seen.get("centre") or "not captured", centre)
+        shown, expected = chart_health(seen.get("chart") or "") if v == "health" else chart_sums(seen.get("chart") or "", v == "cost")
+        row("dashboard", "chart label, %s view" % v, shown, expected)
     for sp in D["spotlights"]:
         t = sp["text"]
         h = sp.get("head")
@@ -501,11 +563,11 @@ def dashboard_rows(cap, usage, statuses, constellation, backfill, reg):
             wheel_seen.append((int(m.group(3)), disp))
         pid = next((k for k, v in names_shown.items() if v == disp), None)
         if disp == "All Projects":
-            mm = re.search(r"today (\S+) \((\$[\d.,]+)\) / all-time (\S+) \((\$[\d.,]+)\) / (\d+) sessions", t)
+            mm = re.search(r"today (\S+)(?: \((\$[\d.,]+)\))? / all-time (\S+) \((\$[\d.,]+)\) / (\d+) transcripts", t)
             got = mm.groups() if mm else ("?",) * 5
-            row("dashboard", "spotlight ALL today", got[0] + " " + got[1], fmt_tok(t_tok) + " " + fmt_usd(t_cost))
+            row("dashboard", "spotlight ALL today", " ".join(x for x in got[:2] if x), of_today(fmt_tok(t_tok) + " " + fmt_usd(t_cost)))
             row("dashboard", "spotlight ALL all-time", got[2] + " " + got[3], fmt_tok(a_tok + (bf.get("estTokens") or 0)) + " " + fmt_usd(a_cost + (bf.get("estCostUSD") or 0)))
-            row("dashboard", "spotlight ALL sessions", got[4], sessions)
+            row("dashboard", "spotlight ALL transcripts", got[4], sessions)
             sums_row("ALL", "ALL", t)
             continue
         if not pid:
@@ -517,14 +579,14 @@ def dashboard_rows(cap, usage, statuses, constellation, backfill, reg):
         if pid in withheld:
             row("dashboard", "spotlight %s today" % pid, "private" if "today private" in t else "number", "private")
         else:
-            mm = re.search(r"today (\S+) \((\$[\d.,]+)\)", t)
+            mm = re.search(r"today (\S+)(?: \((\$[\d.,]+)\))? /", t)
             cost = sum((d.get("costUSD") or 0) for d in (u.get("daily") or []) if d.get("d") == today)
-            row("dashboard", "spotlight %s today" % pid, mm.group(1) + " " + mm.group(2) if mm else "?", fmt_tok(per_today.get(pid, 0)) + " " + fmt_usd(cost))
+            row("dashboard", "spotlight %s today" % pid, " ".join(x for x in mm.groups() if x) if mm else "?", of_today(fmt_tok(per_today.get(pid, 0)) + " " + fmt_usd(cost)))
             sums_row(pid, pid, t)
-        mm = re.search(r"all-time (\S+) \((\$[\d.,]+)\)(?: / (\d+) sessions)?", t)
+        mm = re.search(r"all-time (\S+) \((\$[\d.,]+)\)(?: / (\d+) transcripts)?", t)
         row("dashboard", "spotlight %s all-time" % pid, mm.group(1) + " " + mm.group(2) if mm else "?", fmt_tok(total_tok(at) + (bfp.get("estTokens") or 0)) + " " + fmt_usd((at.get("costUSD") or 0) + (bfp.get("estCostUSD") or 0)))
-        # the page prints a count of sessions only when there are any
-        row("dashboard", "spotlight %s sessions" % pid, (mm.group(3) or "none") if mm else "?", u.get("sessions") or "none")
+        # the page prints a count of transcripts only when there are any
+        row("dashboard", "spotlight %s transcripts" % pid, (mm.group(3) or "none") if mm else "?", u.get("sessions") or "none")
         s = statuses.get(pid)
         if s:
             row("dashboard", "spotlight %s version" % pid, shown_ver.lstrip("v"), str(s.get("version") or "").lstrip("v"))
@@ -558,19 +620,25 @@ def dashboard_rows(cap, usage, statuses, constellation, backfill, reg):
         strip_read.append(tag)
         pid = tag if tag in usage["projects"] else next((k for k, v in names_shown.items() if v == tag), tag)
         if pid == "All Projects":
-            row("dashboard", "strip ALL", val, fmt_tok(t_tok))
+            row("dashboard", "strip ALL", val, of_today(fmt_tok(t_tok)))
             continue
-        row("dashboard", "strip " + pid, val, "private" if pid in withheld else fmt_tok(per_today.get(pid, 0)))
+        row("dashboard", "strip " + pid, val, "private" if pid in withheld else of_today(fmt_tok(per_today.get(pid, 0))))
     row("dashboard", "strip names read", ", ".join(sorted(strip_read)), ", ".join(sorted(["All Projects"] + live_ids)), note="the live roster, and All Projects")
     bucket_txt = "\n".join(x["text"] for x in D["spotlights"] if "MEAN COMPLETE" in x["text"])
-    verd = {}
-    for s in statuses.values():
+    verd, left_out = {}, 0
+    for pid, s in statuses.items():
         v = (s.get("barRaise") or {}).get("verdict")
-        if v:
-            verd[v] = verd.get(v, 0) + 1
+        if not v:
+            continue
+        if stopped(pid):
+            left_out += 1
+        verd[v] = verd.get(v, 0) + (0 if stopped(pid) else 1)
+    # a verdict only stopped projects hold has no chip, and one chip counts the projects left out
     for v, n in sorted(verd.items()):
-        want = "%d %s" % (n, v)
-        row("dashboard", "bucket " + v, "present" if want in bucket_txt else "absent", "present", want in bucket_txt, want)
+        mv = re.search(r"(\d+) %s(?![\w-])" % re.escape(v), bucket_txt)
+        row("dashboard", "bucket " + v, mv.group(1) if mv else "absent", n or "absent")
+    mo = re.search(r"(\d+) paused or retired", bucket_txt)
+    row("dashboard", "bucket paused or retired", mo.group(1) if mo else "absent", left_out or "absent")
     gates = sum(((s.get("itemsLeft") or {}).get("gates") or 0) for s in statuses.values())
     mg = re.search(r"to done(\d+) left", bucket_txt)
     row("dashboard", "to done gates", mg.group(1) if mg else "?", gates)
@@ -636,6 +704,7 @@ def main():
     constellation = fetch(SITE + "/status/data/constellation.json")
     lean = fetch(SITE + "/dashboard/data/usage-today.json")
     backfill = fetch(SITE + "/dashboard/data/backfill.json")
+    trend = json.loads(feeds["trend"]) if feeds.get("trend") else fetch(SITE + "/dashboard/data/health-trend.json")
     pages = {}
     for pid in list(statuses.keys()):
         try:
@@ -644,7 +713,7 @@ def main():
             pages[pid] = None
 
     unchecked = feed_rows(usage, statuses, constellation, pages, feeds.get("local_usage"))
-    today, open_actions = dashboard_rows(cap, usage, statuses, constellation, backfill, reg)
+    today, open_actions = dashboard_rows(cap, usage, statuses, constellation, backfill, reg, trend)
 
     # ---------- layer 2b: feeds -> status page ----------
     # The status page takes tokens today from the one-day file only when that file is for today's

@@ -241,6 +241,8 @@
   .band-verdict { border-right: 1px solid var(--ink-3); padding-right: 12px; }
   .band-h { font-size: 23px; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; }
   .band-h .unit { font-size: 10px; color: var(--fg-3); font-weight: 400; margin-left: 3px; }
+  .band-hrow { display: flex; align-items: baseline; gap: 6px; }
+  .band-age { font-size: 9px; color: var(--fg-3); min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .band-v { font-size: 9px; text-transform: uppercase; letter-spacing: 1.1px; margin-top: 2px; }
   .band-sub { font-size: 9.5px; color: var(--fg-3); margin-top: 2px; line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   /* The four health numbers live in the band, not in a second totals row. Same values,
@@ -1069,7 +1071,7 @@
 
   <div class="panel band" id="band" style="display:none"><span class="ck"></span>
     <div class="band-verdict">
-      <div class="band-h" id="band-health"></div>
+      <div class="band-hrow"><div class="band-h" id="band-health"></div><div class="band-age" id="band-age"></div></div>
       <div class="band-v" id="band-verdict-word"></div>
       <div class="band-sub" id="band-sub"></div>
     </div>
@@ -1276,6 +1278,7 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
     sums: "token totals over the last 7 and 30 days",
     sumsCost: "estimated dollars over the last 7 and 30 days",
     portfolioHealth: "weighted portfolio score from the latest weekly rollup",
+    leftOut: "nothing reviews a paused or retired project, so its last verdict is not in the counts beside this",
     closed: "review findings closed to date, over every review",
     oldest: "age of the oldest finding still open, from its first-seen date",
     auditFindings: "open findings from the nightly canonical audit",
@@ -1497,11 +1500,14 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
     var total = (f.critical || 0) + (f.high || 0) + (f.medium || 0) + (f.low || 0);
     return { critical: f.critical || 0, high: f.high || 0, medium: f.medium || 0, low: f.low || 0, total: total };
   }
+  // The nightly audit no longer reads a paused or retired project, so its last count can never fall.
+  // All projects together leave it out, and its own view and its row in the lists keep it.
   function auditFor(scope) {
     var st = LAST && LAST.statuses; if (!st) return null;
     var acc = { critical: 0, high: 0, medium: 0, low: 0, total: 0 }, seen = false;
     Object.keys(st).forEach(function (k) {
       if (scope !== "ALL" && k !== scope) return;
+      if (scope === "ALL" && stoppedWords(k)) return;
       var a = auditOf(st[k]); if (!a) return;
       seen = true;
       acc.critical += a.critical; acc.high += a.high; acc.medium += a.medium; acc.low += a.low; acc.total += a.total;
@@ -1965,7 +1971,8 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
       var li = el("span", { "data-id": p.id, title: held ? p.tag + ": daily figures are withheld from the public feed; the all-time total is on the card" : p.tag + (VIEW === "health" ? " share of the open findings" : " share of today"), className: dim ? "dim" : "" });
       var sw = el("span", { className: "sw" }); sw.style.background = r.hue;
       li.appendChild(sw);
-      li.appendChild(txt(held ? p.tag + " private" : p.tag + " " + fmt(r.val) + " · " + share + "%"));
+      var word = VIEW === "health" ? "" : dayWord(p.id);
+      li.appendChild(txt(p.tag + " " + (word || fmt(r.val) + " · " + share + "%")));
       legend.appendChild(li);
     });
     var note = rosterNote(byId.retired ? fmt(byId.retired.val) : "");
@@ -1984,6 +1991,19 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
     var meta = null;
     PROJECTS.forEach(function (pp) { if (pp.id === pid) meta = pp; });
     return meta && meta.stalled ? meta.stalled : null;
+  }
+  // "retired <date>" or "paused since <date>" for a project nothing reviews any more, else nothing.
+  function stoppedWords(pid) {
+    var gone = PROJECTS.filter(function (pp) { return pp.id === pid && pp.retired; })[0];
+    if (gone) return "retired " + gone.retired;
+    var since = stalledSince(pid);
+    return since ? "paused since " + since : "";
+  }
+  // What a score's tooltip adds, so an old review cannot pass for a current one.
+  function reviewWords(pid) {
+    var br = LAST && LAST.statuses && LAST.statuses[pid] && LAST.statuses[pid].barRaise;
+    var on = br && centralDay(br.latestReportAt), over = stoppedWords(pid);
+    return (over ? ", " + over : "") + (on ? ", reviewed " + on : "");
   }
   function rosterNote(goneToday) {
     var bits = [], full = [];
@@ -2014,13 +2034,13 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
   }
   function coreUnit() { return VIEW === "cost" ? "EST COST TODAY" : VIEW === "cache" ? "CACHE TODAY" : VIEW === "health" ? "FINDINGS OPEN" : "TOKENS TODAY"; }
   // The number in the middle of the core. A withheld project sends no daily rows, so its day is a
-  // word and not a zero. Its open findings are published, so the health view counts them.
+  // word and not a zero, and so is a day the collector has not reached. Its open findings are published, so the health view counts them.
   function coreCentre(value, fmt) {
-    var n = CORE.centerT;
-    if (VIEW === "health" || !isWithheld(FILTER)) { countUp(n, value, fmt, ""); return; }
+    var n = CORE.centerT, word = VIEW === "health" ? "" : dayWord(FILTER);
+    if (!word) { countUp(n, value, fmt, ""); return; }
     n.__cuRun = (n.__cuRun || 0) + 1; // or a count still running writes over the word
     n.__cu = null;
-    n.textContent = "private";
+    n.textContent = word;
   }
   function updateCoreFocus() {
     var rows = CORE.rows;
@@ -2231,7 +2251,7 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
     shape.style.transformOrigin = "center";
     if (!REDUCED) shape.animate([{ transform: "scale(0.6)", opacity: 0 }, { transform: "scale(1)", opacity: 1 }], { duration: 600, easing: "ease-out" });
     svg.appendChild(shape);
-    var mean = 0, nvals = 0;
+    var mean = 0, nvals = 0, hollow = false;
     axes.forEach(function (p, i) {
       var a = (Math.PI * 2 * i / axes.length) - Math.PI / 2;
       var f = Math.max(0.04, Math.min(1, vals[i] / 100));
@@ -2240,9 +2260,14 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
         cx: CX + Math.cos(a) * R * f, cy: CY + Math.sin(a) * R * f,
         fill: p.hue
       });
+      // hollow, and filled with the panel's own colour so the middle still answers the pointer
+      if (stoppedWords(p.id)) {
+        dot.setAttribute("fill", "var(--ink-1)"); dot.setAttribute("stroke", p.hue); dot.setAttribute("stroke-width", 1.4);
+        hollow = true;
+      }
       marks[i].dot = dot;
       dot.appendChild(svgEl("title"));
-      dot.lastChild.textContent = p.tag + " " + (vals[i] || "?") + "% complete" + (rv.health[i] ? ", health " + rv.health[i] : "");
+      dot.lastChild.textContent = p.tag + " " + (vals[i] || "?") + "% complete" + (rv.health[i] ? ", health " + rv.health[i] : "") + reviewWords(p.id);
       svg.appendChild(dot);
       if (labelMode !== "big") {
         // Past its point, or inside it where a high score would land on the project's name.
@@ -2268,7 +2293,7 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
       svg.appendChild(mt);
     }
     radarFocus(marks, labelMode === "big" ? 1.4 : 1);
-    return { svg: svg, marks: marks, haveCompletion: rv.haveCompletion, haveHealth: rv.haveHealth };
+    return { svg: svg, marks: marks, haveCompletion: rv.haveCompletion, haveHealth: rv.haveHealth, hollow: hollow };
   }
   var RADAR_MARKS = []; // the small radar's, so a wheel move marks it without drawing it again
   function renderRadar(statuses) {
@@ -2287,6 +2312,7 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
       l2.appendChild(sw2); l2.appendChild(txt("review health"));
       legend.appendChild(l2);
     }
+    if (r.hollow) legend.appendChild(el("span", { text: "hollow: paused or retired", title: "nothing reviews these projects any more; a dot's tooltip has the date of the last review" }));
   }
 
   /* ---------- Lens grid ---------- */
@@ -2307,6 +2333,7 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
     ["compliance-data-steward", "compliance"],
     ["strategic-kill-this", "strategic value"]
   ];
+  // The status page's lens bars use this scale and these colours: lensClass in status/index.html. Change both together.
   function lensColor(v) {
     if (v == null) return "var(--ink-2)";
     return v >= 80 ? "#00d68f" : v >= 65 ? "#5fd6ff" : v >= 50 ? "#cc8400" : v >= 35 ? "#cc5500" : "#ff5b6e";
@@ -2331,7 +2358,7 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
     rows.forEach(function (p) {
       var sc = scoresOf(p.id) || {};
       var off = !inFilter(p.id) ? " off" : "";
-      box.appendChild(el("span", { className: "lg-lab" + off, text: p.tag, title: p.displayName }));
+      box.appendChild(el("span", { className: "lg-lab" + off, text: p.tag, title: p.displayName + reviewWords(p.id) }));
       CORE_LENSES.forEach(function (L) {
         var v = sc[L[0]];
         var c = el("span", { className: "lg-cell" + (v == null ? " void" : "") + off });
@@ -2369,7 +2396,7 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
     });
     rows.forEach(function (p) {
       var sc = scoresOf(p.id) || {};
-      var lab = el("span", { className: "lg-lab", title: p.displayName }, [swatch(p.hue), el("span", { className: "lg-full", text: p.displayName }), el("span", { className: "lg-tag", text: p.tag })]);
+      var lab = el("span", { className: "lg-lab", title: p.displayName + reviewWords(p.id) }, [swatch(p.hue), el("span", { className: "lg-full", text: p.displayName }), el("span", { className: "lg-tag", text: p.tag })]);
       lab.style.fontSize = "11px";
       lab.style.color = "var(--fg-1)";
       grid.appendChild(lab);
@@ -2445,7 +2472,7 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
         any = true;
         if (v.open != null) open += v.open;
         if (v.closed != null) closed += v.closed;
-        if (v.audit != null) audit += v.audit;
+        if (v.audit != null && !(projId === "ALL" && stoppedWords(pid))) audit += v.audit; // as auditFor counts
         if (v.oldestOpen != null && v.oldestOpen > oldest) oldest = v.oldestOpen;
         if (v.health != null) { health += v.health; nH++; }
       });
@@ -2463,7 +2490,7 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
       (VIEW === "cost" ? fmtUSD(peak.v) : fmtTok(peak.v) + (VIEW === "cache" ? " cached tokens" : " tokens"));
   }
   function stripLabel(meta, held, tok, pct) {
-    return meta.displayName + ", today " + (held ? "private" : fmtTok(tok) + " tokens") + (pct != null ? ", " + pct + "% complete" : "");
+    return meta.displayName + ", today " + (held ? "private" : tok == null ? "not collected yet" : fmtTok(tok) + " tokens") + (pct != null ? ", " + pct + "% complete" : "");
   }
   // rows are newest first, one list of printed cells each
   function dayTable(heads, rows) {
@@ -2648,7 +2675,7 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
       days.push(rec);
     }
     var step = W / (DAYS - 1);
-    var svg = svgEl("svg", { viewBox: "0 0 " + W + " " + H, preserveAspectRatio: "none", role: "img", "aria-label": flowLabel(projId, sum7, sum30, peak) });
+    var svg = svgEl("svg", { viewBox: "0 0 " + W + " " + H, preserveAspectRatio: "none", role: "img", "aria-label": flowLabel(projId, sum7, sum30, peak) + privateNote(projId) });
     var defs = svgEl("defs");
     var gIn = svgEl("linearGradient", { id: "gin-" + projId, x1: 0, y1: 0, x2: 0, y2: 1 });
     gIn.appendChild(svgEl("stop", { offset: "0%", "stop-color": "#02a4d3", "stop-opacity": "0.45" }));
@@ -2848,7 +2875,8 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
     plot.appendChild(svg);
     wrap.appendChild(plot);
     var axis = el("div", { className: "axis-note" }), fmtSum = VIEW === "cost" ? fmtUSD : fmtTok;
-    axis.appendChild(el("span", { text: "7d " + fmtSum(sum7) + " · 30d " + fmtSum(sum30), title: VIEW === "cost" ? TIPS.sumsCost : TIPS.sums }));
+    var out = privateNote(projId);
+    axis.appendChild(el("span", { text: "7d " + fmtSum(sum7) + " · 30d " + fmtSum(sum30) + (out ? " · " + withheldIds().length + " private not counted" : ""), title: (VIEW === "cost" ? TIPS.sumsCost : TIPS.sums) + out }));
     axis.appendChild(el("span", { text: VIEW === "cost" ? ("peak " + fmtUSD(peakCost) + "/day") : (labelUp + " ≤" + fmtTok(maxUp) + " · " + labelDn + " ≤" + fmtTok(maxDown)), title: "each side is scaled to its own busiest day" }));
     var edge = el("span", { title: "right edge is today" });
     edge.appendChild(tableButton(projId, ["day", "in", "out", "cached", "cost"], function () {
@@ -3033,16 +3061,16 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
       if (changed && !REDUCED) { c.n.classList.remove("bump"); void c.n.offsetWidth; c.n.classList.add("bump"); }
     }
     var scopeTag = FILTER === "ALL" ? "" : " (" + metaFor(FILTER).tag + ")";
-    var held = isWithheld(FILTER); // no daily rows came, so a day's figure would be a false zero
-    function dayCell(i, value, formatter, unit, label) { setCell(i, held ? "private" : value, formatter, held ? "" : unit, label); }
+    var word = dayWord(FILTER); // no rows for the day came, so its figure would be a false zero
+    function dayCell(i, value, formatter, unit, label) { setCell(i, word || value, formatter, word ? "" : unit, label); }
     dayCell(0, tToday.tok, fmtTok, "tok", "tokens today" + scopeTag);
     dayCell(1, tToday.cost, fmtUSD, "est", "cost today" + scopeTag);
     var dc = TOT[2];
     dc.l.textContent = "vs yesterday" + scopeTag;
-    var deltaTxt = held ? "private" : tYester.tok > 0 ? String(Math.round(((tToday.tok - tYester.tok) / tYester.tok) * 100)) : "--";
+    var deltaTxt = word ? word : tYester.tok > 0 ? String(Math.round(((tToday.tok - tYester.tok) / tYester.tok) * 100)) : "--";
     if (dc.n.__cuTxt !== deltaTxt) {
       dc.n.innerHTML = ""; dc.n.__cu = null; dc.n.__cuTxt = deltaTxt;
-      if (held || deltaTxt === "--") dc.n.appendChild(txt(deltaTxt));
+      if (word || deltaTxt === "--") dc.n.appendChild(txt(deltaTxt));
       else {
         var pctY = parseInt(deltaTxt, 10);
         dc.n.appendChild(el("span", { className: pctY >= 0 ? "up" : "dn", text: (pctY >= 0 ? "▲ " : "▼ ") }));
@@ -3055,19 +3083,19 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
        added stays, since picking a project does not run it again. */
     function allTimeTitle(i, title) {
       var tile = TOT[i].n.parentNode, added = tile.title.indexOf("  |  ");
-      tile.dataset.baseTitle = title + " · click for the full stats view";
+      tile.dataset.baseTitle = title + frozenNote(FILTER) + " · click for the full stats view";
       tile.title = tile.dataset.baseTitle + (added < 0 ? "" : tile.title.slice(added));
     }
-    var bf = backfillFor(FILTER);
+    var bf = backfillFor(FILTER), upTo = frozenTag(FILTER) + scopeTag;
     if (bf) {
-      setCell(3, tAll.tok + bf.estTokens, fmtTok, "tok est", "all-time" + scopeTag);
-      setCell(4, tAll.cost + bf.estCostUSD, fmtUSD, "est", "all-time cost" + scopeTag);
+      setCell(3, tAll.tok + bf.estTokens, fmtTok, "tok est", "all-time" + upTo);
+      setCell(4, tAll.cost + bf.estCostUSD, fmtUSD, "est", "all-time cost" + upTo);
       var hz = LAST.backfill.horizon || "the log horizon";
       allTimeTitle(3, "measured " + fmtTok(tAll.tok) + " since " + hz + " + ~" + fmtTok(bf.estTokens) + " estimated from pre-log commits");
       allTimeTitle(4, "measured " + fmtUSD(tAll.cost) + " since " + hz + " + ~" + fmtUSD(bf.estCostUSD) + " estimated from pre-log commits");
     } else {
-      setCell(3, tAll.tok, fmtTok, "tok", "all-time" + scopeTag);
-      setCell(4, tAll.cost, fmtUSD, "est", "all-time cost" + scopeTag);
+      setCell(3, tAll.tok, fmtTok, "tok", "all-time" + upTo);
+      setCell(4, tAll.cost, fmtUSD, "est", "all-time cost" + upTo);
       allTimeTitle(3, TIPS.allTime);
       allTimeTitle(4, TIPS.allTimeCost);
     }
@@ -3076,7 +3104,7 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
     setCell(6, actionsOpen, function (n) { return String(Math.round(n)); }, "open", "review actions" + scopeTag);
     setCell(7, usage && usage.generatedAt ? fmtAgo(usage.generatedAt) : "never", null, "", "last collected");
 
-    document.title = "dashboard · " + (FILTER === "ALL" ? "" : metaFor(FILTER).tag + " · ") + (held ? "private" : fmtUSD(tToday.cost)) + " today";
+    document.title = "dashboard · " + (FILTER === "ALL" ? "" : metaFor(FILTER).tag + " · ") + (word === "--" ? "today not collected yet" : (word || fmtUSD(tToday.cost)) + " today");
   }
 
   /* ---------- Portfolio band ---------- */
@@ -3104,7 +3132,7 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
     var aud = auditFor(FILTER);
     if (aud) {
       num("audit", String(aud.total), aud.critical > 0 ? "#ff5b6e" : aud.high > 0 ? "#cc5500" : aud.medium > 0 ? "#cc8400" : "#00d68f",
-        aud.critical + " critical, " + aud.high + " high, " + aud.medium + " medium, " + aud.low + " low, from the nightly canonical audit",
+        aud.critical + " critical, " + aud.high + " high, " + aud.medium + " medium, " + aud.low + " low, from the nightly canonical audit" + (FILTER === "ALL" ? "; paused and retired projects are not counted" : ""),
         function () { openLists("found"); });
     }
     var st = LAST && LAST.statuses ? staleFor(FILTER) : null;
@@ -3115,9 +3143,30 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
   /* True for a project whose daily curve the public feed withholds (Guardian, Skylight and
      the other private trees, D64). The feed still lists the project, so every per-day read
      comes back 0, which is a number and a false one. Print "private" where a total would go. */
-  function isWithheld(id) {
-    var w = LAST && LAST.usage && LAST.usage.dailyCurvesWithheld;
-    return !!w && w.indexOf(id) >= 0;
+  function withheldIds() { return (LAST && LAST.usage && LAST.usage.dailyCurvesWithheld) || []; }
+  function isWithheld(id) { return withheldIds().indexOf(id) >= 0; }
+  // What a sum over every project adds to its title while some projects are not in it. It names nobody.
+  function privateNote(id) {
+    return id === "ALL" && withheldIds().length ? "; projects with private daily figures are not counted" : "";
+  }
+  // Between midnight Central and the first collection of the day the feed holds nothing for today,
+  // and a zero there would read as a day with no use.
+  function dayPending() {
+    var at = LAST && LAST.usage && centralDay(LAST.usage.generatedAt);
+    return !!at && at < dayKey(0);
+  }
+  // The word that stands where a figure for today would be false, or nothing when the figure is true.
+  function dayWord(id) { return isWithheld(id) ? "private" : dayPending() ? "--" : ""; }
+  // The day a withheld project's all-time total was last moved: the collector holds it for the month.
+  function frozenOn(id) {
+    var u = isWithheld(id) && LAST.usage.projects && LAST.usage.projects[id];
+    return (u && centralDay(u.asOf)) || "";
+  }
+  function shortDay(day) { return new Date(day + "T12:00:00Z").toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" }); }
+  function frozenTag(id) { var on = frozenOn(id); return on ? " to " + shortDay(on) : ""; }
+  function frozenNote(scope) {
+    var ids = (scope === "ALL" ? withheldIds() : [scope]).filter(frozenOn);
+    return ids.length ? "; counted only to the date shown: " + ids.map(function (id) { return metaFor(id).tag + " " + frozenOn(id); }).join(", ") : "";
   }
   /* Live counts for the rollup band (rollup-counts:start): open actions summed over the projects
      the rollup scored, and closed-log rows dated after the rollup ran. A closed-log row is {date, id}
@@ -3183,6 +3232,11 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
     hEl.appendChild(el("span", { className: "unit", text: "/100" }));
     hEl.style.color = col;
     hEl.style.textShadow = "0 0 16px " + col + "55";
+    // Its age stands beside it, in a node of its own: scripts/audit-dashboard-page.py reads the
+    // score and the verdict word whole.
+    var ageEl = $("band-age"), nScored = (c.projects || []).length;
+    ageEl.textContent = c.generatedAt ? "scored " + fmtAgo(c.generatedAt) : "";
+    hEl.title = ageEl.title = TIPS.portfolioHealth + (nScored ? ", over the " + nScored + " projects it scored" : "") + (c.generatedAt ? ", " + fmtAgo(c.generatedAt) : "");
     var vEl = $("band-verdict-word");
     vEl.textContent = c.portfolioVerdict || "";
     vEl.style.color = col;
@@ -3445,7 +3499,9 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
         var asv = el("span", { className: "li-sev", text: alab });
         asv.style.color = sevColor(aud.critical ? "CRITICAL" : alab);
         al.appendChild(asv);
-        al.appendChild(el("span", { className: "li-title", text: "nightly canonical audit: " + aud.critical + " critical, " + aud.high + " high, " + aud.medium + " medium, " + aud.low + " low" }));
+        // a stopped project's findings are in no total above, so its row says when they were counted
+        var over = stoppedWords(p.id), lastAud = over && centralDay(s.audit.latestReportAt);
+        al.appendChild(el("span", { className: "li-title", text: "nightly canonical audit: " + aud.critical + " critical, " + aud.high + " high, " + aud.medium + " medium, " + aud.low + " low" + (over ? " (" + over + (lastAud ? ", last audited " + lastAud : "") + ")" : "") }));
         al.appendChild(el("span", { className: "li-lens", text: "audit" }));
         row.appendChild(al);
       }
@@ -3704,35 +3760,38 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
       spotlightRow(row, "kr-link", r.id, metaFor(r.id).displayName); // the retired row has no slot, so it stays plain
       keys.appendChild(row);
     });
-    if (!rows.length) keys.appendChild(el("div", { text: VIEW === "health" ? "no open findings" : "nothing burned yet today" }));
+    if (!rows.length) keys.appendChild(el("div", { text: VIEW === "health" ? "no open findings" : dayPending() ? "today is not collected yet" : "nothing burned yet today" }));
     var wrap2 = el("div", { className: "bigviz-split" });
     wrap2.appendChild(box);
     wrap2.appendChild(keys);
     openOverlay($("core-title").textContent, wrap2);
   }
+  function meanTip(what, n) { return "average " + what + " of all " + n + " projects with a score, paused and retired included"; }
   function openRadarBig() {
     if (!LAST) return;
     var todayK = dayKey(0);
     var outer = el("div");
     // portfolio summary chips
     var sum = el("div", { className: "gsummary" });
-    var meanC = 0, nC = 0, acts = 0, leftSum = 0, counts = {}, meanH2 = 0, nH2 = 0;
+    var meanC = 0, nC = 0, acts = 0, leftSum = 0, counts = {}, over = 0, meanH2 = 0, nH2 = 0;
     // every project, as the All Projects card counts them; only the drawing and its rows leave this site out
     PROJECTS.forEach(function (p) {
       var st = LAST.statuses[p.id];
       if (st && st.completion && st.completion.pct != null) { meanC += st.completion.pct; nC++; }
       if (st && st.barRaise) {
         if (st.barRaise.actionsOpen != null) acts += st.barRaise.actionsOpen;
-        if (st.barRaise.verdict) counts[st.barRaise.verdict] = (counts[st.barRaise.verdict] || 0) + 1;
+        if (st.barRaise.verdict && stoppedWords(p.id)) over++;
+        else if (st.barRaise.verdict) counts[st.barRaise.verdict] = (counts[st.barRaise.verdict] || 0) + 1;
         if (st.barRaise.health != null) { meanH2 += st.barRaise.health; nH2++; }
       }
       var gv = gatesOf(st); if (gv != null) leftSum += gv;   // leftSum now = gates total
     });
-    if (nC) sum.appendChild(el("span", { className: "chip", text: "mean " + Math.round(meanC / nC) + "% complete", title: "average of the owner-anchored completion scores" }));
-    if (nH2) sum.appendChild(el("span", { className: "chip", text: "mean health " + Math.round(meanH2 / nH2), title: TIPS.health }));
+    if (nC) sum.appendChild(el("span", { className: "chip", text: "mean " + Math.round(meanC / nC) + "% complete", title: meanTip("completion", nC) }));
+    if (nH2) sum.appendChild(el("span", { className: "chip", text: "mean health " + Math.round(meanH2 / nH2), title: meanTip("health", nH2) }));
     Object.keys(counts).forEach(function (v) {
       sum.appendChild(el("span", { className: "chip " + v, text: counts[v] + " " + v, title: TIPS.verdict }));
     });
+    if (over) sum.appendChild(el("span", { className: "chip", text: over + " paused or retired", title: TIPS.leftOut }));
     sum.appendChild(el("span", { className: "chip", text: acts + " actions open", title: TIPS.reviewActions }));
     var qAll = queuedFor("ALL");
     if (qAll != null) sum.appendChild(el("span", { className: "chip", text: qAll + " queued", title: "work-queue items set for the next sweeps (live)" }));
@@ -3755,11 +3814,12 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
       if (st && st.version) bits.push("v" + st.version);
       var msB = fmtMilestone(st && st.milestone, 26); if (msB) bits.push(msB);
       if (br.health != null) bits.push("health " + br.health);
+      var overB = stoppedWords(p.id); if (overB) bits.push(overB);
       if (br.actionsOpen != null) bits.push(br.actionsOpen + " open" + (br.actionsClosed != null ? " / " + br.actionsClosed + " closed" : ""));
       var oldD = oldestOpenOf(st); if (oldD != null) bits.push("oldest " + oldD + "d");
       var qb = queuedFor(p.id); if (qb != null) bits.push("queued " + qb);
       if (st && st.lastReleaseAt) bits.push("pushed " + fmtAgo(st.lastReleaseAt));
-      bits.push("today " + fmtTok(tk));
+      bits.push("today " + (dayWord(p.id) || fmtTok(tk)));
       var row = keyRow(p.hue, p.displayName, (pct || 0) / 100, (pct != null ? pct + "%" : "?"),
         bits,
         pct != null ? completionColor(pct) : p.hue);
@@ -3848,9 +3908,12 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
       return b;
     }
     // a project whose daily rows are withheld has no day figure to print and no days to draw
-    var held = isWithheld(FILTER);
-    function dayOnly(value) { return held ? "private" : value; }
-    function dayUnit(unit) { return held ? "" : unit; }
+    var held = isWithheld(FILTER), word = dayWord(FILTER), upTo = frozenTag(FILTER), upToTip = frozenNote(FILTER);
+    function dayOnly(value) { return word || value; }
+    function dayUnit(unit) { return word ? "" : unit; }
+    // a week holds days that were collected, so only a withheld project has no figure for it
+    function weekOnly(value) { return held ? "private" : value; }
+    function weekUnit(unit) { return held ? "" : unit; }
     var b1 = block("cyan", "tokens today", dayOnly(tToday.tok), fmtTok, dayUnit("tok"));
     var b2 = block("mag", "cost today", dayOnly(tToday.cost), fmtUSD, dayUnit("est"));
     if (!held) {
@@ -3865,7 +3928,7 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
     var last7 = tokSeries.slice(7);          // dayKey(6) .. dayKey(0)
     var prev7 = tokSeries.slice(6, 13);      // dayKey(7) .. dayKey(1)
     var prevAvg = prev7.reduce(function (a, b) { return a + b; }, 0) / 7;
-    if (held) n3.textContent = "private";
+    if (word) n3.textContent = word;
     else if (prevAvg > 0) {
       var pct = Math.round(((tToday.tok - prevAvg) / prevAvg) * 100);
       n3.appendChild(el("span", { className: pct >= 0 ? "up" : "dn", text: (pct >= 0 ? "▲ " : "▼ ") + Math.abs(pct) + "%" }));
@@ -3876,13 +3939,13 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
     // newest first: today on top, yesterday under it, back through the week
     if (!held) for (var d7 = 0; d7 < 7; d7++) (function (d7) {
       var v = last7[6 - d7];
-      var k = dayKey(d7), isToday = d7 === 0;
-      var mr = el("div", { className: "meterrow", title: k + " · " + fmtTok(v) + " tok" });
+      var k = dayKey(d7), isToday = d7 === 0, none = isToday && word;
+      var mr = el("div", { className: "meterrow", title: k + " · " + (none ? "not collected yet" : fmtTok(v) + " tok") });
       mr.appendChild(el("span", { className: "mid", text: WD[new Date(k + "T00:00:00").getDay()] }));
       var m = el("div", { className: "meter" }); var f = el("div", { className: "mf" });
       f.style.background = isToday ? "linear-gradient(90deg,#ff00ff,#02a4d3)" : "#5fd6ff";
       m.appendChild(f); mr.appendChild(m);
-      mr.appendChild(el("span", { className: "mval", text: fmtTok(v) }));
+      mr.appendChild(el("span", { className: "mval", text: none || fmtTok(v) }));
       b3.appendChild(mr);
       requestAnimationFrame(function () { requestAnimationFrame(function () {
         f.style.width = Math.max(2, Math.round(v / mx7 * 100)) + "%";
@@ -3891,8 +3954,9 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
     // right column row 2: all-time cost with per-project bars
     var bfS = backfillFor(FILTER);
     var b5 = bfS
-      ? block("mag", "all-time cost", tAll.cost + bfS.estCostUSD, fmtUSD, "est")
-      : block("mag", "all-time cost", tAll.cost, fmtUSD, "est");
+      ? block("mag", "all-time cost" + upTo, tAll.cost + bfS.estCostUSD, fmtUSD, "est")
+      : block("mag", "all-time cost" + upTo, tAll.cost, fmtUSD, "est");
+    b5.title = TIPS.allTimeCost + upToTip;
     perCost.slice(0, 7).forEach(function (r) {
       var mr = el("div", { className: "meterrow" });
       mr.appendChild(el("span", { className: "mid", text: r.id }));
@@ -3929,11 +3993,11 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
       else { n.textContent = value; if (unit) n.appendChild(el("span", { className: "unit", text: unit })); }
       row3.appendChild(d);
     }
-    if (bfS) mini3("all-time tokens", tAll.tok + bfS.estTokens, fmtTok, "tok est", "measured " + fmtTok(tAll.tok) + " + ~" + fmtTok(bfS.estTokens) + " estimated from pre-log commits");
-    else mini3("all-time tokens", tAll.tok, fmtTok, "tok", "every token tracked, all time");
+    if (bfS) mini3("all-time tokens" + upTo, tAll.tok + bfS.estTokens, fmtTok, "tok est", "measured " + fmtTok(tAll.tok) + " + ~" + fmtTok(bfS.estTokens) + " estimated from pre-log commits" + upToTip);
+    else mini3("all-time tokens" + upTo, tAll.tok, fmtTok, "tok", "every token tracked, all time" + upToTip);
     var tokThisWeek = tokSeries.slice(7).reduce(function (a, b) { return a + b; }, 0);
-    mini3("tokens this week", dayOnly(tokThisWeek), fmtTok, dayUnit("tok"), "in+out tokens over the last 7 days");
-    mini3("cost this week", dayOnly(costThisWeek), fmtUSD, dayUnit("est"), "estimated cost over the last 7 days");
+    mini3("tokens this week", weekOnly(tokThisWeek), fmtTok, weekUnit("tok"), "in+out tokens over the last 7 days");
+    mini3("cost this week", weekOnly(costThisWeek), fmtUSD, weekUnit("est"), "estimated cost over the last 7 days");
     mini3("burn rate today", dayOnly(burnRate(tToday)), fmtBurn, dayUnit("/1M tok"), TIPS.burnRate);
     grid.appendChild(row3);
     // bottom row, full width: sessions · review actions · last collected
@@ -3953,7 +4017,7 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
       else { n.textContent = value; if (unit) n.appendChild(el("span", { className: "unit", text: unit })); }
       brow.appendChild(d);
     }
-    mini("sessions logged", sessions, fmtCount, "", "distinct session logs scanned");
+    mini("transcripts logged", sessions, fmtCount, "", "one for each session and one for each helper run a session started");
     mini("review actions open", actionsOpen, fmtCount, "", TIPS.reviewActions);
     var closedS = closedFor(FILTER);
     if (closedS != null) mini("findings closed", closedS, fmtCount, "", TIPS.closed);
@@ -4022,7 +4086,7 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
     gh.dot.style.background = m.hue;
     gh.dot.style.boxShadow = "0 0 8px " + m.hue + "66";
     gh.nm.textContent = m.displayName;
-    gh.tk.textContent = (isWithheld(id) ? "private" : fmtTok(tok) + " today") + (st && st.completion ? " · " + st.completion.pct + "%" : "");
+    gh.tk.textContent = (isWithheld(id) ? "private" : (dayWord(id) || fmtTok(tok)) + " today") + (st && st.completion ? " · " + st.completion.pct + "%" : "");
     if (!REDUCED) { gh.g.classList.remove("swap"); void gh.g.offsetWidth; gh.g.classList.add("swap"); }
   }
   function updateGhosts() {
@@ -4089,7 +4153,7 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
     var pdot = el("span", { className: "pdot" + (today.tok > 0 ? " hot" : "") });
     pdot.style.background = m.hue; pdot.style.boxShadow = "0 0 10px " + m.hue + "88";
     var heldHere = !isAll && isWithheld(id);
-    pdot.title = heldHere ? "daily figures withheld from the public feed" : today.tok > 0 ? "tokens burned today: active" : "no tokens today: quiet";
+    pdot.title = heldHere ? "daily figures withheld from the public feed" : today.tok > 0 ? "tokens burned today: active" : dayPending() ? "today is not collected yet" : "no tokens today: quiet";
     name.appendChild(pdot);
     name.appendChild(txt(m.displayName));
     if (status && status.version) name.appendChild(el("span", { className: "ver", text: verText(status.version), title: "current released version" }));
@@ -4123,9 +4187,11 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
     var ul = el("div", { className: "usage-line", title: bfI
       ? "today's burn + lifetime incl. ~" + fmtTok(bfI.estTokens) + " / ~" + fmtUSD(bfI.estCostUSD) + " estimated from pre-log commits"
       : "today's burn and the all-time totals" });
+    ul.title += privateNote(id) + frozenNote(id);
     ul.appendChild(txt("today "));
-    if (heldHere) {
-      ul.appendChild(el("b", { text: "private", title: "daily figures are withheld from the public feed; the all-time total still counts them" }));
+    var word = dayWord(id), heldTo = frozenOn(id);
+    if (word) {
+      ul.appendChild(el("b", { text: word, title: !heldHere ? "today is not collected yet" : "daily figures are withheld from the public feed; the all-time total " + (heldTo ? "counts them to " + heldTo : "still counts them") }));
       ul.appendChild(txt(" / all-time "));
     } else {
       ul.appendChild(el("b", { text: fmtTok(today.tok) }));
@@ -4137,12 +4203,12 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
     ul.appendChild(txt(" ("));
     ul.appendChild(el("span", { className: "cost", text: fmtUSD(allCost + (bfI ? bfI.estCostUSD : 0)) }));
     ul.appendChild(txt(")"));
-    if (sess) ul.appendChild(txt(" / " + sess + " sessions"));
+    if (sess) ul.appendChild(txt(" / " + sess + " transcripts"));
     head.appendChild(ul);
     inner.appendChild(head);
 
     if (heldHere) {
-      inner.appendChild(el("div", { className: "list-sub", text: "The thirty-day curve for this project is withheld from the public feed, so no daily figure here is real. The all-time total above still counts every day." }));
+      inner.appendChild(el("div", { className: "list-sub", text: "The thirty-day curve for this project is withheld from the public feed, so no daily figure here is real. The all-time total above " + (heldTo ? "counts every day to " + shortDay(heldTo) + "." : "still counts every day.") }));
     } else {
       inner.appendChild(buildFlow(id, byDay));
     }
@@ -4164,7 +4230,7 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
     }
     /* (bucket-chip:end) */
     if (isAll) {
-      var meanC = 0, nC = 0, acts = 0, counts = {}, meanH = 0, nH = 0, closedAll = 0;
+      var meanC = 0, nC = 0, acts = 0, counts = {}, over = 0, meanH = 0, nH = 0, closedAll = 0;
       PROJECTS.forEach(function (p) {
         var s = LAST.statuses[p.id];
         if (s && s.completion && s.completion.pct != null) { meanC += s.completion.pct; nC++; }
@@ -4172,11 +4238,12 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
           if (s.barRaise.actionsOpen != null) acts += s.barRaise.actionsOpen;
           if (s.barRaise.actionsClosed != null) closedAll += s.barRaise.actionsClosed;
           if (s.barRaise.health != null) { meanH += s.barRaise.health; nH++; }
-          if (s.barRaise.verdict) counts[s.barRaise.verdict] = (counts[s.barRaise.verdict] || 0) + 1;
+          if (s.barRaise.verdict && stoppedWords(p.id)) over++;
+          else if (s.barRaise.verdict) counts[s.barRaise.verdict] = (counts[s.barRaise.verdict] || 0) + 1;
         }
       });
-      if (nC) gauges.appendChild(arcGauge(meanC / nC, 100, completionColor(meanC / nC), "mean complete", Math.round(meanC / nC) + "%", "average of the owner-anchored completion scores"));
-      if (nH) gauges.appendChild(arcGauge(meanH / nH, 100, completionColor(meanH / nH), "mean health", String(Math.round(meanH / nH)), TIPS.health));
+      if (nC) gauges.appendChild(arcGauge(meanC / nC, 100, completionColor(meanC / nC), "mean complete", Math.round(meanC / nC) + "%", meanTip("completion", nC)));
+      if (nH) gauges.appendChild(arcGauge(meanH / nH, 100, completionColor(meanH / nH), "mean health", String(Math.round(meanH / nH)), meanTip("health", nH)));
       gauges.appendChild(arcGauge(Math.min(acts, 60), 60, acts > 30 ? "#cc8400" : "#5fd6ff", "actions open", String(acts), TIPS.reviewActions));
       var oldestAll = oldestOpenFor("ALL");
       if (oldestAll != null) {
@@ -4192,6 +4259,7 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
       Object.keys(counts).forEach(function (v) {
         chipsA.appendChild(el("span", { className: "chip " + v, text: counts[v] + " " + v, title: TIPS.verdict }));
       });
+      if (over) chipsA.appendChild(el("span", { className: "chip", text: over + " paused or retired", title: TIPS.leftOut }));
       var gatesSum = 0, haveGates = false;
       PROJECTS.forEach(function (p) {
         var gv2 = gatesOf(LAST.statuses[p.id]);
@@ -4386,8 +4454,8 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
     var todayK = dayKey(0);
     var sub = el("div", { className: "msub" });
     var todayCost = byDay[todayK] ? byDay[todayK].costUSD : 0;
-    sub.appendChild(txt(isWithheld(id) ? "today private" : "today "));
-    if (!isWithheld(id)) sub.appendChild(el("span", { className: "cost", text: fmtUSD(todayCost) }));
+    sub.appendChild(txt("today " + dayWord(id)));
+    if (!dayWord(id)) sub.appendChild(el("span", { className: "cost", text: fmtUSD(todayCost) }));
     if (st && st.completion) sub.appendChild(txt(" · " + st.completion.pct + "% done"));
     var qm = queuedFor(id); if (qm != null) sub.appendChild(txt(" · " + qm + " queued"));
     if (id === "ALL") sub.appendChild(txt(" · portfolio view"));
@@ -4472,15 +4540,17 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
       left.appendChild(md);
       left.appendChild(txt(meta.tag));
       mh.appendChild(left);
-      mh.appendChild(el("span", { className: "mtok", text: isWithheld(id) ? "private" : fmtTok(todayTok), title: isWithheld(id) ? "daily figures withheld from the public feed" : "tokens burned today" }));
+      var held = isWithheld(id), noDays = "daily figures withheld from the public feed";
+      mh.appendChild(el("span", { className: "mtok", text: dayWord(id) || fmtTok(todayTok), title: held ? noDays : dayPending() ? "today is not collected yet" : "tokens burned today" + privateNote(id) }));
       mini.appendChild(mh);
       var svg = svgEl("svg", { viewBox: "0 0 100 22", preserveAspectRatio: "none" });
-      var t30 = svgEl("title"); t30.textContent = TIPS.spark; svg.appendChild(t30);
+      var t30 = svgEl("title"); t30.textContent = held ? noDays : TIPS.spark; svg.appendChild(t30);
       var pts = series.map(function (v, k) { return [(k / (DAYS - 1)) * 100, 20 - (v / smax) * 18]; });
-      svg.appendChild(svgEl("path", { d: smoothPath(pts), fill: "none", stroke: meta.hue, "stroke-width": 1.2, opacity: 0.85 }));
+      // the drawing stays, empty, because the centre card's second line goes in before it
+      if (!held) svg.appendChild(svgEl("path", { d: smoothPath(pts), fill: "none", stroke: meta.hue, "stroke-width": 1.2, opacity: 0.85 }));
       mini.appendChild(svg);
       var pct = st && st.completion ? st.completion.pct : null;
-      mini.setAttribute("aria-label", stripLabel(meta, isWithheld(id), todayTok, pct));
+      mini.setAttribute("aria-label", stripLabel(meta, held, dayPending() ? null : todayTok, pct));
       // usageOnly projects carry no completion anchor and must not show a progress
       // bar; their card is usage spark and tokens only.
       if (!meta.usageOnly) {
@@ -5184,7 +5254,7 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
       var base = t.dataset.baseTitle;
       t.setAttribute("title", (base ? base + "  |  " : "") + extra);
     }
-    addTip(3, "lifetime cache-hit " + port.lifeChr.toFixed(1) + "% over " + M.ids.length + " projects, " + port.sessions + " sessions");
+    addTip(3, "lifetime cache-hit " + port.lifeChr.toFixed(1) + "% over " + M.ids.length + " projects, " + port.sessions + " transcripts");
     addTip(4, "cache reads hold the effective rate down; portfolio cache-hit " + port.chr.toFixed(1) + "% over 30 days");
     if (M.mover && M.quiet) addTip(5, "biggest mover wk/wk: " + nameFor(M.mover.id) + " " + pctStr(M.mover.wow) + "  |  quietest: " + nameFor(M.quiet.id));
 
@@ -5228,7 +5298,7 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
       if (m.last7 <= 0 && m.allTime <= 0) node.classList.add("is-empty");
     });
 
-    try { console.info("[dashboard] derived metrics ready: portfolio cache-hit " + port.chr.toFixed(1) + "%, sessions " + port.sessions + ", projects " + M.ids.length); } catch (e) {}
+    try { console.info("[dashboard] derived metrics ready: portfolio cache-hit " + port.chr.toFixed(1) + "%, transcripts " + port.sessions + ", projects " + M.ids.length); } catch (e) {}
   }
   /* (enrich:end) */
 

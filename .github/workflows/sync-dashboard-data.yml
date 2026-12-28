@@ -144,12 +144,22 @@ jobs:
           git checkout HEAD -- dashboard/data/usage.json dashboard/data/usage-today.json
           echo "refused=fetch $FETCH, one-day summary $SUMMARY, data guard $GUARD" >> "$GITHUB_OUTPUT"
 
+      # The checkout holds one commit. Yesterday's health row needs the last status commit of that
+      # day, so three days are fetched, not the whole history. When the fetch fails, the script
+      # finds no commit from yesterday, leaves that row alone, and says so.
+      - name: Fetch three days of history for yesterday's health row
+        continue-on-error: true
+        run: git fetch --quiet --no-tags --shallow-since="3 days ago" origin main
+
       # The health chart reads dashboard/data/health-trend.json, one row per project per day.
       # The usage collector used to append that row on the local machine under its no-push
       # switch, where nothing committed it, so the public copy froze at 2026-10-04 and the
       # chart grew a two-month hole (filled on 2026-12-10 by scripts/health-trend.py
       # --backfill). The row is written here instead, from the same public status cards the
       # collector read, and the file is rewritten only when a number moved.
+      #
+      # The same run settles yesterday's row from the last status commit of that day, which needs
+      # the commits the step before it fetches.
       #
       # The script stops on a damaged health-trend.json and leaves it alone. The usage files
       # still go out below, and the last step turns the run red so the stop is seen.

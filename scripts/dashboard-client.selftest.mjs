@@ -41,6 +41,8 @@ const fnText = (name) => {
   do { if (html[i] === "{") depth++; else if (html[i] === "}") depth--; i++; } while (depth);
   return html.slice(at, i);
 };
+// the page's own tooltips
+const TIP_LIST = vm.runInNewContext("(" + /var TIPS = (\{[\s\S]*?\n  \});/.exec(html)[1] + ")");
 const settle = async () => { for (let i = 0; i < 8; i++) await new Promise((r) => setImmediate(r)); };
 
 // ---------- a fake page ----------
@@ -271,7 +273,7 @@ await group("titles", () => {
 
   // the all-time tiles, from all projects to one and back through the enrichment
   Object.assign(p.world, { TOT: tiles.map((t) => { const n = new Node("div"); t.appendChild(n); return { n }; }), LAST: { backfill: { horizon: "2026-04-28" } }, scopeTag: "", TIPS: { allTime: "every token", allTimeCost: "every dollar" },
-    setCell() {}, fmtTok: String, fmtUSD: String, backfillFor: (f) => (f === "ALL" ? { estTokens: 1, estCostUSD: 1 } : null) });
+    setCell() {}, fmtTok: String, fmtUSD: String, backfillFor: (f) => (f === "ALL" ? { estTokens: 1, estCostUSD: 1 } : null), frozenTag: () => "", frozenNote: () => "" });
   let picked = "";
   const show = (filter, tok) => { p.world.FILTER = filter; p.world.tAll = { tok, cost: tok }; p.run("(function () {" + cut("all-time-title") + "})()"); picked = tiles[3].title; p.run("enrich(d)"); };
   show("ALL", 127);
@@ -432,6 +434,13 @@ await group("focus in the band", () => {
   });
   p.run(cut("band")); p.run(cut("band-rows"));
   p.run("renderBand()");
+  const age = p.w.nodes["band-age"], score = p.w.nodes["band-health"];
+  check(age.textContent === "" && score.textContent === "90/100" && p.w.nodes["band-verdict-word"].textContent === "healthy", "a rollup with no date has no age beside its score (" + age.textContent + ")");
+  Object.assign(constellation, { generatedAt: "2026-12-21T00:35:25Z", projects: ["Gnosis", "Rising"] });
+  p.world.TIPS = TIP_LIST; p.run("renderBand()");
+  check(age.textContent === "scored 1h ago" && score.textContent === "90/100", "the age of the score is on screen, in a node of its own (" + age.textContent + "; " + score.textContent + ")");
+  check(score.title === "weighted portfolio score from the latest weekly rollup, over the 2 projects it scored, 1h ago" && age.title === score.title, "and the score's title names it, its projects, and its age (" + score.title + ")");
+  check(/<div class="band-h" id="band-health"><\/div><div class="band-age" id="band-age"><\/div>/.test(html), "the two stand side by side");
   const acts = p.w.nodes["band-actions"], nums = p.w.nodes["band-nums"], risk = p.w.nodes["band-risk"];
   const rows = [...acts.kids], numbers = [...nums.kids], more = risk.kids[0];
   check(rows.length === 2 && numbers.length === 2 && more, "the band draws its rows, its numbers, and its rollup link (" + rows.length + ", " + numbers.length + ")");
@@ -1032,7 +1041,7 @@ await group("the scan line", () => {
 // 37. A radar value never prints on its project's name.
 await group("radar values", () => {
   const listed = /var PROJECTS = (\[[\s\S]*?\n  \]);/.exec(html);
-  const p = makeWorld("2026-12-23T18:00:00Z", { PROJECTS: vm.runInNewContext(listed[1]), FILTER: "ALL", REDUCED: true, VERDICT_APPROX: {}, inFilter: () => true });
+  const p = makeWorld("2026-12-23T18:00:00Z", { PROJECTS: vm.runInNewContext(listed[1]), FILTER: "ALL", REDUCED: true, VERDICT_APPROX: {}, inFilter: () => true, stoppedWords: () => "", reviewWords: () => "" });
   p.world.svgEl = (tag, attrs) => { const n = p.world.el(tag, attrs); Object.defineProperty(n, "lastChild", { get: () => n.kids[n.kids.length - 1] || null }); return n; };
   for (const name of ["nameSwatch", "radarVals", "valueOnName", "radarFocus", "radarSvg"]) p.run(fnText(name));
   const tags = p.world.PROJECTS.map((x) => x.tag);
@@ -1081,7 +1090,6 @@ await group("cache share", () => {
 });
 
 // The board's own functions over a small feed: Gnosis is open, Guardian's daily rows are withheld.
-const TIP_LIST = vm.runInNewContext("(" + /var TIPS = (\{[\s\S]*?\n  \});/.exec(html)[1] + ")");
 const boardOf = (statuses, extra = {}) => {
   const rows = (cost) => Array.from({ length: 14 }, (_, i) => ({ d: daysBack("2026-12-23", i), input: 1000, cacheRead: 7000, cacheWrite: 2000, costUSD: cost }));
   const p = makeWorld("2026-12-23T18:00:00Z", {
@@ -1097,7 +1105,7 @@ const boardOf = (statuses, extra = {}) => {
   p.world.sparkSvg = () => { p.world.sparks++; return new Node("svg"); };
   for (const name of ["day-key", "burn-rate", "probe-age", "backlog-words", "milestone-words"]) p.run(cut(name));
   for (const name of ["activatable", "totalIn", "totalTok", "fmtTok", "fmtUSD", "fmtCount", "countUp", "inFilter", "isWithheld", "byDayFor", "backfillFor", "queuedFor", "queuePrivate", "waitingFor", "closedFor", "auditOf", "auditFor", "ageDays", "oldestOpenOf", "oldestOpenFor", "staleFor",
-    "gatesOf", "backlogCountOf", "deferredCountFor", "stalledSince", "verText", "verdictColor", "completionColor", "listRowHead", "arcGauge", "keyRow", "coreMetric", "coreRows", "coreUnit", "nameSwatch", "spotlightRow", "renderTotals", "openStats", "openCoreBig", "openRadarBig", "buildListRow", "buildInner"]) p.run(fnText(name));
+    "gatesOf", "backlogCountOf", "deferredCountFor", "stalledSince", "stoppedWords", "reviewWords", "meanTip", "withheldIds", "privateNote", "dayPending", "dayWord", "frozenOn", "shortDay", "frozenTag", "frozenNote", "verText", "verdictColor", "completionColor", "listRowHead", "arcGauge", "keyRow", "coreMetric", "coreRows", "coreUnit", "nameSwatch", "spotlightRow", "renderTotals", "openStats", "openCoreBig", "openRadarBig", "buildListRow", "buildInner"]) p.run(fnText(name));
   p.world.buildFlow = () => new Node("div"); p.world.radarSvg = () => ({ svg: new Node("svg") });
   return p;
 };
@@ -1159,8 +1167,8 @@ await group("counts in the stats view", () => {
   const p = boardOf({ Gnosis: { barRaise: { actionsOpen: 1, actionsClosed: 2104 } } });
   p.world.LAST.usage.projects.Gnosis.sessions = 18963;
   const all = statsOf(p, "ALL"), one = statsOf(p, "Guardian");
-  check(all["sessions logged"] === "18,966" && all["findings closed"] === "2,104", "a count past 999 has its comma (" + all["sessions logged"] + ", " + all["findings closed"] + ")");
-  check(one["sessions logged"] === "3" && all["review actions open"] === "1", "a small count is as it was (" + one["sessions logged"] + ", " + all["review actions open"] + ")");
+  check(all["transcripts logged"] === "18,966" && all["findings closed"] === "2,104", "a count past 999 has its comma (" + all["transcripts logged"] + ", " + all["findings closed"] + ")");
+  check(one["transcripts logged"] === "3" && all["review actions open"] === "1", "a small count is as it was (" + one["transcripts logged"] + ", " + all["review actions open"] + ")");
   for (const [n, want] of [[999, "999"], [999.6, "1,000"], [1234567, "1,234,567"], [0, "0"], [null, "0"], [NaN, "0"]])
     check(p.run("fmtCount(" + n + ")") === want, n + " prints " + want + " (" + p.run("fmtCount(" + n + ")") + ")");
   check(!/String\(Math\.round\(n\)\)/.test(fnText("openStats")), "no cell of the stats view prints a count its own way");
@@ -1183,6 +1191,81 @@ await group("room in the stats row", () => {
 const cardOf = (p, id) => { p.world.SEL = p.world.CYCLE.indexOf(id); return p.run("buildInner()"); };
 const chipOf = (card, key) => card.querySelectorAll(".chip").find((c) => c.kids[0] && c.kids[0].className === "k" && c.kids[0].textContent === key);
 const today = daysBack("2026-12-23", 0);
+
+// The collector holds a withheld project's all-time total for a month and stamps the day it was
+// moved. The page printed it as the figure of now, and said it still counted every day.
+await group("a held all-time total", () => {
+  const p = boardOf({}), projects = p.world.LAST.usage.projects;
+  p.world.LAST.usage.dailyCurvesWithheld = ["Guardian", "Rising"];
+  projects.Rising = { sessions: 1, daily: [], allTime: { input: 100, costUSD: 1 } }; // no stamp
+  projects.Guardian.asOf = "2026-11-30";
+  const tiles = (id) => { p.world.FILTER = id; p.run("renderTotals(LAST.usage, LAST.statuses)"); return p.world.TOT.slice(3, 5).map((c) => c.l.textContent + ": " + c.n.parentNode.title); };
+  const [tok, cost] = tiles("Guardian");
+  check(/^all-time to Nov 30 \(Guardian\): /.test(tok) && /^all-time cost to Nov 30 \(Guardian\): /.test(cost), "its two tiles say the day they count to (" + tok + "; " + cost + ")");
+  check(tiles("ALL").every((t) => /^all-time( cost)?: .*; counted only to the date shown: Guardian 2026-11-30 · click/.test(t)), "all projects' titles name it and its day, and keep their labels (" + tiles("ALL") + ")");
+  check(tiles("Rising").every((t) => /^all-time( cost)? \(Rising\): /.test(t) && !/counted only/.test(t)), "one with no stamp says nothing of a day (" + tiles("Rising") + ")");
+  check(tiles("Gnosis").every((t) => /^all-time( cost)? \(Gnosis\): /.test(t) && !/counted only/.test(t)), "nor does an open one (" + tiles("Gnosis") + ")");
+  const card = (id) => cardOf(p, id).querySelector(".list-sub").textContent, word = (id) => cardOf(p, id).querySelector(".usage-line").querySelector("b").title;
+  check(/The all-time total above counts every day to Nov 30\.$/.test(card("Guardian")) && /all-time total counts them to 2026-11-30$/.test(word("Guardian")), "its card says the same twice (" + card("Guardian") + "; " + word("Guardian") + ")");
+  check(/still counts every day\.$/.test(card("Rising")) && /still counts them$/.test(word("Rising")), "and one with no stamp keeps its sentence (" + card("Rising") + ")");
+  const mine = statsOf(p, "Guardian");
+  check(/^\$50\.00/.test(mine["all-time cost to Nov 30"]) && /^700\.0k/.test(mine["all-time tokens to Nov 30"]), "the stats view carries the day too (" + JSON.stringify(mine) + ")");
+  statsOf(p, "ALL");
+  check(p.world.shown.all().filter((n) => /; counted only to the date shown: Guardian 2026-11-30$/.test(n.title)).length === 2, "and all projects' two cells there name it in their titles");
+});
+
+// From midnight Central to the first collection the feed holds nothing for today. The board printed
+// 0 tokens, $0.00, and a fall of 100 percent.
+await group("a day not collected yet", () => {
+  const p = boardOf({ Gnosis: { completion: { pct: 55 } } });
+  p.run(fnText("buildMsub")); p.run(fnText("updateGhost")); p.run(cut("chart-words"));
+  const tiles = (id) => { p.world.FILTER = id; p.run("renderTotals(LAST.usage, LAST.statuses)"); return [0, 1, 2, 5].map((i) => p.world.TOT[i].n.textContent).join(); };
+  const before = tiles("ALL");
+  check(/^10\.0ktok,\$3\.00est,.*0%,\$300\.00\/1M$/.test(before), "a collected day has its figures (" + before + ")");
+  p.w.now = Date.parse("2026-12-24T06:10:00Z"); // ten past midnight, over a feed made the noon before
+  check(tiles("ALL") === "--,--,--,--" && tiles("Gnosis") === "--,--,--,--", "past midnight the four day tiles print two hyphens (" + tiles("ALL") + ")");
+  check(/today not collected yet$/.test(p.world.document.title), "the tab title says why (" + p.world.document.title + ")");
+  check(tiles("Guardian") === "private,private,private,private", "a withheld project is still private (" + tiles("Guardian") + ")");
+  tiles("ALL");
+  check(/^1\.20M/.test(p.world.TOT[3].n.textContent), "the all-time tile keeps its figure (" + p.world.TOT[3].n.textContent + ")");
+  const all = statsOf(p, "ALL");
+  check(["tokens today", "cost today", "vs past week", "burn rate today"].every((n) => all[n] === "--"), "the stats view prints them for the day (" + JSON.stringify(all) + ")");
+  check(all["tokens this week"] === "60.0ktok" && all["cost this week"] === "$18.00est" && all.sparks === 2, "and keeps the week, which has six days in it already");
+  const bar = p.world.shown.querySelectorAll(".meterrow").filter((n) => /^2026-/.test(n.title)).slice(0, 2).map((n) => n.title + " " + n.querySelector(".mval").textContent);
+  check(bar.join("; ") === "2026-12-24 · not collected yet --; 2026-12-23 · 10.0k tok 10.0k", "today's bar says it, and yesterday's keeps its figure (" + bar.join("; ") + ")");
+  const card = (id) => cardOf(p, id), top = (id) => card(id).querySelector(".usage-line").textContent;
+  check(/^today -- \/ all-time /.test(top("ALL")) && /^today -- \/ all-time /.test(top("Gnosis")) && /^today private \/ /.test(top("Guardian")), "the card's line agrees (" + top("ALL") + "; " + top("Guardian") + ")");
+  check(card("Gnosis").querySelector(".pdot").title === "today is not collected yet", "its dot does not call the project quiet");
+  check(p.run("buildMsub('Gnosis')").textContent === "today -- · 55% done", "so does the strip (" + p.run("buildMsub('Gnosis')").textContent + ")");
+  check(p.run("stripLabel({ displayName: 'Gnosis' }, false, null, 55)") === "Gnosis, today not collected yet, 55% complete", "whose spoken label says it in words");
+  const side = { g: new Node("div"), dot: new Node("i"), nm: new Node("b"), tk: new Node("b"), dir: 1 };
+  p.world.side = side; p.run("updateGhost(side, 2)");
+  check(side.tk.textContent === "-- today · 55%", "and the card beside the wheel (" + side.tk.textContent + ")");
+  p.world.FILTER = "ALL"; p.run("openCoreBig()");
+  check(/today is not collected yet/.test(p.world.shown.textContent) && !/burned/.test(p.world.shown.textContent), "the enlarged core does not say nothing was burned");
+  p.world.LAST.usage.generatedAt = "2026-12-24T06:05:00Z";
+  check(tiles("ALL") === "0tok,$0.00est,\u25bc 100%,$0.00/1M", "a feed made after midnight with no use in it is a true zero (" + tiles("ALL") + ")");
+});
+
+// Nothing audits a paused or retired project, so its last findings could never leave the band.
+await group("audits that still run", () => {
+  const audited = (low, medium, day) => ({ audit: { latestReportAt: day + "T06:14:37Z", findings: { critical: 0, high: 0, medium, low } }, barRaise: { actionsOpen: 0, actionsClosed: 1 } });
+  const p = boardOf({ Gnosis: audited(1, 0, "2026-12-23"), Everything: { ...audited(0, 2, "2026-09-22"), paused: { since: "2026-09-22" } }, Rising: audited(4, 0, "2026-08-31") });
+  p.world.PROJECTS.find((x) => x.id === "Rising").retired = "2026-08-31";
+  const total = (id) => p.run("(auditFor('" + id + "') || {}).total");
+  check(total("ALL") === 1, "all projects count the running one's findings alone (" + total("ALL") + ")");
+  check(total("Everything") === 2 && total("Rising") === 4 && total("Gnosis") === 1, "each project's own view keeps its count");
+  check(/ \+ 1 audit$/.test(chipOf(cardOf(p, "ALL"), "found").textContent) && statsOf(p, "ALL")["nightly audit findings"] === "1", "the found chip and the stats view agree (" + chipOf(cardOf(p, "ALL"), "found").textContent + ")");
+  p.run(cut("focus-keep")); p.run(cut("band")); p.world.FILTER = "ALL"; p.run("bandNums()");
+  const num = p.world.$("band-nums").kids.find((n) => /audit$/.test(n.textContent));
+  check(num.textContent === "1audit" && num.querySelector(".bn-v").style.color === "#00d68f" && /paused and retired projects are not counted/.test(num.title), "so does the band, whose title says who is left out (" + num.textContent + ", " + num.title + ")");
+  p.run(fnText("findingAges")); p.run(fnText("sevColor"));
+  const row = (id) => { p.world.s = p.world.LAST.statuses[id]; p.world.who = p.world.metaFor(id); return p.run("buildListRow('found', who, s)").textContent; };
+  check(/2 medium, 0 low \(paused since 2026-09-22, last audited 2026-09-22\)/.test(row("Everything")) && /4 low \(retired 2026-08-31, last audited 2026-08-31\)/.test(row("Rising")), "a stopped project's row in the list gives the day of its last audit (" + row("Everything") + "; " + row("Rising") + ")");
+  check(/1 low(?! \()/.test(row("Gnosis")), "a running one's does not (" + row("Gnosis") + ")");
+  p.world.LAST.statuses = { Rising: audited(4, 0, "2026-08-31") };
+  check(p.run("auditFor('ALL')") === null, "with none still audited, all projects have no count");
+});
 
 // 42. The recycled gauge counts cache writes on both cards.
 await group("the recycled gauge", () => {
@@ -1245,6 +1328,18 @@ await group("the radar summary", () => {
   check(card.includes("6actions open") && chips.includes("6 actions open") && chips.includes("3 working") && chips.includes("mean 70% complete"), "so do the open actions, the verdicts and the mean complete");
   const names = p.world.shown.querySelector(".keyrows").textContent;
   check(/Gnosis/.test(names) && !/Everything/.test(names), "the rows still leave this site out");
+
+  // A project that stopped keeps its place in the averages and loses its place in the verdict counts.
+  const over = boardOf({ Everything: st(99, 5, 100), Gnosis: { ...st(80, 1, 50), barRaise: { health: 80, verdict: "needs-attention" }, paused: { since: "2026-09-20" } }, Rising: { ...st(70, 0, 60), barRaise: { health: 70, verdict: "needs-attention" } } });
+  over.world.PROJECTS.find((x) => x.id === "Rising").retired = "2026-10-12";
+  over.run("openRadarBig()");
+  const big = over.world.shown.querySelector(".gsummary").kids, small = cardOf(over, "ALL"), few = small.querySelector(".chips").kids;
+  const counts = (list) => list.map((n) => n.textContent).filter((t) => /^\d+ (working|needs-attention|paused or retired)$/.test(t)).join();
+  check(counts(big) === "1 working,2 paused or retired" && counts(few) === counts(big), "both panels count the verdicts of the running projects and how many are left out (" + counts(big) + "; " + counts(few) + ")");
+  check([...big, ...few].filter((n) => /paused or retired$/.test(n.textContent)).every((n) => n.className === "chip" && /not in the counts/.test(n.title)), "that count is a plain chip that says why");
+  const tips = [...big, ...small.querySelectorAll(".gauge")].filter((n) => /mean/.test(n.textContent)).map((n) => n.title);
+  check(tips.join("; ") === ["completion", "health", "completion", "health"].map((w) => "average " + w + " of all 3 projects with a score, paused and retired included").join("; "), "the averages still take in all three, and say so (" + tips.join("; ") + ")");
+  check(/health 80 · paused since 2026-09-20/.test(over.world.shown.querySelector(".keyrows").textContent) && /health 70 · retired 2026-10-12/.test(over.world.shown.querySelector(".keyrows").textContent), "each row of the enlarged radar says who stopped, and when");
 });
 
 // 47. The cost chart's sums are dollars.
@@ -1258,6 +1353,17 @@ await group("cost sums", () => {
   check(cost.sums.textContent === "7d $23.00 · 30d $44.00" && /dollars/.test(cost.sums.title), "the cost view prints dollars, estimates included (" + cost.sums.textContent + ", " + cost.sums.title + ")");
   check(/7 days \$23\.00, 30 days \$44\.00/.test(cost.label), "and its label says them (" + cost.label + ")");
   check(/^7d 70\.5k · 30d 140\.5k$/.test(flow.sums.textContent) && /token/.test(flow.sums.title), "the token view keeps its counts (" + flow.sums.textContent + ")");
+  // The sums over every project leave out the ones whose daily rows are private, and say so.
+  const every = (view) => { p.world.VIEW = view; const f = p.run("buildFlow('ALL', byDayFor('ALL'))"); return { sums: f.querySelector(".axis-note").kids[0], label: f.querySelector("svg").getAttribute("aria-label") }; };
+  for (const view of ["flow", "cost", "cache"]) {
+    const all = every(view), mine = line(view);
+    check(/^7d \S+ · 30d \S+ · 1 private not counted$/.test(all.sums.textContent), "all projects' " + view + " sums count who is left out (" + all.sums.textContent + ")");
+    check([all.sums.title, all.label].every((t) => /; projects with private daily figures are not counted$/.test(t) && !/Guardian/.test(t)), "their title and their spoken label say it, and name nobody (" + all.sums.title + "; " + all.label + ")");
+    check(![mine.sums.textContent, mine.sums.title, mine.label].some((t) => /private/.test(t)), "one project's " + view + " chart says none of it (" + mine.sums.textContent + ")");
+  }
+  p.world.LAST.usage.dailyCurvesWithheld = [];
+  check(!/private/.test(every("flow").sums.textContent + every("flow").sums.title), "and with nobody withheld, neither do all projects");
+  p.world.LAST.usage.dailyCurvesWithheld = ["Guardian"];
   // a day under a dollar peaks at its own figure, never at the one dollar floor of the scale
   p.world.LAST.backfill = null;
   p.world.LAST.usage.projects.Gnosis.daily = [[0, 0.3, 0.4, 0.1], [1, 0.65, 0.2, 0.24]].map(([i, costUSD, gainUsd, ttlLossUsd]) => ({ d: daysBack(today, i), input: 1000, costUSD, cacheEff: { gainUsd, ttlLossUsd } }));
@@ -1278,6 +1384,10 @@ await group("the health view's peak", () => {
   };
   const none = Array(30).fill(0);
   check(peak(none) === "peak 0 open; peak 0 open", "thirty days with none open peak at 0 (" + peak(none) + ")");
+  p.world.PROJECTS.find((x) => x.id === "Rising").retired = "2026-10-12";
+  p.world.LAST.trend = { rows: [{ d: "2026-12-23", projects: { Gnosis: { open: 0, audit: 2 }, Rising: { open: 0, audit: 3 } } }] };
+  const audits = (id) => p.run("buildHealth('" + id + "')").querySelector(".axis-note").kids[0].textContent;
+  check(audits("ALL") === "0 open · 2 from the nightly audit" && audits("Rising") === "0 open · 3 from the nightly audit", "all projects leave out a retired project's last audit, and its own view keeps it (" + audits("ALL") + "; " + audits("Rising") + ")");
   check(peak([...none.slice(1), 3]) === "peak 3 open; peak 3 open", "one day with three peaks at 3 (" + peak([...none.slice(1), 3]) + ")");
 });
 
@@ -1302,6 +1412,13 @@ await group("the core's centre", () => {
     p.run("renderCore(LAST.usage)"); check(centre() === "private", "and on a full draw (" + centre() + ")");
     p.pick("ALL"); check(centre() === number, "and all projects brings the number back (" + centre() + ")");
   }
+  // a feed made the evening before holds nothing for today
+  p.world.VIEW = "flow"; p.world.LAST.usage.generatedAt = "2026-12-23T05:50:00Z";
+  const rowOf = (id) => p.world.$("core-legend").kids.find((n) => n.getAttribute("data-id") === id).textContent;
+  p.pick("ALL"); check(centre() === "--" && rowOf("Gnosis") === "Gnosis --" && rowOf("Guardian") === "Guardian private", "a day not collected yet is two hyphens in the centre and the legend (" + centre() + "; " + rowOf("Gnosis") + ")");
+  p.world.VIEW = "health"; p.pick("ALL");
+  check(centre() === "13" && rowOf("Gnosis") === "Gnosis 9 \u00b7 69%", "and the findings view, which counts no day, keeps its figures (" + centre() + "; " + rowOf("Gnosis") + ")");
+  p.world.LAST.usage.generatedAt = "2026-12-23T17:00:00Z";
   p.world.VIEW = "health";
   p.pick("Guardian"); check(centre() === "4", "the health view still counts its open findings (" + centre() + ")");
   // a count still running when the wheel turns must not write over the word
@@ -1338,12 +1455,42 @@ await group("the radar and the lens grid follow the wheel", () => {
   check(p.world.$("radar").kids[0] === drawing, "and the radar is never drawn again");
 });
 
+await group("stopped projects on the radar and the lens grids", () => {
+  const seen = (day) => { const r = reviewed(1, 0); r.barRaise.latestReportAt = day + "T18:00:00Z"; return r; };
+  const p = chromeOf({ Gnosis: seen("2026-12-20"), Guardian: { ...seen("2026-09-20"), paused: { since: "2026-09-22" } }, Rising: seen("2026-08-14") });
+  p.world.PROJECTS.find((x) => x.id === "Rising").retired = "2026-08-31";
+  p.run("renderRadar(LAST.statuses)");
+  const dots = p.world.$("radar").kids[0].kids.filter((n) => n.tag === "circle"), key = () => p.world.$("radar-legend").kids.map((n) => n.textContent).join();
+  const words = [", reviewed 2026-12-20", ", paused since 2026-09-22, reviewed 2026-09-20", ", retired 2026-08-31, reviewed 2026-08-14"];
+  check(dots.map((n) => n.textContent).join("; ") === ["Gnosis", "Guardian", "Rising"].map((id, i) => id + " 50% complete, health 80" + words[i]).join("; "), "each dot's title says when its project was reviewed, and when it stopped (" + dots.map((n) => n.textContent).join("; ") + ")");
+  check(dots.map((n) => (n.getAttribute("fill") === "#fff" ? "full" : n.getAttribute("fill") + " in " + n.getAttribute("stroke"))).join() === "full,var(--ink-1) in #fff,var(--ink-1) in #fff", "the stopped ones are hollow");
+  check(key() === "complete,review health,hollow: paused or retired", "and the legend says what hollow means (" + key() + ")");
+  p.run("renderLensGrid()");
+  check(p.world.$("lensgrid").querySelectorAll(".lg-lab").map((n) => n.title).join("; ") === ["Gnosis", "Guardian", "Rising"].map((id, i) => id + words[i]).join("; "), "the lens grid's rows say the same");
+  for (const name of ["swatch", "tensionsOf", "openLensBig"]) p.run(fnText(name));
+  p.run("openLensBig()");
+  check(p.world.shown.querySelectorAll(".lg-lab").map((n) => n.title).join("; ") === ["Gnosis", "Guardian", "Rising"].map((id, i) => id + words[i]).join("; "), "and so do the enlarged one's");
+  p.world.LAST.statuses = { Gnosis: seen("2026-12-20") }; p.world.PROJECTS = p.world.PROJECTS.filter((x) => x.id === "Gnosis"); p.run("renderRadar(LAST.statuses)");
+  check(key() === "complete,review health", "with every project running, no dot is hollow and the legend has no such entry (" + key() + ")");
+});
+
 // 49. A withheld project's card and its place in the strip say private, not zero and not quiet.
 await group("private on the card", () => {
   const p = boardOf({ Gnosis: { completion: { pct: 55 } } });
   p.run(fnText("buildMsub"));
   const line = (id) => p.run("buildMsub('" + id + "')").textContent, dot = (id) => cardOf(p, id).querySelector(".pdot").title;
   check(line("Guardian") === "today private", "the strip card says private (" + line("Guardian") + ")");
+  Object.assign(p.world, { CYCLE: ["Gnosis", "Guardian", "ALL"], STRIP: null, stripIsGrid: () => true, setMiniCenter() {}, stripStops() {} });
+  for (const name of ["smoothPath", "stripLabel", "renderStrip"]) p.run(fnText(name));
+  p.run("renderStrip()");
+  const drawing = (id) => p.world.STRIP[id].svg, spoken = (id) => p.world.STRIP[id].node.getAttribute("aria-label"), head = (id) => p.world.STRIP[id].node.querySelector(".mtok");
+  check(drawing("Guardian").kids.map((n) => n.tag).join() === "title" && drawing("Guardian").textContent === "daily figures withheld from the public feed", "a withheld project's strip card draws no line, and its title says why (" + drawing("Guardian").innerHTML + ")");
+  check(p.world.STRIP.Guardian.node.contains(drawing("Guardian")), "the empty drawing keeps its place in the card");
+  check(drawing("Gnosis").querySelectorAll("path").length === 1 && drawing("Gnosis").textContent === TIP_LIST.spark && drawing("ALL").querySelectorAll("path").length === 1, "an open project's card and all projects' keep their line");
+  check(head("ALL").title === "tokens burned today; projects with private daily figures are not counted" && head("Gnosis").title === "tokens burned today", "all projects' figure says who is not in it (" + head("ALL").title + ")");
+  const usage = (id) => cardOf(p, id).querySelector(".usage-line").title;
+  p.world.CYCLE = ["ALL", "Everything", "Gnosis", "Guardian", "Rising"];
+  check(/; projects with private daily figures are not counted$/.test(usage("ALL")) && !/private/.test(usage("Gnosis")), "so does the line under all projects' name (" + usage("ALL") + ")");
   check(line("Gnosis") === "today $3.00 · 55% done", "an open project keeps its cost (" + line("Gnosis") + ")");
   check(dot("Guardian") === "daily figures withheld from the public feed", "the card's dot does not call it quiet (" + dot("Guardian") + ")");
   check(dot("Gnosis") === "tokens burned today: active" && dot("Rising") === "no tokens today: quiet" && dot("ALL") === "tokens burned today: active", "the other dots keep their words");

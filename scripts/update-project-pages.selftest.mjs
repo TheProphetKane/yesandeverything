@@ -318,6 +318,34 @@ try {
     }, seed);
   }
 
+  // The card's "tree clean" was a constant once, so it could never say dirty. The status folder of
+  // a test run sits inside the scratch repository, so git is told to pass over it.
+  const committed = (then) => (commit, git) => {
+    writeFileSync(join(git("rev-parse", "--absolute-git-dir").stdout.trim(), "info", "exclude"), "out/\n");
+    const repo = git("rev-parse", "--show-toplevel").stdout.trim();
+    mkdirSync(join(repo, "status", "data"), { recursive: true });
+    writeFileSync(join(repo, "status", "data", "Everything.json"), "{}\n");
+    git("add", "-A");
+    const hand = commit("a.txt", "Pages: hand commit A");
+    then(repo, git);
+    return hand;
+  };
+  for (const [what, then, want] of [
+    ["nothing changed", () => {}, true],
+    ["only its own public copy rewritten", (repo) => writeFileSync(join(repo, "status", "data", "Everything.json"), "{ }\n"), true],
+    ["nothing changed, where git prints a warning", (repo, git) => git("config", "core.fsmonitor", ".git/no-such-hook"), true],
+    ["a changed tracked file", (repo) => writeFileSync(join(repo, "a.txt"), "changed\n"), false],
+    ["a new file nobody committed", (repo) => writeFileSync(join(repo, "new.txt"), "new\n"), false],
+  ]) {
+    writerCase(`a tree with ${what}`, stockList, committed(then), ({ run, doc, git, why }) => {
+      ok(run.status === 0 && doc && doc.workTreeClean === want, `the card reads ${want ? "clean" : "dirty"} for a tree with ${what}`,
+        `${why}, workTreeClean ${doc && doc.workTreeClean}, git says ${JSON.stringify(git("status", "--porcelain").stdout)}`);
+    });
+  }
+  writerCase("an index git cannot read", stockList, committed((repo) => writeFileSync(join(repo, ".git", "index"), "damaged")), ({ run, doc, why }) => {
+    ok(run.status !== 0 && doc === null, "the writer stops, and writes nothing, when git cannot read the tree", why);
+  });
+
   // A history with no hand commit at all: the writer stops the release rather than write an
   // empty version over Everything's status, and the audit's rule exits 1.
   writerCase("no hand commit", stockList, (commit) => {

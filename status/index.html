@@ -176,6 +176,7 @@
   .card .meta-row .k { color: var(--fg-3); margin-right: 4px; }
   .card .meta-row .v { color: var(--fg-1); }
   .card .meta-row .why { overflow-wrap: anywhere; }
+  .card .meta-row .asof { color: var(--fg-3); font-size: 11px; }
   .card .meta-row .v.bad { color: var(--bad); }
   .card .meta-row .v.ok { color: var(--accent); }
   .card .meta-row .v.warn { color: var(--warn); }
@@ -232,9 +233,11 @@
     border-radius: 1px 1px 0 0;
     background: var(--ink-4);
   }
-  .card .panel.bar-raise .lens-bars .bar.top { background: var(--accent); }
-  .card .panel.bar-raise .lens-bars .bar.mid { background: var(--amber); }
-  .card .panel.bar-raise .lens-bars .bar.low { background: var(--bad); }
+  .card .panel.bar-raise .lens-bars .bar.top { background: #00d68f; }
+  .card .panel.bar-raise .lens-bars .bar.high { background: #5fd6ff; }
+  .card .panel.bar-raise .lens-bars .bar.mid { background: #cc8400; }
+  .card .panel.bar-raise .lens-bars .bar.low { background: #cc5500; }
+  .card .panel.bar-raise .lens-bars .bar.bottom { background: #ff5b6e; }
 
   .card .panel.bar-raise .lens-scores { margin-top: 6px; font-size: 11px; color: var(--fg-2); }
   .card .panel.bar-raise .lens-scores summary { cursor: pointer; }
@@ -410,6 +413,15 @@
     if (isNaN(d)) return iso;
     return CENTRAL_DAY.format(d);
   }
+  var CENTRAL_TIME = new Intl.DateTimeFormat("en-GB", { timeZone: "America/Chicago", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+  // The Central time of a moment on the given Central day, or null for any other value.
+  function fmtTimeOn(day, iso) {
+    var d = iso ? new Date(iso) : null;
+    return d && !isNaN(d) && CENTRAL_DAY.format(d) === day ? CENTRAL_TIME.format(d) : null;
+  }
+  // The dashboard's scale and colours for a lens score, the one with a printed key: lensColor in
+  // dashboard/index.html. Change both together: scripts/status-page.selftest.mjs compares them.
+  function lensClass(v) { return v >= 80 ? "top" : v >= 65 ? "high" : v >= 50 ? "mid" : v >= 35 ? "low" : "bottom"; }
   // Everything's version is a commit hash, so only a dotted number takes the v.
   function fmtVersion(v) { return (/^\d+\./.test(v) ? "v" : "") + v; }
   // A milestone label opens with the milestone and may go on to a note for whoever keeps the
@@ -487,7 +499,8 @@
     head.appendChild(pillBox);
     card.appendChild(head);
 
-    // Meta row: stale reason, milestone, work-tree, work-queue
+    // Meta row: stale reason, milestone, work-tree, credential, tokens today. The queue
+    // count stays off: a queued row can mirror a review finding, and the actions line counts those.
     var metaRow = el("div", { className: "meta-row" });
     // A card stale only by this page's own clock has no reason and keeps the bare pill.
     if (stale && data.stale === true && typeof data.staleReason === "string" && data.staleReason.trim()) {
@@ -522,15 +535,6 @@
       if (why) au.appendChild(el("span", { className: "why", text: " " + why.trim() }));
       metaRow.appendChild(au);
     }
-    if (data.workQueueDepth !== undefined && data.workQueueDepth !== null) {
-      var wq = el("div");
-      wq.appendChild(el("span", { className: "k", text: "queue" }));
-      wq.appendChild(el("span", {
-        className: "v" + (data.workQueueDepth > 10 ? " warn" : ""),
-        text: String(data.workQueueDepth)
-      }));
-      metaRow.appendChild(wq);
-    }
     if (USAGE && USAGE.projects && USAGE.projects[proj.id]) {
       var todayIso = CENTRAL_DAY.format(new Date());
       var tt = 0;
@@ -547,10 +551,13 @@
       } else {
         tt += allTok(u);
       }
+      // The file moves only when the sync commits it, hours apart, so the count carries its time.
+      var upTo = fmtTimeOn(todayIso, USAGE.generatedAt);
       var tk = el("div");
-      tk.setAttribute("title", "tokens burned on this project today");
+      tk.setAttribute("title", "tokens burned on this project today" + (upTo ? ", counted up to " + upTo + " Central time" : ""));
       tk.appendChild(el("span", { className: "k", text: "tokens today" }));
       tk.appendChild(el("span", { className: "v", text: tt >= 1e6 ? (tt / 1e6).toFixed(2) + "M" : tt >= 1e3 ? (tt / 1e3).toFixed(1) + "k" : String(tt) }));
+      if (upTo) tk.appendChild(el("span", { className: "asof", text: " as of " + upTo }));
       metaRow.appendChild(tk);
     }
     if (metaRow.children.length) card.appendChild(metaRow);
@@ -599,9 +606,14 @@
       if (data.barRaise.latestReportAt) body.appendChild(el("span", { className: "when", text: fmtAgo(data.barRaise.latestReportAt) }));
       brPanel.appendChild(body);
       // A withheld finding starts with REDACTED. The dashboard skips that line too.
-      if (data.barRaise.topFinding && !/^REDACTED\b/.test(data.barRaise.topFinding)) brPanel.appendChild(el("div", { className: "top-finding", text: data.barRaise.topFinding }));
+      if (data.barRaise.topFinding && !/^REDACTED\b/.test(data.barRaise.topFinding)) {
+        // Written once on review day, while the count under it moves with every fix. A paused or
+        // retired project's line is about the pause, so it takes no review day.
+        var reviewed = !retired && !stalled && fmtDate(data.barRaise.latestReportAt);
+        brPanel.appendChild(el("div", { className: "top-finding", text: (reviewed ? "Review of " + reviewed + ": " : "") + data.barRaise.topFinding }));
+      }
       if (data.barRaise.actionsOpen != null) {
-        var actionLine = data.barRaise.actionsOpen + " actions open / " + (data.barRaise.actionsClosed || 0) + " closed";
+        var actionLine = "now " + data.barRaise.actionsOpen + " actions open / " + (data.barRaise.actionsClosed || 0) + " closed";
         var chronic = (data.barRaise.openFindings || []).filter(function (f) { return f && f.runsOpen >= 5; }).length;
         if (chronic) actionLine += " / " + chronic + " chronic";
         brPanel.appendChild(el("div", { className: "body", text: actionLine }));
@@ -617,8 +629,7 @@
         Object.keys(scores).forEach(function (k) {
           var s = Number(scores[k]);
           if (!isFinite(s)) return;
-          var cls = s >= 80 ? "top" : (s >= 65 ? "mid" : "low");
-          var bar = el("div", { className: "bar " + cls, title: k + ": " + s });
+          var bar = el("div", { className: "bar " + lensClass(s), title: k + ": " + s });
           bar.style.height = Math.max(2, Math.round(s * 0.26)) + "px";
           bars.appendChild(bar);
           list.appendChild(el("li", { text: k + ": " + s }));

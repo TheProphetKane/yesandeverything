@@ -100,6 +100,77 @@ for (const [what, seed] of [
   }
 }
 
+// Yesterday's row: a card published after a day's last run belongs to that day. The checkout is a
+// shallow clone, as the workflow's is, deepened by the workflow's own fetch step.
+{
+  const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.toUpperCase().startsWith("GIT_")));
+  const yml = readFileSync(join(HERE, "..", ".github", "workflows", "sync-dashboard-data.yml"), "utf8");
+  const fetch = (yml.match(/run: git (fetch .*--shallow-since=.*)/) || [, ""])[1].trim();
+  ok(fetch !== "" && yml.indexOf("run: git " + fetch) < yml.indexOf("run: python3 scripts/health-trend.py"), "the workflow fetches some history before the health row is written");
+  // The two days, taken from the script's own clock.
+  const clock = spawnSync("python", ["-c", `
+from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
+now = datetime.now(ZoneInfo("America/Chicago"))
+print(now.date(), *[(now.date() - timedelta(days=n)) for n in (1, 2)], now.replace(hour=0, minute=0, second=0, microsecond=0).isoformat())
+`], { encoding: "utf8" }).stdout.trim().split(" ");
+  const [today, yesterday, before, midnight] = clock;
+  // Seconds from the start of today, Central. The hour the clocks change by cannot move these across a midnight.
+  const at = (seconds) => `@${Math.floor(Date.parse(midnight) / 1000) + seconds} +0000`;
+
+  // cards: [seconds from the start of today, the cards as they stood]. deepen: run the workflow's fetch.
+  const settle = (cards, deepen, stored) => {
+    const dir = mkdtempSync(join(tmpdir(), "yae-health-day-"));
+    try {
+      const git = (cwd, args, when) => {
+        const r = spawnSync("git", ["-c", "core.autocrlf=false", "-c", "user.name=t", "-c", "user.email=t@example.com", ...args],
+          { cwd, env: when ? { ...env, GIT_AUTHOR_DATE: when, GIT_COMMITTER_DATE: when } : env, encoding: "utf8" });
+        if (r.status !== 0) throw new Error("git " + args.join(" ") + ": " + r.stderr);
+        return r.stdout.trim();
+      };
+      const main = join(dir, "main"), runner = join(dir, "runner");
+      for (const d of ["scripts", "status/data", "dashboard/data"]) mkdirSync(join(main, d), { recursive: true });
+      copyFileSync(join(HERE, "health-trend.py"), join(main, "scripts", "health-trend.py"));
+      writeFileSync(join(main, "dashboard/data/health-trend.json"), JSON.stringify({ rows: stored }));
+      git(main, ["init", "-q", "-b", "main"]);
+      for (const [when, state] of cards) {
+        for (const [id, text] of Object.entries(state)) writeFileSync(join(main, "status/data", id + ".json"), text);
+        git(main, ["add", "-A"]);
+        git(main, ["commit", "-q", "-m", "cards"], at(when));
+      }
+      git(dir, ["clone", "-q", "--depth", "1", "file://" + (process.platform === "win32" ? "/" : "") + main.replace(/\\/g, "/"), runner]);
+      if (deepen) git(runner, fetch.match(/(?:[^\s"]|"[^"]*")+/g).map((a) => a.replaceAll('"', "")));
+      const run = spawnSync("python", [join(runner, "scripts", "health-trend.py")], { env, encoding: "utf8" });
+      const rows = JSON.parse(readFileSync(join(runner, "dashboard/data/health-trend.json"), "utf8")).rows;
+      return { status: run.status, out: (run.stdout + run.stderr).trim(), day: (d) => (rows.find((r) => r.d === d) || {}).projects, count: rows.length };
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  };
+  const health = (n, extra) => JSON.stringify({ barRaise: { health: n, openFindings: [], ...extra } });
+  const HOUR = 3600;
+  const stored = [{ d: before, projects: { Alpha: { health: 10 } } }, { d: yesterday, projects: { Alpha: { health: 20 }, Beta: { health: 25 } } }];
+  const cards = [
+    [-20 * HOUR, { Alpha: health(20), Beta: health(25) }],
+    [-1 * HOUR, { Alpha: health(30, { openFindings: [{ firstSeen: before }] }), Beta: '{"barRaise": {"hea', Architecture: health(43) }],
+    [0, { Alpha: health(40), Beta: health(45) }],
+  ];
+  const late = settle(cards, true, stored);
+  const told = (r) => `exit ${r.status}, ${yesterday} ${JSON.stringify(r.day(yesterday))}: ${r.out}`;
+  ok(late.status === 0 && late.day(yesterday).Alpha.health === 30, "a card published after yesterday's last run is put into yesterday's row", told(late));
+  ok(late.day(yesterday).Alpha.oldestOpen === 1, "a finding's age in that row is measured on yesterday's date", told(late));
+  ok((late.day(yesterday).Beta || {}).health === 25 && /Beta\.json could not be read/.test(late.out), "a card that was damaged at the end of yesterday keeps the stored entry", told(late));
+  ok(!("Architecture" in late.day(yesterday)), "a private project's card gets no entry in yesterday's row", told(late));
+  ok(late.day(today).Alpha.health === 40 && late.day(before).Alpha.health === 10 && late.count === 3, "today's row reads today's card, and an older day is left alone", late.out);
+
+  const thin = settle(cards, false, stored);
+  ok(thin.status === 0 && JSON.stringify(thin.day(yesterday)) === JSON.stringify(stored[1].projects) && thin.out.includes(yesterday + ": git holds no"),
+    "with too little history yesterday's stored row stays as it was, and the run says so", told(thin));
+  ok(thin.day(today).Alpha.health === 40, "today's row is still written beside too little history", told(thin));
+  const none = settle(cards, true, stored.slice(0, 1));
+  ok(none.status === 0 && none.day(yesterday) === undefined && none.count === 2, "a day with no stored row is left to the backfill", told(none));
+}
+
 // One day, one age: the row is rewritten through the day, so the hour of the last run must not show.
 {
   const probe = `

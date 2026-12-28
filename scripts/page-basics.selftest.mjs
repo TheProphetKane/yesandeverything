@@ -283,9 +283,69 @@ for (const page of pages.filter((p) => /^projects\/[^/]+\/design\.html$/.test(p)
   if (/class="dec">\s*(?:\u00a7|&sect;|&#167;|&#xa7;)/i.test(read(page))) fail(page, "a locked decision types the section sign the stylesheet already draws");
 
 // The breadcrumb and footer links are small type, so padding makes them at least 24 pixels tall.
-for (const slug of ["apothecary", "brackish-rising", "gnosis", "here-be-hordes"])
+for (const slug of ["apothecary", "brackish-rising", "cattery", "chains", "gnosis", "here-be-hordes"])
   for (const page of [`projects/${slug}/index.html`, `projects/${slug}/design.html`])
     if (!read(page).includes(".crumb a,footer a{display:inline-block;padding:4px 0}")) fail(page, "the breadcrumb and footer links are under 24 pixels tall");
+
+for (const [page, selector] of [["terms/index.html", ".footer a"], ["sitemap/index.html", ".crumb a"]]) {
+  const rule = new RegExp("\\n\\s*\\" + selector + " \\{([^}]*)\\}").exec(read(page));
+  if (!rule || !/display:\s*inline-block/.test(rule[1]) || !/padding:\s*4px 0/.test(rule[1])) fail(page, "the " + selector + " links are under 24 pixels tall");
+}
+
+// The site map's badge says what a page's own head says: "not in search" exactly when it carries noindex.
+const siteMap = read("sitemap/index.html");
+const mapped = [...siteMap.matchAll(/<a class="path" href="([^"]+)">[^<]*<\/a>((?:<span class="badge[^"]*">[^<]*<\/span>)*)/g)];
+if (mapped.length < 10) fail("sitemap/index.html", "only " + mapped.length + " linked paths found, so this check reads the wrong rows");
+for (const [, path, badges] of mapped) {
+  const asked = /<meta[^>]+name="robots"[^>]*noindex/i.test(read(path.slice(1) + "index.html"));
+  if (badges.includes(">not in search<") !== asked) fail("sitemap/index.html", `${path} ${asked ? "carries noindex and has no" : "is open to search and has the"} "not in search" badge`);
+}
+refuse("sitemap/index.html", [">unlisted<", "Unlisted"], "the homepage links the pages that word was put on");
+const badgeSize = /\n\s*\.badge \{[^}]*font-size:\s*([\d.]+)px/.exec(siteMap);
+if (!badgeSize || Number(badgeSize[1]) < 11) fail("sitemap/index.html", "a badge is under 11 pixels, and nothing else in its row says the same");
+if (/\b(HBH|BR)\b/.test(siteMap)) fail("sitemap/index.html", "a game is named by its initials");
+
+// Notes a visitor cannot follow: decision numbers, a flag's name, and a project's initials.
+refuse("projects/chains/design.html", ["ADR 0", "(Decision ", "CHAINS_VISIBLE", "YaC"], "nothing on the page explains it");
+refuse("projects/chains/design.html", ["hand-tuned app.js"], "that file is the minified output of a build");
+
+// The forwarding page's one line is read where the refresh is slow or switched off.
+const light = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255)
+  .map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4))
+  .reduce((sum, c, i) => sum + c * [0.2126, 0.7152, 0.0722][i], 0);
+const moved = /<body style="background:(#[0-9a-f]{6});color:(#[0-9a-f]{6});/i.exec(read("work/index.html"));
+if (!moved) fail("work/index.html", "the colours of the page were not found");
+else {
+  const [dark, bright] = [light(moved[1]), light(moved[2])].sort((a, b) => a - b);
+  const ratio = (bright + 0.05) / (dark + 0.05);
+  if (ratio < 4.5) fail("work/index.html", `the "Moved to" line stands at ${ratio.toFixed(2)} to 1, under 4.5`);
+}
+
+// While the phrase box is up, nothing behind it takes the keyboard. The skip link waits with the
+// document it leads to, and the footer sits inside that document.
+const gated = pages.filter((p) => /^projects\/[^/]+\/design\.html$/.test(p) && read(p).includes('id="gate"'));
+if (gated.length < 5) fail("projects/*/design.html", "only " + gated.length + " gated pages found, so this check reads the wrong pages");
+for (const page of gated) {
+  const html = read(page);
+  if (!/<a class="skip-link"[^>]*\shidden[\s>]/.test(html)) fail(page, "the skip link can be reached behind the phrase box");
+  if (/\.skip-link[^{]*\{[^}]*display:/.test(html)) fail(page, "a display rule on the skip link overrides its hidden attribute");
+  const start = html.indexOf('id="doc"');
+  let depth = 1, end = -1;
+  for (const m of html.slice(start).matchAll(/<(\/?)div\b/g)) {
+    depth += m[1] ? -1 : 1;
+    if (!depth) { end = start + m.index; break; }
+  }
+  const footer = html.indexOf("<footer");
+  if (footer < start || footer > end || html.indexOf("<footer", end) >= 0) fail(page, "the footer can be reached behind the phrase box");
+  const opener = /\n\s*(var gate=[^\n]*)\n\s*(function open\(\)\{[^\n]*\})\n/.exec(html);
+  if (!opener) { fail(page, "the code that opens the document was not found"); continue; }
+  const element = (...names) => ({ hidden: false, names: new Set(names), classList: { add(n) { this.of.names.add(n); }, remove(n) { this.of.names.delete(n); } } });
+  const parts = { gate: element("gate"), doc: element("doc", "hidden"), skip: element("skip-link") };
+  for (const part of Object.values(parts)) part.classList.of = part;
+  parts.skip.hidden = true;
+  new Function("document", opener[1] + "\n" + opener[2] + "\nopen();")({ getElementById: (id) => parts[id], querySelector: (q) => (q === ".skip-link" ? parts.skip : null) });
+  if (parts.skip.hidden || parts.doc.names.has("hidden") || !parts.gate.names.has("hidden")) fail(page, "opening the document leaves the skip link hidden, or the phrase box up");
+}
 
 // A retired project's own two pages say so wherever a search result or a shared link quotes them.
 for (const p of PROJECTS.filter((x) => x.slug && x.retired)) {

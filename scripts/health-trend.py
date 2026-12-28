@@ -8,6 +8,7 @@ JSON under status/data, which is also the privacy filter: a private project has 
 Two modes, one row shape:
 
   python scripts/health-trend.py              today's row from status/data, written in place
+                                              and yesterday's row settled from git history
   python scripts/health-trend.py --backfill   every missing day, rebuilt from the git history
                                               of status/data (needs a full clone)
 
@@ -16,6 +17,10 @@ series stays fresh without a hand commit. Until 2026-12-10 the usage collector a
 on the local machine under its no-push switch, nothing committed it, and the public copy froze
 at 2026-10-04. The second mode is how that hole was filled; it keeps every existing row and only
 adds days that are missing, so a rerun changes nothing once the series is whole.
+
+The first mode also rebuilds yesterday's stored row from the last status commit of that day, because
+a card published after the day's last run was otherwise missing from it. It needs a few days of git
+history; with too little, the stored row stays as it was and the run says so.
 
 The file holds a rolling 90 days: the dashboard charts 30 and the tail is there for
 week-over-week maths.
@@ -180,57 +185,99 @@ def git(*args):
                           text=True, encoding="utf-8").stdout
 
 
-def backfill(rows):
-    have = {r["d"] for r in rows}
-    # Only projects the series already shows ever get a row: the backfill fills days, it
-    # never widens the membership.
-    shown = set()
-    for r in rows:
-        shown.update((r.get("projects") or {}).keys())
-    shown -= PRIVATE
-    today = datetime.now(CENTRAL).date()
-    first = max(min(date.fromisoformat(d) for d in have), today - timedelta(days=KEEP_DAYS - 1))
+def status_commits():
+    """Every first-parent commit that touched the status cards, oldest first, as (time, id)."""
     commits = []
     for line in git("log", "--first-parent", "--format=%H %ct", "HEAD", "--", STATUS).splitlines():
         sha, ct = line.split()
         commits.append((int(ct), sha))
     commits.sort()
+    return commits
+
+
+def row_from_git(day, commits, shown, blobs):
+    """One day's row from the cards as they stood at the end of it, and the names of the cards
+    that could not be read there. No row when git holds no status commit from by then."""
+    day_end = datetime(day.year, day.month, day.day, 23, 59, 59, tzinfo=CENTRAL)
+    # The tree as it stood at the end of that day: the last commit made on or before it.
+    cut = day_end.timestamp()
+    sha = None
+    for ct, s in commits:
+        if ct <= cut:
+            sha = s
+        else:
+            break
+    if not sha:
+        return None, []
+    projects = {}
+    unreadable = []
+    for line in git("ls-tree", sha, STATUS + "/").splitlines():
+        meta, path = line.split("\t", 1)
+        pid = os.path.splitext(os.path.basename(path))[0]
+        if not path.endswith(".json") or pid in SKIP or pid not in shown:
+            continue
+        blob = meta.split()[2]
+        if blob not in blobs:
+            try:
+                blobs[blob] = json.loads(git("cat-file", "blob", blob))
+            except ValueError:
+                blobs[blob] = None
+        if isinstance(blobs[blob], dict):
+            projects[pid] = entry(blobs[blob], day_end)
+        else:
+            unreadable.append(pid)
+    return ({"d": day.isoformat(), "projects": projects} if projects else None), unreadable
+
+
+def shown_projects(rows):
+    # Only projects the series already shows ever get an entry from git: it fills days, it
+    # never widens the membership.
+    shown = set()
+    for r in rows:
+        shown.update((r.get("projects") or {}).keys())
+    return shown - PRIVATE
+
+
+def backfill(rows):
+    have = {r["d"] for r in rows}
+    shown = shown_projects(rows)
+    today = datetime.now(CENTRAL).date()
+    first = max(min(date.fromisoformat(d) for d in have), today - timedelta(days=KEEP_DAYS - 1))
+    commits = status_commits()
     blobs = {}
     added = []
     day = first
     while day < today:
-        key = day.isoformat()
-        day_end = datetime(day.year, day.month, day.day, 23, 59, 59, tzinfo=CENTRAL)
-        if key not in have:
-            # The tree as it stood at the end of that day: the last commit made on or before it.
-            cut = day_end.timestamp()
-            sha = None
-            for ct, s in commits:
-                if ct <= cut:
-                    sha = s
-                else:
-                    break
-            if sha:
-                projects = {}
-                for line in git("ls-tree", sha, STATUS + "/").splitlines():
-                    meta, path = line.split("\t", 1)
-                    pid = os.path.splitext(os.path.basename(path))[0]
-                    if not path.endswith(".json") or pid in SKIP or pid not in shown:
-                        continue
-                    blob = meta.split()[2]
-                    if blob not in blobs:
-                        try:
-                            blobs[blob] = json.loads(git("cat-file", "blob", blob))
-                        except ValueError:
-                            blobs[blob] = None
-                    if blobs[blob] is not None:
-                        projects[pid] = entry(blobs[blob], day_end)
-                if projects:
-                    rows.append({"d": key, "projects": projects})
-                    added.append(key)
+        if day.isoformat() not in have:
+            row, _ = row_from_git(day, commits, shown, blobs)
+            if row:
+                rows.append(row)
+                added.append(row["d"])
         day += timedelta(days=1)
     print("backfilled %d days%s" % (len(added), (": %s to %s" % (added[0], added[-1])) if added else ""))
     return rows
+
+
+def settle_yesterday(rows, today):
+    """Replace yesterday's stored row with the cards as they stood at the end of that day.
+
+    A run writes only its own day, so a card published after a day's last run was missing from
+    that day for good. A day with no stored row is left to --backfill."""
+    day = date.fromisoformat(today) - timedelta(days=1)
+    key = day.isoformat()
+    if not any(r["d"] == key for r in rows):
+        return rows
+    try:
+        row, unreadable = row_from_git(day, status_commits(), shown_projects(rows), {})
+    except (OSError, subprocess.CalledProcessError) as e:
+        print("%s: git could not be read, so the stored row stays as it was (%s)" % (key, e))
+        return rows
+    if row is None:
+        print("%s: git holds no readable status card from by the end of that day, so the stored row stays as it was" % key)
+        return rows
+    for line in keep_unread(row, unreadable, rows):
+        print(line)
+    return [row if r["d"] == key else r for r in rows]
 
 
 def main():
@@ -249,7 +296,7 @@ def main():
         if not row["projects"]:
             sys.exit("no readable status cards under status/data; leaving the series untouched")
         said = keep_unread(row, unreadable, rows)
-        rows = [r for r in rows if r["d"] != row["d"]] + [row]
+        rows = settle_yesterday([r for r in rows if r["d"] != row["d"]] + [row], row["d"])
     save(rows, old)
     if said:
         sys.exit("\n".join(said))

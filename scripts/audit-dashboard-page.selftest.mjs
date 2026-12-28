@@ -27,7 +27,7 @@ job = json.loads(sys.stdin.buffer.read().decode("utf-8"))
 out = {"pages": [], "tokens": [], "open": []}
 for c in job["pages"]:
     del A.rows[:]
-    A.dashboard_rows(c["cap"], c["usage"], c["statuses"], c["constellation"], c["backfill"], c["reg"])
+    A.dashboard_rows(c["cap"], c["usage"], c["statuses"], c["constellation"], c["backfill"], c["reg"], c["trend"])
     out["pages"].append(list(A.rows))
 for c in job["tokens"]:
     del A.rows[:]
@@ -60,6 +60,11 @@ const fixture = () => ({
     Guardian: { sessions: 4, allTime: { input: 2000, costUSD: 2 } },
   } },
   backfill: {},
+  // the last row is the one the health chart prints: 1 open, 7 closed, and a mean health of 72.5
+  trend: { rows: [
+    { d: "2026-12-22", projects: { Gnosis: { open: 9, closed: 1, health: 10 } } },
+    { d: "2026-12-23", projects: { Cattery: { open: 0, closed: 1, health: 60, audit: 1 }, Gnosis: { open: 1, closed: 6, health: 85, oldestOpen: 4, audit: 2 } } },
+  ] },
   statuses: {
     Cattery: { completion: { pct: 84 }, barRaise: { actionsOpen: 0, actionsClosed: 1 } },
     Everything: { version: "096cfc4b", barRaise: { actionsOpen: 0, actionsClosed: 2, deferred: [{ id: "upload-01" }] } },
@@ -77,12 +82,18 @@ const fixture = () => ({
     totals: ["4.0ktok\nTOKENS TODAY", "$4.00est\nCOST TODAY", "▲ 100%\nVS YESTERDAY", "20.0ktok est\nALL-TIME", "$12.00est\nALL-TIME COST", "$1000.00/1M\nBURN RATE TODAY", "1open\nREVIEW ACTIONS", "10m ago\nLAST COLLECTED"],
     legend: ["Everything 3.0k · 75%", "Gnosis 1.0k · 25%", "Guardian private", "Cattery, Ring retired · 1 private"],
     radar: "//PROJECT RADAR · COMPLETE AGAINST HEALTH\nRADAR\nLENSES\nCattery\nGnosis\n84\n55\n70%\ncomplete\nreview health",
+    views: {
+      flow: { centre: "4.0k", chart: "30 day flow for All Projects: 7 days 6.0k tokens, 30 days 6.0k tokens, busiest day 2026-12-23 at 4.0k tokens; projects with private daily figures are not counted" },
+      cost: { centre: "$4.00", chart: "30 day cost for All Projects: 7 days $5.00, 30 days $5.00, busiest day 2026-12-23 at $4.00; projects with private daily figures are not counted" },
+      cache: { centre: "0", chart: "30 day cache for All Projects: 7 days 6.0k tokens, 30 days 6.0k tokens, busiest day 2026-12-23 at 0 cached tokens; projects with private daily figures are not counted" },
+      health: { centre: "1", chart: "health history for All Projects, 2 days, latest 2026-12-23: 1 open, 7 closed, health 73, oldest 4d, 2 from the nightly audit; peak 9 open" },
+    },
     wheel: 4,
     spotlights: [
-      { head: { name: "All Projects", version: null, pos: "1 / 4", stale: false }, chips: [], text: "today 4.0k ($4.00) / all-time 20.0k ($12.00) / 10 sessions\n7d 6.0k · 30d 6.0k\nMEAN COMPLETE\nto done0 left\nfound1 open / 7 closed + 0 audit\nqueuedprivate + 0 backlog\n1 parked" },
-      { head: { name: "Yes& Everything", version: "096cfc4b", pos: "2 / 4", stale: false }, chips: ["found0 open / 2 closed"], text: "today 3.0k ($3.00) / all-time 8.0k ($4.00) / 2 sessions\n7d 3.0k · 30d 3.0k" },
-      { head: { name: "Gnosis", version: "v0.3.7", pos: "3 / 4", stale: false }, chips: ["found1 open / 4 closed"], text: "today 1.0k ($1.00) / all-time 9.0k ($5.00) / 3 sessions\n7d 3.0k · 30d 3.0k\n55%\nCOMPLETE" },
-      { head: { name: "Coiled Guardian", version: null, pos: "4 / 4", stale: false }, chips: [], text: "today private / all-time 2.0k ($2.00) / 4 sessions" },
+      { head: { name: "All Projects", version: null, pos: "1 / 4", stale: false }, chips: [], text: "today 4.0k ($4.00) / all-time 20.0k ($12.00) / 10 transcripts\n7d 6.0k · 30d 6.0k\nMEAN COMPLETE\nto done0 left\nfound1 open / 7 closed + 0 audit\nqueuedprivate + 0 backlog\n1 parked" },
+      { head: { name: "Yes& Everything", version: "096cfc4b", pos: "2 / 4", stale: false }, chips: ["found0 open / 2 closed"], text: "today 3.0k ($3.00) / all-time 8.0k ($4.00) / 2 transcripts\n7d 3.0k · 30d 3.0k" },
+      { head: { name: "Gnosis", version: "v0.3.7", pos: "3 / 4", stale: false }, chips: ["found1 open / 4 closed"], text: "today 1.0k ($1.00) / all-time 9.0k ($5.00) / 3 transcripts\n7d 3.0k · 30d 3.0k\n55%\nCOMPLETE" },
+      { head: { name: "Coiled Guardian", version: null, pos: "4 / 4", stale: false }, chips: [], text: "today private / all-time 2.0k ($2.00) / 4 transcripts" },
     ],
     strip: ["Guardian\nprivate", "All Projects\n4.0k\ntoday $4.00 · portfolio view", "Everything\n3.0k", "Gnosis\n1.0k"],
     lists: { found: "\nEverything\n0 open / 2 closed\nGnosis\n1 open / 4 closed" },
@@ -106,9 +117,9 @@ const cases = [
   ["a radar with no figures", (D) => { D.radar = D.radar.replace("84\n55\n", ""); }, ["radar completion Cattery", "radar completion Gnosis"]],
   ["an empty strip", (D) => { D.strip = []; }, ["strip names read"]],
   ["a strip with no figures", (D) => { D.strip = D.strip.map((s) => s.split("\n")[0]); }, ["strip ALL", ...cards.map((c) => "strip " + c)]],
-  ["a reworded All Projects line", (D) => { D.spotlights[0].text = D.spotlights[0].text.replace("today 4.0k (", "today 4.0k  ("); }, ["spotlight ALL today", "spotlight ALL all-time", "spotlight ALL sessions"]],
-  ["a reworded all-time figure", (D) => spots(D, "all-time ", "lifetime "), ["ALL today", "ALL all-time", "ALL sessions", ...cards.flatMap((c) => [c + " all-time", c + " sessions"])].map((r) => "spotlight " + r)],
-  ["a reworded session count", (D) => { D.spotlights[2].text = D.spotlights[2].text.replace("sessions", "sittings"); }, ["spotlight Gnosis sessions"]],
+  ["a reworded All Projects line", (D) => { D.spotlights[0].text = D.spotlights[0].text.replace("today 4.0k (", "today 4.0k  ("); }, ["spotlight ALL today", "spotlight ALL all-time", "spotlight ALL transcripts"]],
+  ["a reworded all-time figure", (D) => spots(D, "all-time ", "lifetime "), ["ALL today", "ALL all-time", "ALL transcripts", ...cards.flatMap((c) => [c + " all-time", c + " transcripts"])].map((r) => "spotlight " + r)],
+  ["a reworded transcript count", (D) => { D.spotlights[2].text = D.spotlights[2].text.replace("transcripts", "sittings"); }, ["spotlight Gnosis transcripts"]],
   ["a commit hash printed as a version", (D) => { D.ticker = D.ticker.replace("096cfc4b", "v096cfc4b"); }, ["ticker Everything"]],
   ["a closed rollup action shown", (D) => { D.band.actions.splice(1, 0, "HIGH\nEverything\ndeploy the worker"); }, ["band actions shown", "band action still open: deploy the worker"]],
   ["a parked rollup action left out", (D) => { D.band.actions.shift(); }, ["band actions shown"]],
@@ -163,6 +174,8 @@ const versus = (D, f, input, shown, gnosis, all) => {
   const daily = f.usage.projects.Gnosis.daily;
   if (input) daily[0].input = input; else daily.shift();
   D.totals[2] = shown + "\nVS YESTERDAY";
+  for (const v of ["flow", "cache"]) D.views[v].chart = D.views[v].chart.replaceAll("6.0k tokens", all + " tokens");
+  if (!input) D.views.cost.chart = D.views.cost.chart.replaceAll("days $5.00", "days $4.00");
   for (const [i, sum] of [[0, all], [2, gnosis]]) D.spotlights[i].text = D.spotlights[i].text.replace(/7d \S+ · 30d \S+/, `7d ${sum} · 30d ${sum}`);
 };
 const percent = ["vs yesterday (percent)"];
@@ -194,12 +207,64 @@ const retiredUse = (D, f, shares) => {
   D.legend = ["Everything 3.0k \u00b7 " + shares[0] + "%", "Gnosis 1.0k \u00b7 " + shares[1] + "%", "Guardian private", "1.0k today from Cattery, Ring retired \u00b7 1 private"];
   D.spotlights[0].text = D.spotlights[0].text.replace("today 4.0k ($4.00)", "today 5.0k ($5.00)").replace("7d 6.0k \u00b7 30d 6.0k", "7d 7.0k \u00b7 30d 7.0k");
   D.strip[1] = "All Projects\n5.0k\ntoday $5.00 \u00b7 portfolio view";
+  D.views.flow.centre = "5.0k"; D.views.cost.centre = "$5.00";
+  for (const v of ["flow", "cache"]) D.views[v].chart = D.views[v].chart.replaceAll("6.0k tokens", "7.0k tokens");
+  D.views.cost.chart = D.views.cost.chart.replaceAll("days $5.00", "days $6.00");
 };
 cases.push(
   ["a thousand dollars and more, with its comma", (D, f) => thousand(D, f, "$1,238", "$1,230"), []],
   ["a thousand dollars printed without one", (D, f) => thousand(D, f, "$1238", "$1230"), ["all-time cost", "spotlight ALL all-time", "spotlight Everything all-time"]],
   ["a retired project with use today", (D, f) => retiredUse(D, f, [60, 20]), []],
   ["shares of the live projects alone on such a day", (D, f) => retiredUse(D, f, [75, 25]), ["legend Everything", "legend Gnosis"]],
+);
+
+// The core's centre and the chart in each view. The capture read the opening view's card and never
+// the core, so three of the four views had no row at all.
+const VIEWS = ["flow", "cost", "cache", "health"];
+cases.push(
+  ...[["flow", "4.1k"], ["cost", "$4.01"], ["cache", "1.0k"], ["health", "2"]].map(([v, wrong]) => ["a wrong centre in the " + v + " view", (D) => { D.views[v].centre = wrong; }, ["core centre, " + v + " view"]]),
+  ...[["flow", "6.0k", "6.1k"], ["cost", "$5.00", "$5.01"], ["cache", "6.0k", "6.1k"], ["health", "1 open", "9 open"]].map(([v, from, to]) => ["a wrong chart label in the " + v + " view", (D) => { D.views[v].chart = D.views[v].chart.replace(from, to); }, ["chart label, " + v + " view"]]),
+  ...VIEWS.map((v) => ["a capture with no " + v + " view", (D) => { delete D.views[v]; }, ["core centre, " + v + " view", "chart label, " + v + " view"]]),
+  ["a capture that opened no view", (D) => { delete D.views; }, VIEWS.flatMap((v) => ["core centre, " + v + " view", "chart label, " + v + " view"])],
+  ["cache reads and writes in the cache view's centre", (D, f) => { Object.assign(f.usage.projects.Gnosis.daily[1], { input: 100, cacheRead: 700, cacheWrite: 200 }); D.views.cache.centre = "900"; }, []],
+  ["the same day with uncached input in it", (D, f) => { Object.assign(f.usage.projects.Gnosis.daily[1], { input: 100, cacheRead: 700, cacheWrite: 200 }); D.views.cache.centre = "1.0k"; }, ["core centre, cache view"]],
+);
+
+// Nothing reviews or audits a paused or retired project, so its last verdict and its last audit
+// count are in no figure over every project. Cattery is retired here, and Everything is paused.
+const chips = (D, f, words) => {
+  f.statuses.Cattery.barRaise.verdict = f.statuses.Everything.barRaise.verdict = "needs-attention";
+  f.statuses.Gnosis.barRaise.verdict = "working";
+  f.statuses.Everything.paused = { since: "2026-09-22" };
+  D.spotlights[0].text += "\n" + words;
+  [[1, "Everything", "needs-attention"], [2, "Gnosis", "working"]].forEach(([i, id, verdict]) => {
+    f.statuses[id].barRaise.health = 80; D.spotlights[i].chips.push(verdict + " 80"); D.spotlights[i].text += "\n80\nHEALTH";
+  });
+};
+cases.push(
+  ["verdicts of the running projects, and a count of the others", (D, f) => chips(D, f, "1 working\n2 paused or retired"), []],
+  ["a stopped project's verdict counted", (D, f) => chips(D, f, "1 working\n2 needs-attention"), ["bucket needs-attention", "bucket paused or retired"]],
+  ["a retired project's audit left out", (D, f) => { f.statuses.Cattery.audit = { findings: { medium: 3 } }; }, []],
+  ["a retired project's audit counted", (D, f) => { f.statuses.Cattery.audit = { findings: { medium: 3 } }; D.band.nums[1] = "3\nAUDIT"; spots(D, "+ 0 audit", "+ 3 audit"); }, ["band audit", "found line"]],
+  ["a project the registry marks as paused, its audit counted", (D, f) => { f.reg.projects[2].stalled = "2026-09-22"; f.statuses.Gnosis.audit = { findings: { low: 2 } }; D.band.nums[1] = "2\nAUDIT"; spots(D, "+ 0 audit", "+ 2 audit"); D.views.health.chart = D.views.health.chart.replace(", 2 from the nightly audit", ""); }, ["band audit", "found line"]],
+);
+
+// From midnight Central to the first collection the feed holds nothing for today. The page prints
+// two hyphens for the day, and a zero there fails. 05:50 universal time is 23:50 the evening before.
+const night = (D, f, day) => {
+  f.usage.generatedAt = "2026-12-23T05:50:00Z"; f.cap.capturedAt = "2026-12-23T06:20:00.000Z";
+  f.usage.projects.Everything.daily = []; f.usage.projects.Gnosis.daily.pop();
+  D.totals = [day + "\nTOKENS TODAY", day + "\nCOST TODAY", day + "\nVS YESTERDAY", D.totals[3], D.totals[4], day + "\nBURN RATE TODAY", D.totals[6], "30m ago\nLAST COLLECTED"];
+  D.legend = ["Everything " + day, "Gnosis " + day, "Guardian private"];
+  D.strip = ["Guardian\nprivate", "All Projects\n" + day, "Everything\n" + day, "Gnosis\n" + day];
+  D.spotlights.forEach((s) => { s.text = s.text.replace(/today \S+ \(\$[\d.]+\)/, "today " + day).replace(/7d \S+ · 30d \S+/, s.head.name === "Yes& Everything" ? "7d 0 · 30d 0" : "7d 2.0k · 30d 2.0k"); });
+  for (const v of ["flow", "cost", "cache"]) { D.views[v].centre = day; D.views[v].chart = D.views[v].chart.replaceAll("6.0k tokens", "2.0k tokens").replaceAll("days $5.00", "days $1.00"); }
+};
+const dayRows = ["tokens today", "cost today", "burn rate today", "legend Everything", "legend Gnosis", "strip ALL", "strip Everything", "strip Gnosis", "spotlight ALL today", "spotlight Everything today", "spotlight Gnosis today", ...["flow", "cost", "cache"].map((v) => "core centre, " + v + " view")];
+cases.push(
+  ["a day not collected yet, shown as two hyphens", (D, f) => night(D, f, "--"), []],
+  ["a day not collected yet, shown as a zero", (D, f) => night(D, f, "0"), [...dayRows.filter((r) => !/^legend/.test(r)), "vs yesterday (percent)", "legend names read"]],
+  ["two hyphens over a day that was collected", (D) => { D.totals[0] = "--\nTOKENS TODAY"; D.strip[1] = "All Projects\n--"; }, ["tokens today", "strip ALL"]],
 );
 
 const got = run({

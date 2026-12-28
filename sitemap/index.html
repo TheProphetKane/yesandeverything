@@ -39,7 +39,7 @@
   header.page h1 { font-size: 18px; margin: 0; color: var(--accent); text-shadow: 0 0 18px var(--accent-glow); }
   header.page h1::before { content: "/ "; color: var(--accent-dim); }
   .crumb { color: var(--fg-2); font-size: 12px; }
-  .crumb a { color: var(--fg-2); border-bottom-style: dotted; }
+  .crumb a { color: var(--fg-2); border-bottom-style: dotted; display: inline-block; padding: 4px 0; }
 
   .tree { list-style: none; margin: 0; padding: 0; }
   .tree ul { list-style: none; margin: 0; padding-left: 26px; border-left: 1px dashed var(--ink-3); }
@@ -55,12 +55,12 @@
   code, .node .path { overflow-wrap: anywhere; }
   .node .desc { color: var(--fg-2); font-size: 12px; }
   .badge {
-    font-size: 9px; letter-spacing: 1px; text-transform: uppercase;
+    font-size: 11px; letter-spacing: .5px; text-transform: uppercase;
     border: 1px solid var(--ink-4); border-radius: 3px; padding: 1px 7px; color: var(--fg-2);
   }
   .badge.live { color: var(--ok); border-color: rgba(0, 214, 143, 0.35); }
   .badge.gated { color: var(--amber); border-color: rgba(204, 132, 0, 0.45); }
-  .badge.unlisted { color: var(--cyan-hot); border-color: rgba(2, 164, 211, 0.4); }
+  .badge.nosearch { color: var(--cyan-hot); border-color: rgba(2, 164, 211, 0.4); }
   .badge.gen { color: var(--fg-3); }
   .badge.redirect { color: var(--fg-3); }
   .legend { display: flex; gap: 14px; flex-wrap: wrap; margin: 0 0 18px; font-size: 11px; color: var(--fg-3); }
@@ -93,7 +93,7 @@
 
   <div class="legend">
     <span><span class="badge live">live</span> public page</span>
-    <span><span class="badge unlisted">unlisted</span> public but not linked or indexed</span>
+    <span><span class="badge nosearch">not in search</span> search engines are asked to leave it out</span>
     <span><span class="badge gated">gated</span> password-protected</span>
     <span><span class="badge gen">generated</span> written by a script, never hand-edited</span>
     <span><span class="badge redirect">redirect</span> stub pointing elsewhere</span>
@@ -103,12 +103,12 @@
     <li>
       <span class="node"><a class="path" href="/">/</a><span class="badge live">live</span><span class="desc">landing page: hero, about, project cards; one self-contained HTML file</span></span>
       <ul>
-        <li><span class="node"><a class="path" href="/status/">/status/</a><span class="badge live">live</span><span class="desc">portfolio status cards; reads <code>status/data/*.json</code></span></span>
+        <li><span class="node"><a class="path" href="/status/">/status/</a><span class="badge live">live</span><span class="badge nosearch">not in search</span><span class="desc">portfolio status cards; reads <code>status/data/*.json</code></span></span>
           <ul>
-            <li><span class="node"><span class="path">/status/data/*.json</span><span class="badge gen">generated</span><span class="desc">written by each repo's release script + daily review passes</span></span></li>
+            <li><span class="node"><span class="path">/status/data/*.json</span><span class="badge gen">generated</span><span class="desc">written by each repo's release script</span></span></li>
           </ul>
         </li>
-        <li><span class="node"><a class="path" href="/dashboard/">/dashboard/</a><span class="badge gated">gated</span><span class="badge unlisted">unlisted</span><span class="desc">live build dashboard: token flow, costs, completion, the wheel; key required</span></span>
+        <li><span class="node"><a class="path" href="/dashboard/">/dashboard/</a><span class="badge gated">gated</span><span class="badge nosearch">not in search</span><span class="desc">live build dashboard: token flow, costs, completion, the wheel; key required</span></span>
           <ul>
             <li><span class="node"><span class="path">/dashboard/data/usage.json</span><span class="badge gen">generated</span><span class="desc">a copy of the live usage figures, refreshed every 4 hours</span></span></li>
           </ul>
@@ -116,9 +116,9 @@
         <li><span class="node"><span class="path">/work/</span><span class="badge redirect">redirect</span><span class="desc">old dashboard URL, forwards to /dashboard/</span></span></li>
         <li><span class="node"><span class="path">/projects/</span><span class="desc">per-project landing + design pages</span></span>
           <ul>
-            <li><span class="node"><a class="path" href="/projects/here-be-hordes/">/projects/here-be-hordes/</a><span class="desc">HBH details + <code>design.html</code></span></span></li>
+            <li><span class="node"><a class="path" href="/projects/here-be-hordes/">/projects/here-be-hordes/</a><span class="desc">Here Be Hordes details + <code>design.html</code></span></span></li>
             <li><span class="node"><span class="path">/projects/here-there-be-hordes/gdd.html</span><span class="badge redirect">redirect</span><span class="desc">old design doc URL, forwards to /projects/here-be-hordes/design.html</span></span></li>
-            <li><span class="node"><a class="path" href="/projects/brackish-rising/">/projects/brackish-rising/</a><span class="desc">BR details</span></span></li>
+            <li><span class="node"><a class="path" href="/projects/brackish-rising/">/projects/brackish-rising/</a><span class="desc">Brackish Rising details + <code>design.html</code></span></span></li>
             <li><span class="node"><a class="path" href="/projects/chains/">/projects/chains/</a><span class="desc">Yes&amp; Chains details + <code>design.html</code></span></span></li>
             <li><span class="node"><a class="path" href="/projects/apothecary/">/projects/apothecary/</a><span class="desc">Yes&amp; Apothecary details + <code>design.html</code></span></span></li>
             <li><span class="node"><a class="path" href="/projects/budget/">/projects/budget/</a><span class="desc">Yes&amp; Budget details + <code>design.html</code>, plus <code>pre-install</code>, <code>privacy</code>, <code>security</code> and <code>security-notices</code> sub-pages</span></span></li>
@@ -127,11 +127,11 @@
           </ul>
         </li>
         <li><span class="node"><a class="path" href="/apothecary/">/apothecary/</a><span class="badge live">live</span><span class="badge gen">generated</span><span class="desc">the label designer app, mirrored from the YesAndApothecary repo on each release</span></span></li>
-        <li><span class="node"><a class="path" href="/budget/">/budget/</a><span class="badge live">live</span><span class="desc">Yes&amp; Budget landing</span></span></li>
-        <li><span class="node"><span class="path">/hordes/</span><span class="badge gated">gated</span><span class="badge gen">generated</span><span class="desc">HBH design doc, served by the gated-docs Worker from key-value storage after a signed session cookie validates</span></span></li>
-        <li><span class="node"><span class="path">/brackish-rising/</span><span class="badge gated">gated</span><span class="badge gen">generated</span><span class="desc">BR design doc, same Worker and gate pattern</span></span></li>
-        <li><span class="node"><a class="path" href="/terms/">/terms/</a><span class="badge live">live</span><span class="desc">posted terms</span></span></li>
-        <li><span class="node"><a class="path" href="/sitemap/">/sitemap/</a><span class="badge unlisted">unlisted</span><span class="desc">this page</span></span></li>
+        <li><span class="node"><a class="path" href="/budget/">/budget/</a><span class="badge live">live</span><span class="badge nosearch">not in search</span><span class="desc">launcher for a copy of Yes&amp; Budget running on your own computer, behind a phrase</span></span></li>
+        <li><span class="node"><span class="path">/hordes/</span><span class="badge gated">gated</span><span class="badge gen">generated</span><span class="desc">Here Be Hordes design doc, served by the gated-docs Worker from key-value storage after a signed session cookie validates</span></span></li>
+        <li><span class="node"><span class="path">/brackish-rising/</span><span class="badge gated">gated</span><span class="badge gen">generated</span><span class="desc">Brackish Rising design doc, same Worker and gate pattern</span></span></li>
+        <li><span class="node"><a class="path" href="/terms/">/terms/</a><span class="badge live">live</span><span class="badge nosearch">not in search</span><span class="desc">posted terms</span></span></li>
+        <li><span class="node"><a class="path" href="/sitemap/">/sitemap/</a><span class="badge live">live</span><span class="badge nosearch">not in search</span><span class="desc">this page</span></span></li>
         <li><span class="node"><span class="path">/404.html</span><span class="desc">fallback for unknown paths</span></span></li>
       </ul>
     </li>
@@ -140,7 +140,7 @@
   <p class="note">
     Deployed by GitHub Pages from the repo's main branch; every page is a self-contained HTML file with inline styles and scripts, no build step.
     Generated paths are owned by their scripts: editing them by hand gets overwritten on the next publish.
-    Unlisted pages are public but carry noindex. robots.txt does not block them, because a crawler that is blocked never reads that mark.
+    Pages marked "not in search" carry noindex, and so does each design.html. robots.txt does not block them, because a crawler that is blocked never reads that mark.
   </p>
 </div>
 </body>
