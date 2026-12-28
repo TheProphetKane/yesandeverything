@@ -455,6 +455,9 @@ async function main() {
     const mod = e.ctrlKey || e.metaKey;
     if (mod && (e.key === 'k' || e.key === 'K')) {
       const herb = document.getElementById('herbName');
+      // A closed section hides its fields from focus, so open Content first.
+      const sec = herb && herb.closest('.ed-section');
+      if (sec && !sec.classList.contains('ed-section--open')) sec.querySelector('.ed-section-head')?.click();
       if (herb) { herb.focus(); herb.select(); }
       e.preventDefault();
       return;

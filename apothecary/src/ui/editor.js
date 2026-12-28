@@ -197,7 +197,6 @@ export function mountEditor(root, ctx) {
         <details id="herbSources" class="herb-sources" hidden></details>
       </div>
       <button id="btn-autofill" class="btn-primary">Auto-Fill Label</button>
-      <div id="status-msg" class="status-msg" role="status" aria-live="polite">&nbsp;</div>
 
       <div class="field">
         <label class="field-label" for="fLatin">Latin Name</label>
@@ -375,6 +374,10 @@ export function mountEditor(root, ctx) {
       <button id="btn-export-png" class="btn-secondary" type="button">Export PNG</button>
       <button id="btn-reset" class="btn-ghost" type="button">Reset to Defaults</button>
     `)}
+
+    <div class="editor-status">
+      <div id="status-msg" class="status-msg" role="status" aria-live="polite"></div>
+    </div>
   `;
 
   const $ = (id) => root.querySelector('#' + id);

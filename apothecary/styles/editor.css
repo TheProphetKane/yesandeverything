@@ -1761,6 +1761,26 @@ select.field-input:focus {
   outline: 2px solid var(--gold-bright);
   outline-offset: 2px;
 }
+/* The status line sits below every section and stays stuck to the foot of
+   the editor, so its messages and their Undo are in view from any section.
+   An empty line takes no room; a message gets a backing so the fields
+   scrolling under it do not show through. */
+.editor-status {
+  position: sticky;
+  bottom: 0;
+  z-index: 3;
+  margin-top: 10px;
+}
+.editor-status .status-msg { min-height: 0; margin-top: 0; }
+.editor-status .status-msg.ok,
+.editor-status .status-msg.warn {
+  padding: 8px 10px;
+  border: 1px solid var(--moss-dark);
+  border-radius: var(--radius-md);
+  background: linear-gradient(180deg, rgba(26, 45, 28, 0.96), rgba(26, 45, 28, 0.90));
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+}
 
 /* Buttons: refined depth + subtle inner highlight. */
 .btn-primary {
@@ -1889,13 +1909,24 @@ select.field-input:focus {
     max-height var(--dur-slow) var(--ease-snap),
     padding var(--dur-slow) var(--ease-snap),
     opacity var(--dur-base) var(--ease-snap),
-    transform var(--dur-base) var(--ease-snap);
+    transform var(--dur-base) var(--ease-snap),
+    visibility 0s linear var(--dur-slow);
+  /* A closed section's controls leave the tab order and the accessibility
+     tree once the fold finishes, so a keyboard cannot reach them unseen. */
+  visibility: hidden;
 }
 .ed-section--open .ed-section-body {
   max-height: 4000px;
   padding: 6px 0 18px;
   opacity: 1;
   transform: translateY(0);
+  visibility: visible;
+  transition:
+    max-height var(--dur-slow) var(--ease-snap),
+    padding var(--dur-slow) var(--ease-snap),
+    opacity var(--dur-base) var(--ease-snap),
+    transform var(--dur-base) var(--ease-snap),
+    visibility 0s;
 }
 
 /* --- Section title editor panel --- */
@@ -2863,7 +2894,7 @@ button:disabled, .btn-primary:disabled, .btn-secondary:disabled, .btn-ghost:disa
   /* 60b. Editor full width. */
   .editor-panel { width: 100%; }
   /* 60c. Drop the editor max-height so all content is reachable. */
-  .editor-card { max-height: none; padding: 16px; }
+  .editor-card { max-height: none; padding: 16px; overflow-y: visible; }
   /* 60d. Reduce title size. */
   .shop-name-display { font-size: 22px; }
   .editor-title { font-size: 17px; }
