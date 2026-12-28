@@ -8,7 +8,7 @@ Importing it reads and fetches nothing, so the self-test can call its parts.
    python scripts/audit-dashboard-page.py scripts/.audit-capture.json
 """
 import glob, importlib.util, io, json, math, os, re, subprocess, sys, urllib.request
-from datetime import datetime, timezone, timedelta
+from datetime import date, datetime, timezone, timedelta
 from decimal import Decimal, ROUND_HALF_UP
 
 SITE = "https://yesandeverything.com"
@@ -374,7 +374,7 @@ def dashboard_rows(cap, usage, statuses, constellation, backfill, reg, trend):
     row("dashboard", "vs yesterday (percent)", re.sub(r"[^\d-]", "", cell[2]), delta, note="sign carried by the arrow")
     row("dashboard", "all-time tokens", cell[3], fmt_tok(a_tok + (bf.get("estTokens") or 0)) + "tok est")
     row("dashboard", "all-time cost", cell[4], fmt_usd(a_cost + (bf.get("estCostUSD") or 0)) + "est")
-    row("dashboard", "burn rate today", cell[5], of_today("$%s/1M" % to_fixed((t_cost / (t_tok / 1000000)) if t_tok else 0, 2)))
+    row("dashboard", "burn rate today", cell[5], of_today("$%s/1M" % to_fixed(t_cost / (t_tok / 1000000), 2) if t_tok else "--"))
     open_sum = sum((s.get("barRaise") or {}).get("actionsOpen") or 0 for s in statuses.values())
     row("dashboard", "review actions open", cell[6], "%dopen" % open_sum)
     # The page floors the age into one unit, as fmtAgo in dashboard/index.html does: seconds,
@@ -512,13 +512,31 @@ def dashboard_rows(cap, usage, statuses, constellation, backfill, reg, trend):
         fmt = fmt_usd if money else fmt_tok
         return shown, (fmt(s7) + " " + fmt(s30)) if s30 else "no use recorded"
 
+    def card_entry(s):
+        """One project's card in the shape of a row of health-trend.json."""
+        br = s.get("barRaise") or {}
+        ages = []
+        for f in br.get("openFindings") or []:
+            seen = str(f.get("firstSeen") or "")
+            at = stamp(seen) if len(seen) > 10 else None
+            day = central(at.astimezone(timezone.utc)).strftime("%Y-%m-%d") if at else seen
+            if re.match(r"^\d{4}-\d\d-\d\d$", day):
+                ages.append(max(0, (today_c.date() - date.fromisoformat(day)).days))
+        found = (s.get("audit") or {}).get("findings") or {}
+        return {"open": br.get("actionsOpen"), "closed": br.get("actionsClosed"), "health": br.get("health"),
+                "oldestOpen": max(ages) if ages else None,
+                "audit": sum(found.get(k) or 0 for k in ("critical", "high", "medium", "low"))}
+
     def chart_health(chart):
         ms = re.search(r"latest (.*); peak ", chart)
         shown = ms.group(1) if ms else "absent"
         days = [r for r in ((trend or {}).get("rows") or [])[-30:] if r.get("projects")]
         if not days:
             return shown, "absent"
-        last = days[-1]["projects"]
+        # trendSeries in dashboard/index.html draws the project cards as the newest point, because the
+        # file's own row for today is hours behind them. It keeps the file's last row with no card in.
+        scored = [s for s in statuses.values() if s.get("barRaise")]
+        shown_day, last = (today, dict((pid, card_entry(s)) for pid, s in statuses.items())) if scored else (days[-1]["d"], days[-1]["projects"])
         found = sum(v.get("open") or 0 for v in last.values())
         closed = sum(v.get("closed") or 0 for v in last.values())
         health = [v["health"] for v in last.values() if v.get("health") is not None]
@@ -533,7 +551,7 @@ def dashboard_rows(cap, usage, statuses, constellation, backfill, reg, trend):
             bits.append("oldest %dd" % oldest)
         if audited:
             bits.append("%d from the nightly audit" % audited)
-        return shown, "%s: %s" % (days[-1]["d"], ", ".join(bits))
+        return shown, "%s: %s" % (shown_day, ", ".join(bits))
 
     live_open = sum((statuses.get(pid, {}).get("barRaise") or {}).get("actionsOpen") or 0 for pid in live_ids)
     for v, centre in (("flow", of_today(fmt_tok(core_today(total_tok)))),

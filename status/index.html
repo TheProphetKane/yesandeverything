@@ -61,7 +61,7 @@
   }
   header.page h1::before { content: "/ "; color: var(--accent-dim); }
   .crumb { color: var(--fg-2); font-size: 12px; }
-  .crumb a { color: var(--fg-2); border-bottom-style: dotted; }
+  .crumb a { color: var(--fg-2); border-bottom-style: dotted; display: inline-block; padding: 4px 0; }
   .controls { display: flex; align-items: center; gap: 12px; font-size: 12px; color: var(--fg-2); }
   button.refresh {
     background: var(--ink-2);
@@ -91,8 +91,8 @@
   .constellation.at-risk { border-left-color: var(--warn); }
   .constellation.stalled { border-left-color: var(--bad); }
   .constellation.stale { border-color: var(--warn); border-left-color: var(--warn); }
-  .constellation .label { margin: 0; font-weight: 400; font-size: 10px; color: var(--fg-2); text-transform: uppercase; letter-spacing: 1px; }
-  .constellation .asof { font-size: 10px; color: var(--fg-2); margin: 2px 0 0; }
+  .constellation .label { margin: 0; font-weight: 400; font-size: 11px; color: var(--fg-2); text-transform: uppercase; letter-spacing: 1px; }
+  .constellation .asof { font-size: 11px; color: var(--fg-2); margin: 2px 0 0; }
   .constellation .asof.is-stale {
     display: inline-block;
     background: rgba(245, 165, 36, 0.12);
@@ -152,7 +152,7 @@
     border: 1px solid var(--ink-4);
     padding: 2px 8px;
     border-radius: 999px;
-    font-size: 10px;
+    font-size: 11px;
     text-transform: uppercase;
     letter-spacing: 0.5px;
   }
@@ -163,7 +163,7 @@
     border: 1px solid rgba(245, 165, 36, 0.4);
     padding: 2px 8px;
     border-radius: 999px;
-    font-size: 10px;
+    font-size: 11px;
     text-transform: uppercase;
     letter-spacing: 0.5px;
   }
@@ -197,7 +197,7 @@
     padding: 8px 10px;
     font-size: 12px;
   }
-  .card .panel .heading { margin: 0 0 4px; font-weight: 400; font-size: 10px; text-transform: uppercase; letter-spacing: 1px; color: var(--fg-3); }
+  .card .panel .heading { margin: 0 0 4px; font-weight: 400; font-size: 11px; text-transform: uppercase; letter-spacing: 1px; color: var(--fg-3); }
   .card .panel .body { color: var(--fg-1); }
   .card .panel.findings .counts {
     display: flex; gap: 14px; font-size: 12px;
@@ -211,7 +211,7 @@
   .card .panel.findings .counts .count.low { color: var(--fg-1); }
   .card .panel.findings .placeholder { color: var(--fg-3); font-style: italic; }
   .card .panel.bar-raise .verdict {
-    text-transform: uppercase; letter-spacing: 0.5px; font-size: 10px;
+    text-transform: uppercase; letter-spacing: 0.5px; font-size: 11px;
     padding: 2px 6px; border-radius: 3px; margin-right: 6px;
     background: var(--ink-3); color: var(--fg-1);
   }
@@ -240,7 +240,7 @@
   .card .panel.bar-raise .lens-bars .bar.bottom { background: #ff5b6e; }
 
   .card .panel.bar-raise .lens-scores { margin-top: 6px; font-size: 11px; color: var(--fg-2); }
-  .card .panel.bar-raise .lens-scores summary { cursor: pointer; }
+  .card .panel.bar-raise .lens-scores summary { cursor: pointer; padding: 4px 0; }
   .card .panel.bar-raise .lens-scores ul { margin: 4px 0 0; padding-left: 18px; overflow-wrap: anywhere; }
 
   .card .tags {
@@ -248,7 +248,7 @@
     margin-top: 4px;
   }
   .card .tags .tag {
-    font-size: 10px;
+    font-size: 11px;
     color: var(--fg-2);
     background: var(--ink-2);
     border: 1px solid var(--ink-3);
@@ -426,9 +426,9 @@
   function fmtVersion(v) { return (/^\d+\./.test(v) ? "v" : "") + v; }
   // A milestone label opens with the milestone and may go on to a note for whoever keeps the
   // project. The trim and the repeated-id test are copied from scripts/update-project-pages.mjs.
-  // The home page card prints the trimmed label alone. This page adds the milestone's id in
-  // front and its status behind when the label does not already say them. A milestone may be a
-  // bare string.
+  // The home page card prints the trimmed label, with the word milestone in front of one that
+  // opens on a number. This page's row is already named milestone, and it adds the id in front
+  // and the status behind when the label does not say them. A milestone may be a bare string.
   function fmtMilestone(m) {
     var isObj = m && typeof m === "object";
     var s = String((isObj ? (m.label || m.name || m.title || m.id) : m) || "").replace(/\s+/g, " ").trim()

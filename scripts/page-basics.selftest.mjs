@@ -124,7 +124,11 @@ const cardRules = narrow.find((m) => m.width === 480 && /\.project-meta\s*\{/.te
 if (!cardRules || !/\.project-meta\s*\{[^}]*flex-wrap:\s*wrap/.test(cardRules.body)
   || !/\.project-meta > span:last-child\s*\{[^}]*white-space:\s*normal/.test(cardRules.body))
   fail("index.html", "a project card cuts the milestone short on a phone");
-if (!cardRules || !/\.project-head \.badge\s*\{[^}]*white-space:\s*normal/.test(cardRules.body)) fail("index.html", "a project card cuts the tag short on a phone");
+// The two columns that start at 760 pixels are as narrow as a phone, so the tag and the milestone wrap at every width.
+const tagRule = /\n    \.badge \{([^}]*flex:[^}]*)\}/.exec(home);
+const endRule = /\n    \.project-meta > span:last-child \{([^}]*)\}/.exec(home);
+if (!tagRule || /nowrap|ellipsis|overflow:/.test(tagRule[1]) || /\.project-head \.badge[^}]*nowrap/.test(home)) fail("index.html", "a project card cuts the tag short");
+if (!endRule || !/white-space:\s*normal/.test(endRule[1])) fail("index.html", "a project card in two columns cuts the milestone short");
 if (headAt < 0 || (cardRules && cardRules.at < headAt)) fail("index.html", "the phone card rules come before the ones they have to win over");
 if (widthOf(/\.project-head\s*\{[^}]*flex-wrap:\s*wrap/) < 320) fail("index.html", "the tag has no line of its own on the narrowest phones");
 
@@ -255,7 +259,10 @@ for (const page of ["index.html", "projects/chains/index.html", "projects/chains
   refuse(page, ["6,300"], "the live library holds roughly 13,000 courses");
 refuse("projects/chains/design.html", ["course_data.json"], "that file was deleted in Chains 1.8.0");
 
-refuse("index.html", ["Everything runs on the same system"], "only the active projects still get the morning check");
+refuse("index.html", ["Everything runs on the same system"], "only the active projects still get the document check");
+refuse("index.html", ["against the code every morning"], "that check runs in the afternoon and misses some days");
+refuse("index.html", ["the repository stays up"], "the Here Be Hordes repository is private");
+refuse("index.html", ["Three projects are in active development", "the one of these three still getting daily commits"], "Apothecary is in maintenance, as its own two pages say");
 refuse("projects/here-be-hordes/index.html", ["every night"], "the game has no day and night cycle");
 for (const page of ["projects/here-be-hordes/index.html", "projects/here-be-hordes/design.html"])
   refuse(page, ["rather than a fixed script", "escalates based on how the run is going"], "Terror weakens the colony, and the waves follow a fixed formula");
@@ -320,6 +327,67 @@ else {
   const ratio = (bright + 0.05) / (dark + 0.05);
   if (ratio < 4.5) fail("work/index.html", `the "Moved to" line stands at ${ratio.toFixed(2)} to 1, under 4.5`);
 }
+
+// ---- the homepage: its menu, its palette, and what is too small or too faint to use ----
+// A phone has no Ctrl key, so the one menu control left on it says Search.
+const menuRule = narrow.find((m) => /\.topnav \.navlinks/.test(m.body)) || /@media \(max-width: (?<width>\d+)px\) \{(?<body> \.topnav \.navlinks[^\n]*)\}/.exec(home)?.groups;
+if (!menuRule || Number(menuRule.width) < 800) fail("index.html", "the menu runs past the side of a window just wide enough to show its links");
+if (!menuRule || !/\.kbtn kbd \{ display: none/.test(menuRule.body) || /\.klabel/.test(menuRule.body)) fail("index.html", "on a phone the menu button names a key and not what it does");
+const named = menu && /class="kbtn"[^>]*aria-label="([^"]*)"/.exec(menu[1]);
+if (!named || !named[1].startsWith("Search")) fail("index.html", "the menu button's spoken name leaves out the word it shows");
+const sitePages = /var SITE_PAGES = \[([\s\S]*?)\];/.exec(home);
+if (!sitePages || !/label: 'dashboard', href: '\/dashboard\/'/.test(sitePages[1])) fail("index.html", "neither the menu nor the palette leads to the dashboard");
+
+// Escape and Tab are heard only while focus is inside the palette, so a press on a row must not drop it.
+const press = palette && /wrap\.addEventListener\('mousedown', (function \(e\) \{.*\})\);/.exec(palette[1]);
+if (!press) fail("index.html", "a press on 'No matches' takes the keyboard out of the command palette");
+else {
+  const box = {};
+  const cancelled = (target) => { let did = false; new Function("input", "return " + press[1])(box)({ target, preventDefault() { did = true; } }); return did; };
+  if (!cancelled({})) fail("index.html", "a press on a palette row takes the keyboard out of the command palette");
+  if (cancelled(box)) fail("index.html", "a press in the palette's own input is cancelled, so the caret cannot be placed");
+}
+
+// A title on a switched-off button is out of reach of a pointer, a finger, and the keyboard.
+const off = [...home.matchAll(/<span class="btn disabled"([^>]*)>([^<]*)</g)];
+if (!off.length) fail("index.html", "no switched-off button found, so this check reads the wrong markup");
+for (const [, attrs, words] of off)
+  if (/title=/.test(attrs) || words.trim() === "Launch") fail("index.html", "a switched-off Launch button does not say why");
+if (/\.btn\.disabled \{[^}]*opacity/.test(home)) fail("index.html", "the reason a button is off is faded below reading");
+
+// The rule of one selector, by its own first line in the sheet. `also` picks one of several.
+const sheet = home.slice(home.indexOf("<style>"), home.indexOf("</style>"));
+const ruleOf = (selector, also = /./) => {
+  const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const found = [...sheet.matchAll(new RegExp("\\n    " + escaped + " \\{([^}]*)\\}", "g"))].map((m) => m[1]).find((b) => also.test(b));
+  if (!found) fail("index.html", "no rule for " + selector);
+  return found || "";
+};
+const colour = (value) => {
+  const name = /var\((--[\w-]+)\)/.exec(value);
+  return name ? (new RegExp("\\n\\s*" + name[1] + ":\\s*(#[0-9a-f]{6})", "i").exec(home) || [])[1] : value;
+};
+const contrast = (a, b) => { const [dark, bright] = [light(a), light(b)].sort((x, y) => x - y); return (bright + 0.05) / (dark + 0.05); };
+// The clause box lays 6 percent of the warning orange over the card, whose lightest end is --ink-2.
+const tint = (over, share, under) => "#" + [1, 3, 5].map((i) => Math.round(parseInt(over.slice(i, i + 2), 16) * share + parseInt(under.slice(i, i + 2), 16) * (1 - share)).toString(16).padStart(2, "0")).join("");
+const clauseBox = tint(colour("var(--warn)"), 0.06, colour("var(--ink-2)"));
+for (const selector of [".gate-bar .tag", ".gate-clause .heading", ".gate-clause > details > summary .secnum", ".notice .clause strong", ".gate-clause ol li::before,\n    .notice .clause ol li::before", ".ghost-btn:hover", ".titlebar .tb-terms:hover"]) {
+  const words = /(?:^|[;\s])color:\s*([^;]+);/.exec(ruleOf(selector));
+  const ratio = words ? contrast(colour(words[1]), clauseBox) : 0;
+  if (ratio < 4.5) fail("index.html", `${selector} stands at ${ratio.toFixed(2)} to 1 on the notice, under 4.5`);
+}
+const selected = /\.cmdk li\.sel \.meta, \.cmdk li:hover \.meta \{ color: ([^;]+);/.exec(home);
+const onSelected = contrast(colour((selected || ["", "var(--fg-3)"])[1]), colour("var(--ink-3)"));
+if (onSelected < 4.5) fail("index.html", `the label on the palette's selected row stands at ${onSelected.toFixed(2)} to 1, under 4.5`);
+
+// Needed words are 11 pixels or more, on a phone too.
+if ([...sheet.matchAll(/\.gate-actions \.fine \{([^}]*)\}/g)].some((m) => Number((/font-size:\s*([\d.]+)px/.exec(m[1]) || [0, 11])[1]) < 11))
+  fail("index.html", "the line that says a click accepts the terms is under 11 pixels");
+if (!(Number((/font-size:\s*([\d.]+)px/.exec(tagRule ? tagRule[1] : "") || [])[1]) >= 11)) fail("index.html", "a card's tag is under 11 pixels");
+
+for (const selector of [".ptoggle", ".ghost-btn", ".titlebar .tb-terms"])
+  if (!/min-height:\s*24px/.test(ruleOf(selector))) fail("index.html", selector + " is under 24 pixels tall");
+if (!/min-width:\s*24px/.test(ruleOf(".ptoggle"))) fail("index.html", "the arrow that folds a card is under 24 pixels wide");
 
 // While the phrase box is up, nothing behind it takes the keyboard. The skip link waits with the
 // document it leads to, and the footer sits inside that document.

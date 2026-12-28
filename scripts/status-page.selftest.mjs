@@ -327,7 +327,7 @@ await group("milestones", async () => {
   const p = await makePage((files) => { for (const id in cases) files[id].milestone = cases[id][0]; });
   for (const id in cases) check(meta(p, id, "milestone") === cases[id][1], id + " prints " + cases[id][1] + " (" + meta(p, id, "milestone") + ")");
 
-  // The home page prints the trimmed label alone. The comment on the page's copy once said the
+  // The home page prints the trimmed label, with a word in front of one that opens on a number. The comment on the page's copy once said the
   // two pages print the same words, though this one adds an id and a status.
   const updater = readFileSync(join(root, "scripts/update-project-pages.mjs"), "utf8");
   const from = updater.indexOf("const mfmt = "), to = updater.indexOf("\n};", from);
@@ -560,6 +560,10 @@ await group("layout rules", async () => {
   check(/flex: 0 1 9px/.test(bar) && /min-width: 0/.test(bar) && !/[^-]width: 9px/.test(bar), "the lens bars may shrink");
   for (const sel of [".card .name", ".constellation .label", ".card .panel .heading"]) check(/margin: 0/.test(rule(sel)), sel + " drops the heading's own margin");
   for (const sel of [".constellation .label", ".card .panel .heading"]) check(/font-weight: 400/.test(rule(sel)), sel + " keeps its weight");
+  const small = [...css.matchAll(/([^{}]+)\{[^{}]*font-size:\s*([\d.]+)px/g)].filter((m) => Number(m[2]) < 11).map((m) => m[1].trim());
+  check(!small.length, "no words are under 11 pixels (" + small.join(", ") + ")");
+  check(/display: inline-block; padding: 4px 0/.test(rule(".crumb a")), "the breadcrumb links are at least 24 pixels tall");
+  check(/padding: 4px 0/.test(rule(".card .panel.bar-raise .lens-scores summary")), "the lens scores line is at least 24 pixels tall");
 });
 
 if (failed) { console.log(failed + " status page check(s) failed"); process.exit(1); }

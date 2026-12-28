@@ -60,7 +60,7 @@ const fixture = () => ({
     Guardian: { sessions: 4, allTime: { input: 2000, costUSD: 2 } },
   } },
   backfill: {},
-  // the last row is the one the health chart prints: 1 open, 7 closed, and a mean health of 72.5
+  // the health chart's newest point is the cards, 1 open and 7 closed; the row for today is hours behind them
   trend: { rows: [
     { d: "2026-12-22", projects: { Gnosis: { open: 9, closed: 1, health: 10 } } },
     { d: "2026-12-23", projects: { Cattery: { open: 0, closed: 1, health: 60, audit: 1 }, Gnosis: { open: 1, closed: 6, health: 85, oldestOpen: 4, audit: 2 } } },
@@ -86,7 +86,7 @@ const fixture = () => ({
       flow: { centre: "4.0k", chart: "30 day flow for All Projects: 7 days 6.0k tokens, 30 days 6.0k tokens, busiest day 2026-12-23 at 4.0k tokens; projects with private daily figures are not counted" },
       cost: { centre: "$4.00", chart: "30 day cost for All Projects: 7 days $5.00, 30 days $5.00, busiest day 2026-12-23 at $4.00; projects with private daily figures are not counted" },
       cache: { centre: "0", chart: "30 day cache for All Projects: 7 days 6.0k tokens, 30 days 6.0k tokens, busiest day 2026-12-23 at 0 cached tokens; projects with private daily figures are not counted" },
-      health: { centre: "1", chart: "health history for All Projects, 2 days, latest 2026-12-23: 1 open, 7 closed, health 73, oldest 4d, 2 from the nightly audit; peak 9 open" },
+      health: { centre: "1", chart: "health history for All Projects, 2 days, latest 2026-12-23: 1 open, 7 closed; peak 9 open" },
     },
     wheel: 4,
     spotlights: [
@@ -221,11 +221,29 @@ cases.push(
 // The core's centre and the chart in each view. The capture read the opening view's card and never
 // the core, so three of the four views had no row at all.
 const VIEWS = ["flow", "cost", "cache", "health"];
+// The feed was collected today and no project was used.
+const noUse = (D, f, rate) => {
+  f.usage.projects.Everything.daily = []; f.usage.projects.Gnosis.daily.pop();
+  D.totals.splice(0, 3, "0tok\nTOKENS TODAY", "$0.00est\nCOST TODAY", "\u25bc 100%\nVS YESTERDAY"); D.totals[5] = rate + "\nBURN RATE TODAY";
+  D.legend = ["Everything 0 \u00b7 0%", "Gnosis 0 \u00b7 0%", "Guardian private"];
+  D.strip = ["Guardian\nprivate", "All Projects\n0", "Everything\n0", "Gnosis\n0"];
+  D.spotlights.forEach((s) => { s.text = s.text.replace(/today \S+ \(\$[\d.]+\)/, "today 0 ($0.00)").replace(/7d \S+ \u00b7 30d \S+/, s.head.name === "Yes& Everything" ? "7d 0 \u00b7 30d 0" : "7d 2.0k \u00b7 30d 2.0k"); });
+  for (const [v, centre] of [["flow", "0"], ["cost", "$0.00"], ["cache", "0"]]) { D.views[v].centre = centre; D.views[v].chart = D.views[v].chart.replaceAll("6.0k tokens", "2.0k tokens").replaceAll("days $5.00", "days $1.00"); }
+};
 cases.push(
   ...[["flow", "4.1k"], ["cost", "$4.01"], ["cache", "1.0k"], ["health", "2"]].map(([v, wrong]) => ["a wrong centre in the " + v + " view", (D) => { D.views[v].centre = wrong; }, ["core centre, " + v + " view"]]),
   ...[["flow", "6.0k", "6.1k"], ["cost", "$5.00", "$5.01"], ["cache", "6.0k", "6.1k"], ["health", "1 open", "9 open"]].map(([v, from, to]) => ["a wrong chart label in the " + v + " view", (D) => { D.views[v].chart = D.views[v].chart.replace(from, to); }, ["chart label, " + v + " view"]]),
   ...VIEWS.map((v) => ["a capture with no " + v + " view", (D) => { delete D.views[v]; }, ["core centre, " + v + " view", "chart label, " + v + " view"]]),
   ["a capture that opened no view", (D) => { delete D.views; }, VIEWS.flatMap((v) => ["core centre, " + v + " view", "chart label, " + v + " view"])],
+  // Gnosis's own health is on its card, so the scores here are a retired project's and the mean is its own.
+  ["a health label with every figure of the cards in it", (D, f) => {
+    f.statuses.Cattery.barRaise.health = 73; f.statuses.Gnosis.barRaise.openFindings = [{ id: "a-01", firstSeen: "2026-12-19" }, { id: "a-02", firstSeen: "2026-12-21T02:00:00Z" }]; f.statuses.Gnosis.audit = { findings: { low: 2 } };
+    D.band.nums[1] = "2\nAUDIT"; spots(D, "+ 0 audit", "+ 2 audit");
+    D.views.health.chart = D.views.health.chart.replace("7 closed;", "7 closed, health 73, oldest 4d, 2 from the nightly audit;");
+  }, []],
+  ["a health label from the file's row and not the cards", (D) => { D.views.health.chart = D.views.health.chart.replace("7 closed;", "7 closed, health 73, oldest 4d, 2 from the nightly audit;"); }, ["chart label, health view"]],
+  ["no use today, whose burn rate is two hyphens", (D, f) => noUse(D, f, "--"), []],
+  ["no use today, printed as a rate of nothing", (D, f) => noUse(D, f, "$0.00/1M"), ["burn rate today"]],
   ["cache reads and writes in the cache view's centre", (D, f) => { Object.assign(f.usage.projects.Gnosis.daily[1], { input: 100, cacheRead: 700, cacheWrite: 200 }); D.views.cache.centre = "900"; }, []],
   ["the same day with uncached input in it", (D, f) => { Object.assign(f.usage.projects.Gnosis.daily[1], { input: 100, cacheRead: 700, cacheWrite: 200 }); D.views.cache.centre = "1.0k"; }, ["core centre, cache view"]],
 );
@@ -238,7 +256,7 @@ const chips = (D, f, words) => {
   f.statuses.Everything.paused = { since: "2026-09-22" };
   D.spotlights[0].text += "\n" + words;
   [[1, "Everything", "needs-attention"], [2, "Gnosis", "working"]].forEach(([i, id, verdict]) => {
-    f.statuses[id].barRaise.health = 80; D.spotlights[i].chips.push(verdict + " 80"); D.spotlights[i].text += "\n80\nHEALTH";
+    f.statuses[id].barRaise.health = 80; D.views.health.chart = D.views.health.chart.replace("7 closed;", "7 closed, health 80;"); D.spotlights[i].chips.push(verdict + " 80"); D.spotlights[i].text += "\n80\nHEALTH";
   });
 };
 cases.push(
@@ -246,7 +264,7 @@ cases.push(
   ["a stopped project's verdict counted", (D, f) => chips(D, f, "1 working\n2 needs-attention"), ["bucket needs-attention", "bucket paused or retired"]],
   ["a retired project's audit left out", (D, f) => { f.statuses.Cattery.audit = { findings: { medium: 3 } }; }, []],
   ["a retired project's audit counted", (D, f) => { f.statuses.Cattery.audit = { findings: { medium: 3 } }; D.band.nums[1] = "3\nAUDIT"; spots(D, "+ 0 audit", "+ 3 audit"); }, ["band audit", "found line"]],
-  ["a project the registry marks as paused, its audit counted", (D, f) => { f.reg.projects[2].stalled = "2026-09-22"; f.statuses.Gnosis.audit = { findings: { low: 2 } }; D.band.nums[1] = "2\nAUDIT"; spots(D, "+ 0 audit", "+ 2 audit"); D.views.health.chart = D.views.health.chart.replace(", 2 from the nightly audit", ""); }, ["band audit", "found line"]],
+  ["a project the registry marks as paused, its audit counted", (D, f) => { f.reg.projects[2].stalled = "2026-09-22"; f.statuses.Gnosis.audit = { findings: { low: 2 } }; D.band.nums[1] = "2\nAUDIT"; spots(D, "+ 0 audit", "+ 2 audit"); }, ["band audit", "found line"]],
 );
 
 // From midnight Central to the first collection the feed holds nothing for today. The page prints

@@ -55,6 +55,10 @@ const mfmt = (m) => {
   if (s.length > 52) s = s.slice(0, 50).replace(/\s+\S*$/, "") + "...";
   return s;
 };
+// A label that opens on a number ("v0.5 shipped") stands beside the version pill, and a reader takes
+// the two for one count that disagrees, so the word goes in front. Kept out of mfmt, which the
+// status page's self-test compares with that page's own text.
+const mword = (s) => (/^v?\d+\.\d/.test(s) ? `milestone ${s}` : s);
 // Milestone STATUS as prose. A page that hand-writes "in progress" beside a
 // milestone whose status field already reads done drifts the moment the project
 // ships it; Budget carried that contradiction through eight review runs.
@@ -97,7 +101,7 @@ function checkCleared(text, id, d, page) {
   const before = t;
   for (const [id, d] of Object.entries(data)) {
     let r = stamp(t, `version:${id}`, vfmt(d.version)); t = r.text; if (r.hit) stamped++;
-    r = stamp(t, `milestone:${id}`, mfmt(d.milestone)); t = r.text; if (r.hit) stamped++;
+    r = stamp(t, `milestone:${id}`, mword(mfmt(d.milestone))); t = r.text; if (r.hit) stamped++;
     checkCleared(t, id, d, "index.html");
   }
   if (t !== before) {
@@ -130,7 +134,7 @@ for (const [slug, id] of Object.entries(SLUGS)) {
     for (const [key, value] of [
       [`version:${id}`, vfmt(d.version)],
       ["version", vfmt(d.version)],
-      [`milestone:${id}`, mid + mlabel],
+      [`milestone:${id}`, mword(mid + mlabel)],
       [`milestone-status:${id}`, sfmt(d.milestone)],
     ]) {
       const r = stamp(t, key, value); t = r.text; if (r.hit) stamped++;

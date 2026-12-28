@@ -106,7 +106,14 @@ try {
   ok(long.status === 0 && cut === "Phase two built and waiting on its launch...", "a long milestone is cut between words", cut);
   w("status/data/Beta.json", JSON.stringify({ version: "v0.9.0", milestone: "v1.0 - first cut. Nothing after it" }));
   run();
-  ok(r("index.html").includes("<!--live:milestone:Beta-->v1.0 - first cut<!--/live-->"), "a full stop inside a version does not end the label");
+  ok(r("index.html").includes("<!--live:milestone:Beta-->milestone v1.0 - first cut<!--/live-->"), "a full stop inside a version does not end the label, and the card says the number is a milestone", r("index.html"));
+  ok(r("projects/beta/index.html").includes("<!--live:milestone:Beta-->milestone v1.0 - first cut<!--/live-->"), "the project page says the number is a milestone", r("projects/beta/index.html"));
+  // Only a label that opens on a version number can be taken for the version beside it.
+  for (const [label, printed] of [["1.0 shipped; paused", "milestone 1.0 shipped"], ["Beta polish", "Beta polish"], ["M4, Fixture lock", "M4, Fixture lock"], ["2 rounds of polish", "2 rounds of polish"]]) {
+    w("status/data/Beta.json", JSON.stringify({ version: "v0.9.0", milestone: label }));
+    run();
+    ok(["index.html", "projects/beta/index.html"].every((p) => r(p).includes(`<!--live:milestone:Beta-->${printed}<!--/live-->`)), `the milestone "${label}" is printed as "${printed}"`, r("index.html"));
+  }
 
   // A "what's new" heading is a hand-written promise about the section below it. The stamper
   // once put the new version into it before the prose guard read the page, so old prose passed.

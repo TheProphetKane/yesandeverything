@@ -274,6 +274,7 @@ await group("titles", () => {
   // the all-time tiles, from all projects to one and back through the enrichment
   Object.assign(p.world, { TOT: tiles.map((t) => { const n = new Node("div"); t.appendChild(n); return { n }; }), LAST: { backfill: { horizon: "2026-04-28" } }, scopeTag: "", TIPS: { allTime: "every token", allTimeCost: "every dollar" },
     setCell() {}, fmtTok: String, fmtUSD: String, backfillFor: (f) => (f === "ALL" ? { estTokens: 1, estCostUSD: 1 } : null), frozenTag: () => "", frozenNote: () => "" });
+  p.run(fnText("estimateWords"));
   let picked = "";
   const show = (filter, tok) => { p.world.FILTER = filter; p.world.tAll = { tok, cost: tok }; p.run("(function () {" + cut("all-time-title") + "})()"); picked = tiles[3].title; p.run("enrich(d)"); };
   show("ALL", 127);
@@ -290,7 +291,7 @@ await group("burn rate", () => {
   p.run(cut("burn-rate"));
   const at = (perThousand) => p.run("fmtBurn(burnRate({ tok: 2000000, cost: " + perThousand * 2000 + " }))");
   check(at(0.00089) === "$0.89" && at(0.00141) === "$1.41", "$0.00089 and $0.00141 a thousand print apart (" + at(0.00089) + ", " + at(0.00141) + ")");
-  check(p.run("burnRate({ tok: 0, cost: 0 })") === 0, "a day with no tokens reads zero");
+  check(p.run("burnRate({ tok: 0, cost: 0 })") === null, "a day with no tokens has no rate");
   check(!/"\/1k/.test(html), "no tile still prints the old unit");
 });
 
@@ -1000,6 +1001,7 @@ await group("an empty health view", () => {
   check(/^the health history did not load/.test(words()), "a file that did not come is said to have not loaded (" + words() + ")");
   p.world.LAST.trend = { generatedAt: "2026-12-23T18:00:00Z", rows: [] };
   check(/^no health history yet for this scope/.test(words()), "a file with no rows says there is no history yet (" + words() + ")");
+  check(!/collector|ledger|2026-08-24/.test(words()) && /data sync writes one row per day/.test(words()), "and says what writes the rows (" + words() + ")");
 });
 
 // 36. A step of the scan line writes transforms alone and reads no size, so it lays nothing out.
@@ -1104,7 +1106,7 @@ const boardOf = (statuses, extra = {}) => {
   p.world.svgEl = (tag, attrs) => { const n = p.world.el(tag, attrs); Object.defineProperty(n, "lastChild", { get: () => n.kids[n.kids.length - 1] || null }); return n; };
   p.world.sparkSvg = () => { p.world.sparks++; return new Node("svg"); };
   for (const name of ["day-key", "burn-rate", "probe-age", "backlog-words", "milestone-words"]) p.run(cut(name));
-  for (const name of ["activatable", "totalIn", "totalTok", "fmtTok", "fmtUSD", "fmtCount", "countUp", "inFilter", "isWithheld", "byDayFor", "backfillFor", "queuedFor", "queuePrivate", "waitingFor", "closedFor", "auditOf", "auditFor", "ageDays", "oldestOpenOf", "oldestOpenFor", "staleFor",
+  for (const name of ["activatable", "totalIn", "totalTok", "fmtTok", "fmtUSD", "fmtCount", "countUp", "inFilter", "isWithheld", "byDayFor", "backfillFor", "queuedFor", "queuePrivate", "waitingFor", "closedFor", "auditOf", "auditFor", "healthTip", "estimateWords", "ageDays", "oldestOpenOf", "oldestOpenFor", "staleFor",
     "gatesOf", "backlogCountOf", "deferredCountFor", "stalledSince", "stoppedWords", "reviewWords", "meanTip", "withheldIds", "privateNote", "dayPending", "dayWord", "frozenOn", "shortDay", "frozenTag", "frozenNote", "verText", "verdictColor", "completionColor", "listRowHead", "arcGauge", "keyRow", "coreMetric", "coreRows", "coreUnit", "nameSwatch", "spotlightRow", "renderTotals", "openStats", "openCoreBig", "openRadarBig", "buildListRow", "buildInner"]) p.run(fnText(name));
   p.world.buildFlow = () => new Node("div"); p.world.radarSvg = () => ({ svg: new Node("svg") });
   return p;
@@ -1240,11 +1242,15 @@ await group("a day not collected yet", () => {
   check(p.run("stripLabel({ displayName: 'Gnosis' }, false, null, 55)") === "Gnosis, today not collected yet, 55% complete", "whose spoken label says it in words");
   const side = { g: new Node("div"), dot: new Node("i"), nm: new Node("b"), tk: new Node("b"), dir: 1 };
   p.world.side = side; p.run("updateGhost(side, 2)");
-  check(side.tk.textContent === "-- today · 55%", "and the card beside the wheel (" + side.tk.textContent + ")");
+  check(side.tk.textContent === "-- today · 55% done", "and the card beside the wheel (" + side.tk.textContent + ")");
   p.world.FILTER = "ALL"; p.run("openCoreBig()");
   check(/today is not collected yet/.test(p.world.shown.textContent) && !/burned/.test(p.world.shown.textContent), "the enlarged core does not say nothing was burned");
   p.world.LAST.usage.generatedAt = "2026-12-24T06:05:00Z";
-  check(tiles("ALL") === "0tok,$0.00est,\u25bc 100%,$0.00/1M", "a feed made after midnight with no use in it is a true zero (" + tiles("ALL") + ")");
+  check(tiles("ALL") === "0tok,$0.00est,\u25bc 100%,--", "a feed made after midnight with no use in it is a true zero, with no burn rate (" + tiles("ALL") + ")");
+  const idle = statsOf(p, "ALL");
+  check(idle["tokens today"] === "0tok" && idle["burn rate today"] === "--", "the stats view says the same (" + JSON.stringify(idle) + ")");
+  p.world.side = side; p.world.LAST.statuses.Rising = { completion: { pct: null } }; p.run("updateGhost(side, 4)");
+  check(side.tk.textContent === "0 today", "a card with no completion score prints none beside the wheel (" + side.tk.textContent + ")");
 });
 
 // Nothing audits a paused or retired project, so its last findings could never leave the band.
@@ -1376,7 +1382,7 @@ await group("cost sums", () => {
 // The curve's scale starts at one finding, and that floor was printed as a peak.
 await group("the health view's peak", () => {
   const p = boardOf({}, { W: 640, H: 130, MID: 58, AMP: 48 });
-  p.run(cut("chart-words")); for (const name of ["smoothPath", "trendSeries", "buildHealth"]) p.run(fnText(name));
+  p.run(cut("chart-words")); for (const name of ["smoothPath", "livePoint", "trendSeries", "buildHealth"]) p.run(fnText(name));
   const peak = (opens) => {
     p.world.LAST.trend = { rows: opens.map((open, i) => ({ d: daysBack("2026-12-23", opens.length - 1 - i), projects: { Gnosis: { open, closed: 1, health: 84 } } })) };
     const f = p.run("buildHealth('Gnosis')");
@@ -1389,6 +1395,115 @@ await group("the health view's peak", () => {
   const audits = (id) => p.run("buildHealth('" + id + "')").querySelector(".axis-note").kids[0].textContent;
   check(audits("ALL") === "0 open · 2 from the nightly audit" && audits("Rising") === "0 open · 3 from the nightly audit", "all projects leave out a retired project's last audit, and its own view keeps it (" + audits("ALL") + "; " + audits("Rising") + ")");
   check(peak([...none.slice(1), 3]) === "peak 3 open; peak 3 open", "one day with three peaks at 3 (" + peak([...none.slice(1), 3]) + ")");
+});
+
+// The file's row for today is hours behind the cards, so one card printed 2 open beside 0 open.
+await group("the health view's newest day", () => {
+  const seen = [{ id: "a-01", firstSeen: "2026-12-20" }];
+  const p = boardOf({}, { W: 640, H: 130, MID: 58, AMP: 48 });
+  p.run(cut("chart-words")); for (const name of ["smoothPath", "livePoint", "trendSeries", "buildHealth"]) p.run(fnText(name));
+  const row = (back, open) => ({ d: daysBack("2026-12-23", back), projects: { Gnosis: { open, closed: 110, health: 80 }, Rising: { open: 1, closed: 5, health: 60 } } });
+  const draw = (id) => { const f = p.run("buildHealth('" + id + "')"); return { note: f.querySelector(".axis-note").kids[0], edge: f.querySelector(".axis-note").kids[2], label: f.querySelector("svg").getAttribute("aria-label") }; };
+  p.world.LAST.trend = { rows: [row(1, 3), row(0, 2)] };
+  const file = draw("Gnosis");
+  check(file.note.textContent === "2 open \u00b7 110 closed \u00b7 health 80" && /newest row/.test(file.note.title), "with no card in yet the file's rows stand (" + file.note.textContent + ")");
+  check(!/collector|ledger|2026-08-24/.test(file.edge.title) && /data sync/.test(file.edge.title) && /keeps 90 days/.test(file.edge.title), "the history says what writes it and how much it keeps (" + file.edge.title + ")");
+  p.world.LAST.statuses = { Gnosis: { barRaise: { actionsOpen: 0, actionsClosed: 112, health: 90 } }, Rising: { barRaise: { actionsOpen: 1, actionsClosed: 6, health: 70, openFindings: seen }, audit: { findings: { low: 2 } } } };
+  const one = draw("Gnosis"), all = draw("ALL");
+  check(one.note.textContent === "0 open \u00b7 112 closed \u00b7 health 90" && /project cards/.test(one.note.title), "a project's figures are its card's (" + one.note.textContent + "; " + one.note.title + ")");
+  check(all.note.textContent === "1 open \u00b7 118 closed \u00b7 health 80 \u00b7 oldest 3d \u00b7 2 from the nightly audit", "and all projects' are the cards' together (" + all.note.textContent + ")");
+  check(/, 2 days, latest 2026-12-23: 0 open/.test(one.label), "today's point takes the place of today's row (" + one.label + ")");
+  p.world.LAST.trend = { rows: Array.from({ length: 30 }, (_, i) => row(30 - i, 2)) };
+  check(/, 30 days, latest 2026-12-23: 0 open/.test(draw("Gnosis").label), "or follows the last row, and the chart still draws thirty (" + draw("Gnosis").label + ")");
+  p.world.LAST.trend = { rows: [] };
+  check(/^no health history yet/.test(p.run("buildHealth('Gnosis')").textContent), "a card alone is not a history");
+});
+
+// Every day of use since the classifier started has its cache figures, so an empty one is a day of no use.
+await group("a day of no use in the flow chart", () => {
+  const p = boardOf({}, { W: 640, H: 130, MID: 58, AMP: 48 });
+  p.world.window.ResizeObserver = null;
+  p.run(cut("chart-words")); for (const name of ["smoothPath", "dow", "buildFlow"]) p.run(fnText(name));
+  const open = (used) => {
+    p.world.LAST.usage.projects.Gnosis.daily = used.map((i) => ({ d: daysBack(p.run("dayKey(0)"), i), input: 1000, costUSD: 1, cacheEff: { gainUsd: 2, ttlLossUsd: 1 } }));
+    const f = p.run("buildFlow('Gnosis', byDayFor('Gnosis'))");
+    Object.assign(f.querySelector("svg"), { getBoundingClientRect: () => ({ left: 0, width: 290, height: 130 }) });
+    return { titles: ["gain", "loss"].map((c) => f.querySelectorAll(".side-label").find((l) => l.classList.contains(c)).title),
+      tip: (back) => { f.on.mousemove[0]({ clientX: (29 - back) * 10 }); return f.querySelector(".tip").textContent; } };
+  };
+  const quiet = open([27, 5]);
+  check(quiet.titles.every((t) => !/Measured from/.test(t)), "a first row two days into the window does not date the measuring (" + quiet.titles[0] + ")");
+  check(/cache saved \/ lost: no use this day$/.test(quiet.tip(10)) && /cache saved \/ lost: no use this day$/.test(quiet.tip(0)), "an empty day says there was no use (" + quiet.tip(10) + ")");
+  check(/cache saved \$2\.00/.test(quiet.tip(5)), "a day of use keeps its figures (" + quiet.tip(5) + ")");
+  p.world.LAST.usage.generatedAt = "2026-12-23T05:50:00Z";
+  check(/cache saved \/ lost: not collected yet$/.test(quiet.tip(0)) && /no use this day$/.test(quiet.tip(1)), "a day not collected yet is not called one of no use (" + quiet.tip(0) + ")");
+  // a window that opens before the classifier's first day, 2026-08-24
+  p.w.now = Date.parse("2026-09-10T18:00:00Z"); p.world.LAST.usage.generatedAt = "2026-09-10T17:00:00Z";
+  const early = open([10, 0]);
+  check(early.titles.every((t) => / Measured from 2026-08-24; nothing is drawn before that/.test(t)), "a window that opens earlier gives the classifier's own first day (" + early.titles[0] + ")");
+  check(/not measured this day$/.test(early.tip(18)) && /no use this day$/.test(early.tip(17)), "and only a day before it is not measured (" + early.tip(18) + "; " + early.tip(17) + ")");
+});
+
+// The estimate fills days inside the logged window, and the titles called it older than the log.
+await group("what the estimate stands for", () => {
+  const p = boardOf({}), days = (...list) => ({ estTokens: 500, estCostUSD: 2, perDay: list.map((d) => ({ d, tok: 100, cost: 1 })) });
+  p.world.LAST.backfill = { horizon: "2026-04-28", totals: days("2026-05-01", "2026-05-09", "2026-06-08"), projects: { Gnosis: days("2026-05-09") } };
+  const titles = (id) => {
+    p.world.FILTER = id; p.run("renderTotals(LAST.usage, LAST.statuses)"); const out = [3, 4].map((i) => p.world.TOT[i].n.parentNode.title);
+    p.run("openStats()"); out.push(p.world.shown.all().find((n) => n.className === "blabel" && /^all-time tokens/.test(n.textContent)).parentNode.title);
+    return [...out, cardOf(p, id).querySelector(".usage-line").title];
+  };
+  const all = titles("ALL"), one = titles("Gnosis");
+  check(all.every((t) => /~\S+ estimated for days from 2026-05-01 to 2026-06-08 whose logs were partly deleted/.test(t)), "the tiles, the stats view, and the card date the estimate by its own days (" + all.join(" | ") + ")");
+  check(one.every((t) => /~\S+ estimated for 2026-05-09, whose logs were partly deleted/.test(t)), "and one project by its own (" + one.join(" | ") + ")");
+  check(![...all, ...one].some((t) => /pre-log|2026-04-28/.test(t)), "none calls it older than the log");
+});
+
+// Guardian here publishes no card, as Skylight and Architecture do not. A zero said it had been reviewed.
+await group("a project with no card", () => {
+  const p = boardOf({ Gnosis: { barRaise: { actionsOpen: 0, actionsClosed: 3 } }, Rising: { stale: true } });
+  p.run(cut("focus-keep")); p.run(cut("band"));
+  const see = (id) => {
+    p.world.FILTER = id; p.run("renderTotals(LAST.usage, LAST.statuses)"); p.run("bandNums()");
+    const stale = p.world.$("band-nums").querySelectorAll(".band-num").find((n) => /stale$/.test(n.textContent));
+    return [p.world.TOT[6].n.textContent, stale ? stale.textContent : "none", statsOf(p, id)["review actions open"]].join();
+  };
+  check(see("Guardian") === "--,none,--", "it prints no count of open findings and no stale figure (" + see("Guardian") + ")");
+  check(see("Gnosis") === "0open,0stale,0", "a reviewed project with none open keeps its zeros (" + see("Gnosis") + ")");
+  check(see("Rising") === "--,1stale,--", "a card with no review is stale or not, and has no count (" + see("Rising") + ")");
+  check(see("ALL") === "0open,1stale,0", "all projects sum the cards there are (" + see("ALL") + ")");
+});
+
+await group("the lenses behind a health score", () => {
+  const lenses = (n) => Object.fromEntries(Array.from({ length: n }, (_, i) => ["lens-" + i, 80]));
+  const p = boardOf({ Gnosis: { barRaise: { health: 88, verdict: "working", lensScores: lenses(24), latestReportAt: "2026-12-17T18:00:00Z" } }, Rising: { barRaise: { health: 70, verdict: "working" } } });
+  const tip = (id) => cardOf(p, id).querySelectorAll(".gauge").find((g) => /health/.test(g.textContent)).title;
+  check(/^weighted mean of 24 review lenses, reviewed 6d ago \u00b7 click/.test(tip("Gnosis")), "the health title counts the card's own lenses and dates the review (" + tip("Gnosis") + ")");
+  check(/^weighted mean of the review lenses \u00b7 click/.test(tip("Rising")), "a card with no lens scores gives no count (" + tip("Rising") + ")");
+  check(!/daily/.test(TIP_LIST.verdict), "the verdict's title does not call the review daily (" + TIP_LIST.verdict + ")");
+});
+
+// A day still running was set against whole days in red.
+await group("today against the past week", () => {
+  const p = boardOf({}), daily = p.world.LAST.usage.projects.Gnosis.daily;
+  const figure = (input) => { Object.assign(daily[0], { input, cacheRead: 0, cacheWrite: 0 }); statsOf(p, "Gnosis"); return p.world.shown.all().find((n) => n.className === "blabel" && n.textContent === "vs past week").parentNode.querySelector(".bnum"); };
+  for (const [input, words] of [[2800, "\u25bc 72%"], [20000, "\u25b2 100%"]]) {
+    const n = figure(input);
+    check(n.textContent === words + "today so far vs prior 7-day avg", "the words say the day is not over (" + n.textContent + ")");
+    check(n.querySelectorAll(".up,.dn").length === 0 && n.kids[0].className === "", "and the figure is neither green nor red");
+  }
+});
+
+// An empty track is how 0 percent is drawn.
+await group("progress bars on the strip", () => {
+  const p = boardOf({ Gnosis: { completion: { pct: 55 } }, Rising: { completion: { pct: 0 } }, Everything: { version: "1" } }, { STRIP: {}, getComputedStyle: () => ({ display: "grid" }), stripStops() {}, setMiniCenter() {} });
+  p.run(cut("chart-words")); p.run(cut("strip-order")); p.world.setMiniCenter = () => {};
+  for (const name of ["smoothPath", "renderStrip"]) p.run(fnText(name));
+  p.world.stripStops = () => {};
+  p.run("renderStrip(LAST.usage, LAST.statuses)");
+  const bars = (id) => p.world.STRIP[id].node.querySelectorAll(".mbar").map((n) => n.title).join();
+  check(["ALL", "Everything", "Guardian"].every((id) => bars(id) === ""), "a card with no score has no bar, all projects among them (" + ["ALL", "Everything", "Guardian"].map(bars) + ")");
+  check(bars("Gnosis") === "55% to done" && bars("Rising") === "0% to done", "a scored card has one, at 0 percent too (" + bars("Gnosis") + "; " + bars("Rising") + ")");
 });
 
 // 48. Every wheel move ends in updateSelectionChrome, so what follows the choice is drawn there.

@@ -1265,8 +1265,8 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
     reviewActions: "open findings from the latest reviews",
     lastCollected: "when the collector last pushed data",
     complete: "owner-anchored percent to done",
-    health: "weighted mean of 12 review lenses",
-    verdict: "from the latest daily review pass",
+    health: "weighted mean of the review lenses",
+    verdict: "from the latest review pass",
     ctx: "cache reads today against cache writes and fresh input",
     ship: "how recently a commit was pushed",
     actions: "open findings from the latest review",
@@ -1397,8 +1397,8 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
   // sum through these two so the fix can't silently drift again.
   function totalIn(rec) { return rec ? ((rec.input || 0) + (rec.cacheRead || 0) + (rec.cacheWrite || 0)) : 0; }
   function totalTok(rec) { return totalIn(rec) + (rec ? (rec.output || 0) : 0); }
-  /* Pre-log backfill: calibrated estimate of spend older than the surviving
-     transcripts (git commits x measured tokens-per-commit; see
+  /* Backfill: calibrated estimate for days inside the logged window whose
+     transcripts were partly deleted (git commits x measured tokens-per-commit; see
      scripts/estimate-usage-backfill.ps1). Kept separate from measured data;
      surfaces with an approx mark and a measured/estimated split tooltip. */
   function backfillFor(scope) {
@@ -1407,6 +1407,11 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
     if (scope === "ALL") return b.totals && b.totals.estTokens ? b.totals : null;
     var p = b.projects[scope];
     return p && p.estTokens ? p : null;
+  }
+  // What the estimate stands for, dated by the days it holds.
+  function estimateWords(bf) {
+    var days = (bf.perDay || []).map(function (e) { return e.d; }).sort(), first = days[0], last = days[days.length - 1];
+    return " estimated for " + (!first ? "days" : first === last ? first + "," : "days from " + first + " to " + last) + " whose logs were partly deleted";
   }
   /* Work vocabulary, uniform across every project and the ALL view:
      - open actions: review findings still open (barRaise.actionsOpen)
@@ -1514,6 +1519,12 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
     });
     return seen ? acc : null;
   }
+  // Each review runs its own number of lenses, so a card's health says how many it averages.
+  function healthTip(br) {
+    var n = Object.keys(br.lensScores || {}).length;
+    return (n ? "weighted mean of " + n + " review lens" + (n === 1 ? "" : "es") : TIPS.health) +
+      (br.latestReportAt ? ", reviewed " + fmtAgo(br.latestReportAt) : "");
+  }
   // Age of the oldest finding still open, in days, from openFindings[].firstSeen. The
   // single most damning number the review loop produces and it was collected nightly for
   // weeks without ever reaching a screen. Counted in Central calendar days: elapsed time from
@@ -1543,14 +1554,17 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
     });
     return best;
   }
+  // null, not 0, for a project that publishes no status: it has nothing to be fresh.
   function staleFor(scope) {
     var st = LAST && LAST.statuses; if (!st) return null;
-    var n = 0;
+    var n = 0, seen = false;
     Object.keys(st).forEach(function (k) {
       if (scope !== "ALL" && k !== scope) return;
-      if (st[k] && st[k].stale === true) n++;
+      if (!st[k]) return;
+      seen = true;
+      if (st[k].stale === true) n++;
     });
-    return n;
+    return seen ? n : null;
   }
   function tensionsOf(st) {
     var t = st && st.barRaise && st.barRaise.tensionsOpen;
@@ -2460,11 +2474,25 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
   // Reads dashboard/data/health-trend.json, one row per project per day, kept by scripts/health-trend.py
   // in the four-hourly dashboard data sync. Open findings ride above the midline, review health below it, on
   // the same geometry as the token wave so the two views read the same way.
+  // Today's point, from the same cards the chips read. The file's own row for today is hours behind them.
+  function livePoint(projId) {
+    var st = (LAST && LAST.statuses) || {}, open = 0, closed = 0, health = 0, nH = 0, any = false;
+    Object.keys(st).forEach(function (pid) {
+      if (projId !== "ALL" && pid !== projId) return;
+      var br = st[pid] && st[pid].barRaise;
+      if (!br) return;
+      any = true;
+      open += br.actionsOpen || 0;
+      closed += br.actionsClosed || 0;
+      if (br.health != null) { health += br.health; nH++; }
+    });
+    if (!any) return null;
+    return { d: dayKey(0), open: open, closed: closed, audit: (auditFor(projId) || {}).total || 0, oldest: oldestOpenFor(projId) || 0, health: nH ? health / nH : null, any: true, live: true };
+  }
   function trendSeries(projId) {
     var t = LAST && LAST.trend;
     if (!t || !Array.isArray(t.rows) || !t.rows.length) return null;
-    var rows = t.rows.slice(-DAYS);
-    return rows.map(function (r) {
+    var rows = t.rows.slice(-DAYS).map(function (r) {
       var open = 0, health = 0, nH = 0, closed = 0, oldest = 0, audit = 0, any = false;
       Object.keys(r.projects || {}).forEach(function (pid) {
         if (projId !== "ALL" && pid !== projId) return;
@@ -2478,6 +2506,8 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
       });
       return { d: r.d, open: open, closed: closed, audit: audit, oldest: oldest, health: nH ? health / nH : null, any: any };
     }).filter(function (r) { return r.any; });
+    var now = rows.length ? livePoint(projId) : null;
+    return now ? rows.filter(function (r) { return r.d < now.d; }).concat([now]).slice(-DAYS) : rows;
   }
   /* ---------- The charts in words (chart-words:start) ----------
      A curve gives nothing to a screen reader and its day figures need a pointer, so each chart
@@ -2516,7 +2546,7 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
       var empty = el("div", { className: "list-meta" });
       empty.style.padding = "34px 4px";
       empty.style.textAlign = "center";
-      empty.textContent = !(LAST && LAST.trend) ? "the health history did not load. The next refresh asks for it again." : "no health history yet for this scope. The ledger starts the first time the collector runs after 2026-08-24 and fills one row per day from there.";
+      empty.textContent = !(LAST && LAST.trend) ? "the health history did not load. The next refresh asks for it again." : "no health history yet for this scope. The data sync writes one row per day.";
       wrap.appendChild(empty);
       return wrap;
     }
@@ -2566,9 +2596,9 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
     if (last.audit) bits.push(last.audit + " from the nightly audit");
     svg.setAttribute("aria-label", "health history for " + metaFor(projId).displayName + ", " + rows.length + " days, latest " + last.d + ": " + bits.join(", ") + "; peak " + peakOpen + " open");
     var axis = el("div", { className: "axis-note" });
-    axis.appendChild(el("span", { text: bits.join(" \u00b7 "), title: "the newest row in the ledger" }));
+    axis.appendChild(el("span", { text: bits.join(" \u00b7 "), title: last.live ? "the figures now, from the project cards" : "the newest row in the health history" }));
     axis.appendChild(el("span", { text: "peak " + peakOpen + " open", title: "the open-findings curve is scaled to its own busiest day" }));
-    var edge = el("span", { title: "one row per day, appended by the collector; the ledger starts 2026-08-24" });
+    var edge = el("span", { title: "one row per day, written by the data sync; the file keeps 90 days and the chart draws the last 30" });
     edge.appendChild(tableButton(projId, ["day", "open", "closed", "health"], function () {
       return rows.slice().reverse().map(function (r) { return [r.d, String(r.open), String(r.closed), r.health == null ? "none" : String(Math.round(r.health))]; });
     }));
@@ -2639,6 +2669,8 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
     // the same kind of quantity as the line above it. The dollars are not lost: both
     // breakdowns are still in the tooltip, where a number nobody reads at a glance belongs.
     var maxShare = 0, ceStart = -1;
+    // The first day the cache classifier read. Every day of use from here on has its cache figures.
+    var CLASSIFIED_FROM = "2026-08-24";
     for (var i = DAYS - 1; i >= 0; i--) {
       var k = dayKey(i), d = byDay[k] || {};
       var rec = { d: k, input: d.input || 0, output: d.output || 0, cacheRead: d.cacheRead || 0, cacheWrite: d.cacheWrite || 0, cost: d.costUSD || 0, cacheEff: d.cacheEff || null };
@@ -2754,7 +2786,7 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
         // them in the wave format they were in before").
         //
         // Days with no cacheEff at all are NOT DRAWN. The classifier only starts on
-        // 2026-08-24; before that, both series flatlined on the midline, which asserts "saved
+        // CLASSIFIED_FROM; before that, both series flatlined on the midline, which asserts "saved
         // nothing, lost nothing" across three weeks where nothing was ever measured.
         ceStart = -1;
         for (var ci = 0; ci < days.length; ci++) { if (days[ci].cacheEff) { ceStart = ci; break; } }
@@ -2867,8 +2899,7 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
     if (labelUp) plot.appendChild(el("span", { className: "side-label in", text: labelUp, title: VIEW === "cost" ? "estimated dollars per day" : VIEW === "cache" ? "context re-read from cache" : "prompt + context tokens in" }));
     if (labelDn) plot.appendChild(el("span", { className: "side-label out", text: labelDn, title: VIEW === "cache" ? "context written to cache" : "generated tokens out" }));
     if (isFlow && ceStart >= 0) {
-      var fromTxt = days[ceStart] ? days[ceStart].d : "";
-      var sinceTxt = ceStart > 0 ? " Measured from " + fromTxt + "; nothing is drawn before that, because nothing was classified before that." : "";
+      var sinceTxt = days[0].d < CLASSIFIED_FROM ? " Measured from " + CLASSIFIED_FROM + "; nothing is drawn before that, because nothing was classified before that." : "";
       plot.appendChild(el("span", { className: "side-label gain", text: "cache saved", title: "Dollars actually saved by cache reads that day, filled area, true scale, peak " + fmtUSD(peakGain) + "/day." + sinceTxt }));
       plot.appendChild(el("span", { className: "side-label loss", text: "re-cache lost · share", title: "A share, NOT dollars: the line is that day's wasted rebuild spend as a share of that day's saving, scaled to the worst day in view (" + (100 * maxShare).toFixed(2) + "%). Wasted means a cache write that should have been a read: idle past the one-hour or five-minute expiry, or a mid-session model or effort switch. A high red line under a shallow green day is a bad cache day. Dollars are deliberately not used here, because the waste is a near-constant fraction of the saving, so a dollar line just retraces the green one. Real peak " + fmtUSD(peakLoss) + "/day. Hover any day for the true dollar figures." + sinceTxt }));
     }
@@ -2934,7 +2965,8 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
           tip.appendChild(el("div", { className: "d", text: "  not counted as loss: subagent " + fmtUSD(ce.subagentUsd || 0) + " (5-min TTL by design) · new session " + fmtUSD(ce.sessionStartUsd || 0) }));
         }
       } else if (VIEW === "flow") {
-        tip.appendChild(el("div", { className: "d", text: "cache saved / lost: not measured this day" }));
+        var idle = r.d >= CLASSIFIED_FROM && totalTok(r) === 0;
+        tip.appendChild(el("div", { className: "d", text: "cache saved / lost: " + (!idle ? "not measured this day" : ago === 0 && dayPending() ? "not collected yet" : "no use this day") }));
       }
       tip.style.left = Math.min(rect.width - 70, Math.max(70, px)) + "px";
       tip.style.top = "8px";
@@ -2983,8 +3015,9 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
   }
 
   /* ---------- Burn rate (burn-rate:start) ----------
-     Dollars per million tokens. Per thousand, to three decimals, every day read $0.001. */
-  function burnRate(day) { return day.tok > 0 ? day.cost / (day.tok / 1000000) : 0; }
+     Dollars per million tokens. Per thousand, to three decimals, every day read $0.001.
+     A day with no tokens has no rate: null, printed as two hyphens. */
+  function burnRate(day) { return day.tok > 0 ? day.cost / (day.tok / 1000000) : null; }
   function fmtBurn(n) { return "$" + n.toFixed(2); }
   /* (burn-rate:end) */
 
@@ -3010,11 +3043,11 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
         });
       });
     }
-    var actionsOpen = 0;
+    var actionsOpen = null; // stays null when nothing in view has a review to count
     Object.keys(statuses).forEach(function (k) {
       if (!inFilter(k)) return;
       var s = statuses[k];
-      if (s && s.barRaise && s.barRaise.actionsOpen != null) actionsOpen += s.barRaise.actionsOpen;
+      if (s && s.barRaise && s.barRaise.actionsOpen != null) actionsOpen = (actionsOpen || 0) + s.barRaise.actionsOpen;
     });
     if (!TOT) {
       TOT = [];
@@ -3090,9 +3123,8 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
     if (bf) {
       setCell(3, tAll.tok + bf.estTokens, fmtTok, "tok est", "all-time" + upTo);
       setCell(4, tAll.cost + bf.estCostUSD, fmtUSD, "est", "all-time cost" + upTo);
-      var hz = LAST.backfill.horizon || "the log horizon";
-      allTimeTitle(3, "measured " + fmtTok(tAll.tok) + " since " + hz + " + ~" + fmtTok(bf.estTokens) + " estimated from pre-log commits");
-      allTimeTitle(4, "measured " + fmtUSD(tAll.cost) + " since " + hz + " + ~" + fmtUSD(bf.estCostUSD) + " estimated from pre-log commits");
+      allTimeTitle(3, "measured " + fmtTok(tAll.tok) + " + ~" + fmtTok(bf.estTokens) + estimateWords(bf));
+      allTimeTitle(4, "measured " + fmtUSD(tAll.cost) + " + ~" + fmtUSD(bf.estCostUSD) + estimateWords(bf));
     } else {
       setCell(3, tAll.tok, fmtTok, "tok", "all-time" + upTo);
       setCell(4, tAll.cost, fmtUSD, "est", "all-time cost" + upTo);
@@ -3100,8 +3132,9 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
       allTimeTitle(4, TIPS.allTimeCost);
     }
     /* (all-time-title:end) */
-    dayCell(5, burnRate(tToday), fmtBurn, "/1M", "burn rate today");
-    setCell(6, actionsOpen, function (n) { return String(Math.round(n)); }, "open", "review actions" + scopeTag);
+    var rate = burnRate(tToday);
+    dayCell(5, rate == null ? "--" : rate, fmtBurn, rate == null ? "" : "/1M", "burn rate today");
+    setCell(6, actionsOpen == null ? "--" : actionsOpen, function (n) { return String(Math.round(n)); }, actionsOpen == null ? "" : "open", "review actions" + scopeTag);
     setCell(7, usage && usage.generatedAt ? fmtAgo(usage.generatedAt) : "never", null, "", "last collected");
 
     document.title = "dashboard · " + (FILTER === "ALL" ? "" : metaFor(FILTER).tag + " · ") + (word === "--" ? "today not collected yet" : (word || fmtUSD(tToday.cost)) + " today");
@@ -3874,11 +3907,11 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
         });
       });
     }
-    var actionsOpen = 0;
+    var actionsOpen = null; // stays null when nothing in view has a review to count
     Object.keys(statuses).forEach(function (k) {
       if (!inFilter(k)) return;
       var s = statuses[k];
-      if (s && s.barRaise && s.barRaise.actionsOpen != null) actionsOpen += s.barRaise.actionsOpen;
+      if (s && s.barRaise && s.barRaise.actionsOpen != null) actionsOpen = (actionsOpen || 0) + s.barRaise.actionsOpen;
     });
     // 14-day series + week rows include the per-day purged-log estimates so
     // every surface in this overlay reads from the same lifetime basis
@@ -3931,8 +3964,9 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
     if (word) n3.textContent = word;
     else if (prevAvg > 0) {
       var pct = Math.round(((tToday.tok - prevAvg) / prevAvg) * 100);
-      n3.appendChild(el("span", { className: pct >= 0 ? "up" : "dn", text: (pct >= 0 ? "▲ " : "▼ ") + Math.abs(pct) + "%" }));
-      n3.appendChild(el("span", { className: "unit", text: "vs prior 7-day avg" }));
+      // no green or red: a day still running always starts below seven whole ones
+      n3.appendChild(el("span", { text: (pct >= 0 ? "▲ " : "▼ ") + Math.abs(pct) + "%" }));
+      n3.appendChild(el("span", { className: "unit", text: "today so far vs prior 7-day avg" }));
     } else { n3.textContent = "--"; }
     var mx7 = Math.max.apply(null, last7.concat([1]));
     var WD = ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"];
@@ -3993,12 +4027,13 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
       else { n.textContent = value; if (unit) n.appendChild(el("span", { className: "unit", text: unit })); }
       row3.appendChild(d);
     }
-    if (bfS) mini3("all-time tokens" + upTo, tAll.tok + bfS.estTokens, fmtTok, "tok est", "measured " + fmtTok(tAll.tok) + " + ~" + fmtTok(bfS.estTokens) + " estimated from pre-log commits" + upToTip);
+    if (bfS) mini3("all-time tokens" + upTo, tAll.tok + bfS.estTokens, fmtTok, "tok est", "measured " + fmtTok(tAll.tok) + " + ~" + fmtTok(bfS.estTokens) + estimateWords(bfS) + upToTip);
     else mini3("all-time tokens" + upTo, tAll.tok, fmtTok, "tok", "every token tracked, all time" + upToTip);
     var tokThisWeek = tokSeries.slice(7).reduce(function (a, b) { return a + b; }, 0);
     mini3("tokens this week", weekOnly(tokThisWeek), fmtTok, weekUnit("tok"), "in+out tokens over the last 7 days");
     mini3("cost this week", weekOnly(costThisWeek), fmtUSD, weekUnit("est"), "estimated cost over the last 7 days");
-    mini3("burn rate today", dayOnly(burnRate(tToday)), fmtBurn, dayUnit("/1M tok"), TIPS.burnRate);
+    var rate = burnRate(tToday);
+    mini3("burn rate today", dayOnly(rate == null ? "--" : rate), fmtBurn, rate == null ? "" : dayUnit("/1M tok"), TIPS.burnRate);
     grid.appendChild(row3);
     // bottom row, full width: sessions · review actions · last collected
     var brow = el("div", { className: "bigstat" });
@@ -4018,7 +4053,7 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
       brow.appendChild(d);
     }
     mini("transcripts logged", sessions, fmtCount, "", "one for each session and one for each helper run a session started");
-    mini("review actions open", actionsOpen, fmtCount, "", TIPS.reviewActions);
+    mini("review actions open", actionsOpen == null ? "--" : actionsOpen, fmtCount, "", TIPS.reviewActions);
     var closedS = closedFor(FILTER);
     if (closedS != null) mini("findings closed", closedS, fmtCount, "", TIPS.closed);
     var oldS = oldestOpenFor(FILTER);
@@ -4086,7 +4121,7 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
     gh.dot.style.background = m.hue;
     gh.dot.style.boxShadow = "0 0 8px " + m.hue + "66";
     gh.nm.textContent = m.displayName;
-    gh.tk.textContent = (isWithheld(id) ? "private" : (dayWord(id) || fmtTok(tok)) + " today") + (st && st.completion ? " · " + st.completion.pct + "%" : "");
+    gh.tk.textContent = (isWithheld(id) ? "private" : (dayWord(id) || fmtTok(tok)) + " today") + (st && st.completion && st.completion.pct != null ? " · " + st.completion.pct + "% done" : "");
     if (!REDUCED) { gh.g.classList.remove("swap"); void gh.g.offsetWidth; gh.g.classList.add("swap"); }
   }
   function updateGhosts() {
@@ -4185,7 +4220,7 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
 
     var bfI = backfillFor(isAll ? "ALL" : id);
     var ul = el("div", { className: "usage-line", title: bfI
-      ? "today's burn + lifetime incl. ~" + fmtTok(bfI.estTokens) + " / ~" + fmtUSD(bfI.estCostUSD) + " estimated from pre-log commits"
+      ? "today's burn + lifetime incl. ~" + fmtTok(bfI.estTokens) + " / ~" + fmtUSD(bfI.estCostUSD) + estimateWords(bfI)
       : "today's burn and the all-time totals" });
     ul.title += privateNote(id) + frozenNote(id);
     ul.appendChild(txt("today "));
@@ -4297,7 +4332,7 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
       gauges.appendChild(gWire(arcGauge(status.completion.pct, 100, completionColor(status.completion.pct), "complete", status.completion.pct + "%", TIPS.complete), function () { openLists("done", id); }, "click for what is left to 100 percent"));
     }
     if (br.health != null) {
-      gauges.appendChild(gWire(arcGauge(br.health, 100, verdictColor(br.verdict), "health", String(br.health), TIPS.health), openFindings, "click for the findings"));
+      gauges.appendChild(gWire(arcGauge(br.health, 100, verdictColor(br.verdict), "health", String(br.health), healthTip(br)), openFindings, "click for the findings"));
     } else if (br.verdict) {
       gauges.appendChild(gWire(arcGauge(VERDICT_APPROX[br.verdict] || 50, 100, verdictColor(br.verdict), "verdict", br.verdict, TIPS.verdict), openFindings, "click for the findings"));
     }
@@ -4551,16 +4586,16 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
       mini.appendChild(svg);
       var pct = st && st.completion ? st.completion.pct : null;
       mini.setAttribute("aria-label", stripLabel(meta, held, dayPending() ? null : todayTok, pct));
-      // usageOnly projects carry no completion anchor and must not show a progress
-      // bar; their card is usage spark and tokens only.
-      if (!meta.usageOnly) {
-        var bar = el("div", { className: "mbar", title: pct != null ? pct + "% to done" : (id === "ALL" ? "portfolio" : "no completion anchor yet") });
+      // A card with no completion score draws no bar, because an empty one reads as 0 percent. That
+      // is every usageOnly project, any other project with no score, and All Projects.
+      if (pct != null) {
+        var bar = el("div", { className: "mbar", title: pct + "% to done" });
         var fill = el("div", { className: "mfill" });
         fill.style.width = "0%";
-        fill.style.background = pct != null ? completionColor(pct) : "var(--ink-4)";
+        fill.style.background = completionColor(pct);
         bar.appendChild(fill);
         mini.appendChild(bar);
-        requestAnimationFrame(function () { requestAnimationFrame(function () { fill.style.width = (pct != null ? pct : 0) + "%"; }); });
+        requestAnimationFrame(function () { requestAnimationFrame(function () { fill.style.width = pct + "%"; }); });
       }
       mini.title = meta.displayName + (pct != null ? " · " + pct + "% complete · click to spotlight" : " · click to spotlight");
       function go() { jumpTo(CYCLE.indexOf(id)); }
