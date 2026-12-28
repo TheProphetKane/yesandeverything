@@ -1444,6 +1444,47 @@ await group("a day of no use in the flow chart", () => {
   check(/not measured this day$/.test(early.tip(18)) && /no use this day$/.test(early.tip(17)), "and only a day before it is not measured (" + early.tip(18) + "; " + early.tip(17) + ")");
 });
 
+// The collector files a session's ordinary cache growth apart from the switch loss, and the chart shows it.
+await group("cache growth in the flow chart", () => {
+  const p = boardOf({}, { W: 640, H: 130, MID: 58, AMP: 48 });
+  p.world.window.ResizeObserver = null;
+  p.run(cut("chart-words")); for (const name of ["smoothPath", "dow", "buildFlow"]) p.run(fnText(name));
+  const clock = (day) => { p.w.now = Date.parse(day + "T18:00:00Z"); p.world.LAST.usage.generatedAt = day + "T17:00:00Z"; };
+  const day = (back, cacheEff) => ({ d: daysBack(p.run("dayKey(0)"), back), input: 1000, costUSD: 1, cacheEff });
+  const older = { gainUsd: 2, switchLossUsd: 1, subagentUsd: 0.5 }, newer = { gainUsd: 2, switchLossUsd: 0.4, growthUsd: 0.6, growthTokens: 900 }, helper = { gainUsd: 2, subagentUsd: 1 };
+  const words = " Before 2026-12-29 the ordinary growth of a session's cached text was counted as lost, so earlier days read higher.";
+  const open = (id, rows) => {
+    p.world.LAST.usage.projects.Gnosis.daily = rows;
+    const f = p.run("buildFlow('" + id + "', byDayFor('" + id + "'))"), label = (c) => f.querySelectorAll(".side-label").find((l) => l.classList.contains(c)).title;
+    Object.assign(f.querySelector("svg"), { getBoundingClientRect: () => ({ left: 0, width: 290, height: 130 }) });
+    return { gain: label("gain"), loss: label("loss"), tip: (back) => { f.on.mousemove[0]({ clientX: (29 - back) * 10 }); return f.querySelector(".tip").textContent; } };
+  };
+  // a window that ends before the change, on the board's own clock of 2026-12-23
+  check(!/ordinary growth/.test(open("Gnosis", [day(5, older), day(1, older)]).loss), "a window that ends before the measure changed says nothing of it");
+  // 2027-01-10: fifteen days back is 2026-12-26, thirteen back is the mixed day
+  clock("2027-01-10");
+  const mixed = open("Gnosis", [day(15, older), day(13, { gainUsd: 2, switchLossUsd: 0.7, growthUsd: 0.1, growthTokens: 50 }), day(1, newer), day(0, { gainUsd: 2, ttlLossUsd: 0.2, sessionStartUsd: 0.3, growthUsd: 0, growthTokens: 0 })]);
+  check(/not counted as loss: subagent \$0\.00 .* new session \$0\.00 · new text cached \$0\.60$/.test(mixed.tip(1)), "a day with growth names it among the writes that are no loss (" + mixed.tip(1) + ")");
+  check(/re-cache lost \$0\.40 /.test(mixed.tip(1)), "and keeps it out of the loss (" + mixed.tip(1) + ")");
+  check(/not counted as loss: subagent \$0\.50 .* new session \$0\.00$/.test(mixed.tip(15)) && /new session \$0\.30$/.test(mixed.tip(0)), "a day with other writes and no growth ends its line where it did (" + mixed.tip(15) + "; " + mixed.tip(0) + ")");
+  check(mixed.loss.endsWith(words) && !/ordinary growth/.test(mixed.gain), "the loss label dates the change of measure, and the saving's label does not (" + mixed.loss.slice(-130) + ")");
+  // the date is the collector's, never the first day a project happens to show growth
+  const late = open("Gnosis", [day(13, helper), day(11, newer)]);
+  check(late.loss.endsWith(words), "a project whose first growth comes two days late carries the same date (" + late.loss.slice(-130) + ")");
+  check(!/ordinary growth/.test(open("Gnosis", [day(12, helper), day(2, newer)]).loss), "a window whose first measured day is 2026-12-29 says nothing, whichever day growth first shows");
+  // the day the change went out holds some of each, so the first whole day decides
+  clock("2026-12-28");
+  check(!/ordinary growth/.test(open("Gnosis", [day(5, older), day(0, newer)]).loss), "a window that ends on the day of the change says nothing yet");
+  clock("2026-12-29");
+  check(open("Gnosis", [day(5, older), day(0, newer)]).loss.endsWith(words), "and one that ends a day later does");
+  // every project's growth adds up in the chart of all projects
+  clock("2027-01-10");
+  p.world.LAST.usage.projects.Rising = { sessions: 1, daily: [day(1, { gainUsd: 1, growthUsd: 0.25, growthTokens: 100 })], allTime: { input: 1000, costUSD: 1 } };
+  const all = open("ALL", [day(15, older), day(1, newer)]);
+  check(/ · new text cached \$0\.85$/.test(all.tip(1)), "the chart of all projects adds each project's growth (" + all.tip(1) + ")");
+  check(all.loss.endsWith(words), "and dates the change the same way (" + all.loss.slice(-130) + ")");
+});
+
 // The estimate fills days inside the logged window, and the titles called it older than the log.
 await group("what the estimate stands for", () => {
   const p = boardOf({}), days = (...list) => ({ estTokens: 500, estCostUSD: 2, perDay: list.map((d) => ({ d, tok: 100, cost: 1 })) });

@@ -1794,7 +1794,8 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
             cacheEff: {
               gainUsd: 0, gainTokens: 0, ttlLossUsd: 0, ttlLossTokens: 0,
               switchLossUsd: 0, switchLossTokens: 0, subagentUsd: 0, subagentTokens: 0,
-              sessionStartUsd: 0, sessionStartTokens: 0, unclassifiedUsd: 0, unclassifiedTokens: 0
+              sessionStartUsd: 0, sessionStartTokens: 0, unclassifiedUsd: 0, unclassifiedTokens: 0,
+              growthUsd: 0, growthTokens: 0
             }
           };
         }
@@ -1812,6 +1813,7 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
           acc.subagentUsd += ce.subagentUsd || 0; acc.subagentTokens += ce.subagentTokens || 0;
           acc.sessionStartUsd += ce.sessionStartUsd || 0; acc.sessionStartTokens += ce.sessionStartTokens || 0;
           acc.unclassifiedUsd += ce.unclassifiedUsd || 0; acc.unclassifiedTokens += ce.unclassifiedTokens || 0;
+          acc.growthUsd += ce.growthUsd || 0; acc.growthTokens += ce.growthTokens || 0;
         }
       });
     });
@@ -2671,6 +2673,9 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
     var maxShare = 0, ceStart = -1;
     // The first day the cache classifier read. Every day of use from here on has its cache figures.
     var CLASSIFIED_FROM = "2026-08-24";
+    // The first whole day the collector filed a session's ordinary cache growth apart from the
+    // switch loss. The change went out during 2026-12-28, so that day holds some of each.
+    var GROWTH_APART_FROM = "2026-12-29";
     for (var i = DAYS - 1; i >= 0; i--) {
       var k = dayKey(i), d = byDay[k] || {};
       var rec = { d: k, input: d.input || 0, output: d.output || 0, cacheRead: d.cacheRead || 0, cacheWrite: d.cacheWrite || 0, cost: d.costUSD || 0, cacheEff: d.cacheEff || null };
@@ -2900,8 +2905,11 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
     if (labelDn) plot.appendChild(el("span", { className: "side-label out", text: labelDn, title: VIEW === "cache" ? "context written to cache" : "generated tokens out" }));
     if (isFlow && ceStart >= 0) {
       var sinceTxt = days[0].d < CLASSIFIED_FROM ? " Measured from " + CLASSIFIED_FROM + "; nothing is drawn before that, because nothing was classified before that." : "";
+      // Days before GROWTH_APART_FROM count ordinary growth as lost. The label says so while the
+      // window holds days of both kinds, and the date is the same in every project's chart.
+      var growTxt = days[ceStart].d < GROWTH_APART_FROM && days[days.length - 1].d >= GROWTH_APART_FROM ? " Before " + GROWTH_APART_FROM + " the ordinary growth of a session's cached text was counted as lost, so earlier days read higher." : "";
       plot.appendChild(el("span", { className: "side-label gain", text: "cache saved", title: "Dollars actually saved by cache reads that day, filled area, true scale, peak " + fmtUSD(peakGain) + "/day." + sinceTxt }));
-      plot.appendChild(el("span", { className: "side-label loss", text: "re-cache lost · share", title: "A share, NOT dollars: the line is that day's wasted rebuild spend as a share of that day's saving, scaled to the worst day in view (" + (100 * maxShare).toFixed(2) + "%). Wasted means a cache write that should have been a read: idle past the one-hour or five-minute expiry, or a mid-session model or effort switch. A high red line under a shallow green day is a bad cache day. Dollars are deliberately not used here, because the waste is a near-constant fraction of the saving, so a dollar line just retraces the green one. Real peak " + fmtUSD(peakLoss) + "/day. Hover any day for the true dollar figures." + sinceTxt }));
+      plot.appendChild(el("span", { className: "side-label loss", text: "re-cache lost · share", title: "A share, NOT dollars: the line is that day's wasted rebuild spend as a share of that day's saving, scaled to the worst day in view (" + (100 * maxShare).toFixed(2) + "%). Wasted means a cache write that should have been a read: idle past the one-hour or five-minute expiry, or a mid-session model or effort switch. A high red line under a shallow green day is a bad cache day. Dollars are deliberately not used here, because the waste is a near-constant fraction of the saving, so a dollar line just retraces the green one. Real peak " + fmtUSD(peakLoss) + "/day. Hover any day for the true dollar figures." + sinceTxt + growTxt }));
     }
     plot.appendChild(svg);
     wrap.appendChild(plot);
@@ -2960,9 +2968,12 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
         if (ce.ttlLossUsd || ce.switchLossUsd) {
           tip.appendChild(el("div", { className: "d", text: "  idle-expiry " + fmtUSD(ce.ttlLossUsd || 0) + " · mid-session switch " + fmtUSD(ce.switchLossUsd || 0) }));
         }
-        var otherWrite = (ce.subagentUsd || 0) + (ce.sessionStartUsd || 0) + (ce.unclassifiedUsd || 0);
+        // growthUsd is what a session's cached text grew by in ordinary use. The collector filed it
+        // under the switch loss on older days, and files it apart on newer ones.
+        var growth = ce.growthUsd || 0;
+        var otherWrite = (ce.subagentUsd || 0) + (ce.sessionStartUsd || 0) + (ce.unclassifiedUsd || 0) + growth;
         if (otherWrite > 0.005) {
-          tip.appendChild(el("div", { className: "d", text: "  not counted as loss: subagent " + fmtUSD(ce.subagentUsd || 0) + " (5-min TTL by design) · new session " + fmtUSD(ce.sessionStartUsd || 0) }));
+          tip.appendChild(el("div", { className: "d", text: "  not counted as loss: subagent " + fmtUSD(ce.subagentUsd || 0) + " (5-min TTL by design) · new session " + fmtUSD(ce.sessionStartUsd || 0) + (growth > 0.005 ? " · new text cached " + fmtUSD(growth) : "") }));
         }
       } else if (VIEW === "flow") {
         var idle = r.d >= CLASSIFIED_FROM && totalTok(r) === 0;
