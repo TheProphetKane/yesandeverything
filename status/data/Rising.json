@@ -1,9 +1,9 @@
 {
   "project": "Rising",
   "displayName": "Brackish Rising",
-  "version": "0.99.50",
-  "lastReleaseAt": "2026-12-27T21:44:42-06:00",
-  "lastReleaseMessage": "The slow Sonic Pressure climbs now count game time on the clock tick. The mission scene used to add up that time each frame, with a pass every half second. It now adds the tick, so the pass lands on the same game moment, the pressure climbs as before at every speed, and a pause holds it still. The frame step keeps only the hover, the unit detail pass and the pointer box, and the test that holds the box ahead of a pause now reads that step alone. The best practices audit now names why each of the 18 files that still step every frame does so. A test checks that four ticks hold 0.4 seconds, that the fifth makes the pass, and that a lost mission counts nothing; each check fails with its rule taken out. No game value changed.",
+  "version": "0.99.51",
+  "lastReleaseAt": "2026-12-28T00:47:56-06:00",
+  "lastReleaseMessage": "The rules a load uses to set each thing down now have a test of their own. A unit saved on a blocked tile moves to an open corner of it, a unit a full tower turned away lands on the free tile nearest the Lantern, and a unit caught mid-step keeps the point it stood on. An autosave waits while a building falls. A unit walking into a tower is sent in again, the building in your hand is put down, the director forgets its live wave, and a unit goes back into its control groups. Until now each rule ran only inside a whole load or a whole autosave, whose failures name the load. Each new check fails with its rule taken out. No game value changed.",
   "milestone": {
     "id": "M6",
     "label": "Art Integration",
@@ -35,7 +35,7 @@
     ]
   },
   "repoUrl": "https://github.com/TheProphetKane/brackish-rising",
-  "workTreeClean": true,
+  "workTreeClean": false,
   "audit": {
     "latestReportPath": "docs/CANONICAL_AUDIT-2026-12-27.md",
     "latestReportAt": "2026-12-27T19:20:22Z",
@@ -719,7 +719,7 @@
     },
     {
       "k": "tests",
-      "v": "273"
+      "v": "274"
     },
     {
       "k": "scenes",
