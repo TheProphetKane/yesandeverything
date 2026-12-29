@@ -12,7 +12,9 @@ export const THEMES = {
     // Label text base colors (accent overrides where applicable)
     shopColor: '#1C0A00',
     shopShadow: '0 0 3px rgba(196,146,42,0.5), 0 0 6px rgba(196,146,42,0.25)',
-    latinColor: '#735617',
+    // 4.61 to 1 on the darkest parchment mean (parchment-15 at its 0.50
+    // opacity); checked in test-data-integrity.mjs section 12f.
+    latinColor: '#43310A',
     descColor: '#2E1A08',
     // Border
     borderOpacityOuter: 0.7,
