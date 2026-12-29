@@ -1,7 +1,8 @@
 # -*- coding: utf-8 -*-
 """audit-dashboard-page.py: compare what the live pages show (the capture written by
 scripts/audit-dashboard-page.mjs) with the feeds they read and with the canonical status
-files behind the feeds. Writes docs/DASHBOARD_AUDIT-<date>.md. Exit 1 when any row fails.
+files behind the feeds. Writes docs/DASHBOARD_AUDIT-<date>.md, or DASHBOARD_AUDIT_LOCAL-<date>.md
+for a capture of a local copy. Exit 1 when any row fails.
 Importing it reads and fetches nothing, so the self-test can call its parts.
 
    node scripts/audit-dashboard-page.mjs scripts/.audit-capture.json
@@ -212,6 +213,12 @@ def feed_rows(usage, statuses, constellation, pages, local_text):
         if g:
             row("pages copy", pid + " version", g.get("version"), ref["release"].get("version"))
             row("pages copy", pid + " actionsOpen", (g.get("barRaise") or {}).get("actionsOpen"), rb.get("actionsOpen"))
+            row("pages copy", pid + " health", (g.get("barRaise") or {}).get("health"), rb.get("health"))
+            row("pages copy", pid + " actionsClosed", (g.get("barRaise") or {}).get("actionsClosed"), rb.get("actionsClosed"))
+            row("pages copy", pid + " completion", (g.get("completion") or {}).get("pct"), (ref["release"].get("completion") or {}).get("pct"))
+            row("pages copy", pid + " milestone", ms(g), ms(ref["release"]))
+            for k in ("workTreeClean", "stale"):
+                row("pages copy", pid + " " + k, g.get(k), ref["release"].get(k))
             row("pages copy", pid + " verdict", (g.get("barRaise") or {}).get("verdict"), rb.get("verdict"))
             row("pages copy", pid + " audit", json.dumps((g.get("audit") or {}).get("findings"), sort_keys=True), json.dumps((ref["audit"].get("audit") or {}).get("findings"), sort_keys=True))
         else:
@@ -314,6 +321,144 @@ def tokens_row(pid, txt, src, today):
     row("status page", pid + " tokens today", mt.group(1) if mt else "?", exp)
 
 
+# ---------- the words the pages make of a status file ----------
+def half_up_mean(vals):
+    """The mean as Math.round prints it, or None with nothing to average."""
+    return math.floor(sum(vals) / len(vals) + 0.5) if vals else None
+
+
+def oldest_open(s, day):
+    """oldestOpenOf in dashboard/index.html: whole Central days since the first sighting of the
+    oldest open finding, or None when no finding carries a date."""
+    ages = []
+    for f in (s.get("barRaise") or {}).get("openFindings") or []:
+        seen = str(f.get("firstSeen") or "")
+        at = stamp(seen) if len(seen) > 10 else None
+        seen = central(at.astimezone(timezone.utc)).strftime("%Y-%m-%d") if at else seen
+        if re.match(r"^\d{4}-\d\d-\d\d$", seen):
+            ages.append(max(0, (day - date.fromisoformat(seen)).days))
+    return max(ages) if ages else None
+
+
+def milestone_words(m, longest=None, keep=None):
+    """fmtMilestone on both pages: the label up to its note, its id where the label does not open
+    with it, then its status. A label over the longest is cut to keep letters at a word's end."""
+    obj = isinstance(m, dict)
+    label = (m.get("label") or m.get("name") or m.get("title") or m.get("id")) if obj else m
+    s = re.sub(r"\s+", " ", str(label or "")).strip()
+    s = re.sub(r"\.$", "", re.split(r";|\.(?= )| \(", s)[0].strip())
+    if longest and len(s) > longest:
+        s = re.sub(r"\s+\S*$", "", s[:keep]) + "..."
+    if not s or not obj:
+        return s
+
+    def flat(x):
+        return re.sub(r"[^a-z0-9]", "", str(x or "").lower())
+
+    def words(x):
+        return " " + re.sub(r"[^a-z0-9]+", " ", str(x or "").lower()).strip() + " "
+
+    opens = not m.get("id") or flat(s).startswith(flat(m["id"]))
+    said = not m.get("status") or words(m["status"]) in words(s)
+    return ("" if opens else "%s: " % m["id"]) + s + ("" if said else " (%s)" % m["status"])
+
+
+def gates_of(s):
+    left = s.get("itemsLeft") or {}
+    return left["count"] if left.get("count") is not None else left.get("gates")
+
+
+def audit_total(s):
+    found = (s.get("audit") or {}).get("findings") or {}
+    return sum(found.get(k) or 0 for k in ("critical", "high", "medium", "low"))
+
+
+def backlog_words(s):
+    """backlogWords in dashboard/index.html, and whether the count is one milestone's rows alone."""
+    b = s.get("backlog") if isinstance(s.get("backlog"), dict) else {}
+    n = b["count"] if b.get("count") is not None else (s.get("itemsLeft") or {}).get("backlog")
+    n, total = n or 0, b.get("totalOpen") or 0
+    return ("%d of %d" % (n, total) if total > n else str(n) if n else ""), total > n
+
+
+CHIP_KINDS = ("verdict", "milestone", "stalled", "to done", "found", "queued", "parked", "pushed today", "tree dirty")
+
+
+def chip_kind(chip):
+    """Which of a card's chips a text is, or None for one of the two service probes, which read a clock."""
+    for word, kind in (("milestone", "milestone"), ("stalledsince", "stalled"), ("to done", "to done"), ("found", "found"), ("queued", "queued")):
+        if chip.startswith(word):
+            return kind
+    if re.match(r"^\d+ parked$", chip):
+        return "parked"
+    if chip in ("pushed today", "tree dirty"):
+        return chip
+    return "verdict" if re.match(r"^[a-z-]+( \d+)?$", chip) else None
+
+
+def card_chips(s, since, today):
+    """The chips buildInner in dashboard/index.html draws on one project's card. The queue feed is
+    private, so the queued chip holds the published backlog, or the word private."""
+    br = s.get("barRaise") or {}
+    out = {}
+    if br.get("verdict"):
+        out["verdict"] = br["verdict"] + (" %s" % br["health"] if br.get("health") is not None else "")
+    label = milestone_words(s.get("milestone"), 32, 29)
+    if label:
+        out["milestone"] = "milestone" + label
+    if since:
+        out["stalled"] = "stalledsince " + since
+    if gates_of(s):
+        out["to done"] = "to done%d left" % gates_of(s)
+    if br.get("actionsOpen") is not None:
+        out["found"] = "found%d open" % br["actionsOpen"]
+        if br.get("actionsClosed") is not None:
+            out["found"] += " / %d closed" % br["actionsClosed"]
+        if audit_total(s):
+            out["found"] += " + %d audit" % audit_total(s)
+    backlog = backlog_words(s)[0]
+    out["queued"] = "queued" + (backlog + " backlog" if backlog else "private")
+    if isinstance(br.get("deferred"), list) and br["deferred"]:
+        out["parked"] = "%d parked" % len(br["deferred"])
+    if day_words(s.get("lastReleaseAt")) == today:
+        out["pushed today"] = "pushed today"
+    if s.get("workTreeClean") is False:
+        out["tree dirty"] = "tree dirty"
+    return out
+
+
+def list_rows(text, ids):
+    """The lines under each project's name in one tab of the lists."""
+    out, held = {}, None
+    for line in str(text or "").split("\n"):
+        if line in ids and line not in out:
+            held = out[line] = []
+        elif held is not None:
+            held.append(line)
+    return out
+
+
+def done_words(s):
+    """A project's row of the to done tab in one line, or None where the page draws no row."""
+    pct = (s.get("completion") or {}).get("pct")
+    items = (s.get("itemsLeft") or {}).get("items")
+    items = items if isinstance(items, list) else []
+    gates = gates_of(s)
+    if pct is None and not milestone_words(s.get("milestone")) and not gates and not items:
+        return None
+    left = gates if gates is not None else len(items)
+    return "%s, %s" % ("%s%% complete" % pct if pct is not None else "no percent",
+                       "%d condition%s left" % (left, "" if left == 1 else "s") if left else "none left")
+
+
+def day_words(iso):
+    """fmtDate on the status page: a date alone as it is, a moment as its Central day."""
+    if not iso or re.match(r"^\d{4}-\d\d-\d\d$", str(iso)):
+        return iso or None
+    at = stamp(iso)
+    return central(at.astimezone(timezone.utc)).strftime("%Y-%m-%d") if at else str(iso)
+
+
 # ---------- layer 2: feeds -> dashboard page ----------
 def dashboard_rows(cap, usage, statuses, constellation, backfill, reg, trend):
     """Judge the captured dashboard against the feeds it is handed. Fetches nothing, so
@@ -369,9 +514,11 @@ def dashboard_rows(cap, usage, statuses, constellation, backfill, reg, trend):
     cell = [t.split("\n")[0] for t in D["totals"]]
     row("dashboard", "tokens today", cell[0], of_today(fmt_tok(t_tok) + "tok"))
     row("dashboard", "cost today", cell[1], of_today(fmt_usd(t_cost) + "est"))
-    # The page prints "--" when yesterday has no tokens, and Math.round sends a half up.
-    delta = "--" if y_tok <= 0 or pending else str(abs(math.floor((t_tok - y_tok) / y_tok * 100 + 0.5)))
-    row("dashboard", "vs yesterday (percent)", re.sub(r"[^\d-]", "", cell[2]), delta, note="sign carried by the arrow")
+    # The page prints "--" when yesterday has no tokens, and Math.round sends a half up. The arrow
+    # is the sign: up at zero or more, down below it.
+    pct = None if y_tok <= 0 or pending else math.floor((t_tok - y_tok) / y_tok * 100 + 0.5)
+    delta = "--" if pct is None else "%s%d%%" % ("\u25b2" if pct >= 0 else "\u25bc", abs(pct))
+    row("dashboard", "vs yesterday (percent)", re.sub(r"\s", "", cell[2]), delta)
     row("dashboard", "all-time tokens", cell[3], fmt_tok(a_tok + (bf.get("estTokens") or 0)) + "tok est")
     row("dashboard", "all-time cost", cell[4], fmt_usd(a_cost + (bf.get("estCostUSD") or 0)) + "est")
     row("dashboard", "burn rate today", cell[5], of_today("$%s/1M" % to_fixed(t_cost / (t_tok / 1000000), 2) if t_tok else "--"))
@@ -425,12 +572,14 @@ def dashboard_rows(cap, usage, statuses, constellation, backfill, reg, trend):
     closed_sum = sum((s.get("barRaise") or {}).get("actionsClosed") or 0 for s in statuses.values() if (s.get("barRaise") or {}).get("actionsClosed") is not None)
     audit_sum = 0
     for pid, s in statuses.items():
-        f = (s.get("audit") or {}).get("findings")
-        if f and not stopped(pid):
-            audit_sum += sum(f.get(k) or 0 for k in ("critical", "high", "medium", "low"))
+        if not stopped(pid):
+            audit_sum += audit_total(s)
     stale_sum = sum(1 for s in statuses.values() if s.get("stale") is True)
     nums = {n.split("\n")[1].lower(): n.split("\n")[0] for n in D["band"]["nums"] if "\n" in n}
     row("dashboard", "band closed", nums.get("closed"), str(closed_sum))
+    ages = [a for a in (oldest_open(s, today_c.date()) for s in statuses.values()) if a is not None]
+    oldest = "%dd" % max(ages) if ages else "absent"
+    row("dashboard", "band oldest open", nums.get("oldest open") or "absent", oldest)
     row("dashboard", "band audit", nums.get("audit"), str(audit_sum))
     row("dashboard", "band stale", nums.get("stale"), str(stale_sum))
     open_actions = [a for a in constellation.get("topActions") or [] if action_open(a, statuses)]
@@ -438,6 +587,17 @@ def dashboard_rows(cap, usage, statuses, constellation, backfill, reg, trend):
     for a in D["band"]["actions"]:
         lbl = a.split("\n")[-1][:50]
         row("dashboard", "band action still open: " + lbl[:40], "shown", "open", any(lbl in (x.get("label") or "") for x in open_actions))
+    # The chips name projects under their two titles, and the button to the whole rollup stands in
+    # the same box whenever there is a summary to open.
+    risk = []
+    for title, key in (("at risk", "atRiskProjects"), ("stalled", "stalledProjects")):
+        if constellation.get(key):
+            risk += [title] + list(constellation[key])
+    if constellation.get("summary"):
+        risk.append("full rollup")
+    shown_risk = " ".join(str(D["band"].get("risk") or "").split())
+    row("dashboard", "band risk", shown_risk or "none", " ".join(risk) or "none",
+        re.sub(r"\s", "", shown_risk).lower() == re.sub(r"\s", "", "".join(risk)).lower(), "at risk and stalled in constellation.json")
     legend_read = []
     for line in D["legend"] or []:
         m = re.match(r"^(\S+) (private|--|(\S+) · (\d+)%)$", line)
@@ -464,9 +624,20 @@ def dashboard_rows(cap, usage, statuses, constellation, backfill, reg, trend):
     row("dashboard", "radar names read", ", ".join(p["id"] for p in roster if p["id"] in rad_lines), ", ".join(axes))
     names = [n for n in axes if n in rad_lines]
     nums_r = re.findall(r"^(\d+)$", rad, re.M)
-    for i, n in enumerate(names):
+    # radarVals and VERDICT_APPROX: a verdict stands in for a score no card gives, and a project
+    # with neither prints no figure and is left out of the one in the middle.
+    approx = {"working": 90, "healthy": 87, "in-progress": 70, "needs-attention": 55, "at-risk": 57, "stalled": 40}
+    scores = {}
+    for n in axes:
         s = statuses.get(n) or {}
-        row("dashboard", "radar completion " + n, nums_r[i] if i < len(nums_r) else "?", (s.get("completion") or {}).get("pct"))
+        pct = (s.get("completion") or {}).get("pct")
+        scores[n] = approx.get((s.get("barRaise") or {}).get("verdict")) if pct is None else pct
+    printed = [n for n in names if scores[n]]
+    for i, n in enumerate(printed):
+        row("dashboard", "radar completion " + n, nums_r[i] if i < len(nums_r) else "?", scores[n])
+    centre = half_up_mean([v for v in scores.values() if v])
+    mr = re.search(r"^(\d+%)$", rad, re.M)
+    row("dashboard", "radar mean", mr.group(1) if mr else "absent", "absent" if centre is None else "%d%%" % centre)
     wheel_seen = []  # (position, name) of every card read
     # The "7d · 30d" sums under a card's curve. They counted uncached input and output only, while
     # today counts cache reads and writes too, so All Projects read "today 78.17M" over "7d 13.20M"
@@ -515,17 +686,8 @@ def dashboard_rows(cap, usage, statuses, constellation, backfill, reg, trend):
     def card_entry(s):
         """One project's card in the shape of a row of health-trend.json."""
         br = s.get("barRaise") or {}
-        ages = []
-        for f in br.get("openFindings") or []:
-            seen = str(f.get("firstSeen") or "")
-            at = stamp(seen) if len(seen) > 10 else None
-            day = central(at.astimezone(timezone.utc)).strftime("%Y-%m-%d") if at else seen
-            if re.match(r"^\d{4}-\d\d-\d\d$", day):
-                ages.append(max(0, (today_c.date() - date.fromisoformat(day)).days))
-        found = (s.get("audit") or {}).get("findings") or {}
         return {"open": br.get("actionsOpen"), "closed": br.get("actionsClosed"), "health": br.get("health"),
-                "oldestOpen": max(ages) if ages else None,
-                "audit": sum(found.get(k) or 0 for k in ("critical", "high", "medium", "low"))}
+                "oldestOpen": oldest_open(s, today_c.date()), "audit": audit_total(s)}
 
     def chart_health(chart):
         ms = re.search(r"latest (.*); peak ", chart)
@@ -587,6 +749,14 @@ def dashboard_rows(cap, usage, statuses, constellation, backfill, reg, trend):
             row("dashboard", "spotlight ALL all-time", got[2] + " " + got[3], fmt_tok(a_tok + (bf.get("estTokens") or 0)) + " " + fmt_usd(a_cost + (bf.get("estCostUSD") or 0)))
             row("dashboard", "spotlight ALL transcripts", got[4], sessions)
             sums_row("ALL", "ALL", t)
+            # Both means take in every registered project that publishes the figure, stopped ones too.
+            cards = [statuses.get(p["id"]) or {} for p in roster]
+            built = half_up_mean([v for v in ((s.get("completion") or {}).get("pct") for s in cards) if v is not None])
+            well = half_up_mean([v for v in ((s.get("barRaise") or {}).get("health") for s in cards) if v is not None])
+            for item, label, expected in (("mean complete", "MEAN COMPLETE", None if built is None else "%d%%" % built),
+                                          ("mean health", "MEAN HEALTH", well), ("oldest finding", "OLDEST FINDING", oldest)):
+                mg = re.search(r"^(\d+[%%d]?)\n%s$" % label, t, re.M)
+                row("dashboard", "spotlight ALL " + item, mg.group(1) if mg else "absent", "absent" if expected is None else expected)
             continue
         if not pid:
             row("dashboard", "spotlight unknown card", disp, "known", False)
@@ -617,12 +787,11 @@ def dashboard_rows(cap, usage, statuses, constellation, backfill, reg, trend):
             br = s.get("barRaise") or {}
             if br.get("health") is not None:
                 row("dashboard", "spotlight %s health" % pid, mh.group(1) if mh else "?", br["health"])
-            chips = " | ".join(sp["chips"])
-            exp_found = "found%d open / %d closed" % (br.get("actionsOpen") or 0, br.get("actionsClosed") or 0)
-            row("dashboard", "spotlight %s found chip" % pid, "present" if exp_found in chips else chips[:80], "present", exp_found in chips, exp_found)
-            if br.get("verdict"):
-                exp_v = "%s %s" % (br["verdict"], br.get("health"))
-                row("dashboard", "spotlight %s verdict chip" % pid, "present" if exp_v in chips else chips[:60], "present", exp_v in chips, exp_v)
+            since = (s.get("paused") or {}).get("since") or next((p.get("stalled") for p in roster if p["id"] == pid), None)
+            want_chips = card_chips(s, since, today)
+            for kind in CHIP_KINDS:
+                shown_chips = [" ".join(c.split()) for c in sp["chips"] if chip_kind(c) == kind]
+                row("dashboard", "spotlight %s %s chip" % (pid, kind), " | ".join(shown_chips) or "absent", want_chips.get(kind) or "absent")
     # Coverage, so a card that is not read fails instead of dropping its rows: a wheel that does
     # not turn reads one position many times, a project missing from the wheel leaves a name
     # out, and a header that does not parse leaves a position out (review of 2026-11-21).
@@ -657,7 +826,7 @@ def dashboard_rows(cap, usage, statuses, constellation, backfill, reg, trend):
         row("dashboard", "bucket " + v, mv.group(1) if mv else "absent", n or "absent")
     mo = re.search(r"(\d+) paused or retired", bucket_txt)
     row("dashboard", "bucket paused or retired", mo.group(1) if mo else "absent", left_out or "absent")
-    gates = sum(((s.get("itemsLeft") or {}).get("gates") or 0) for s in statuses.values())
+    gates = sum(gates_of(s) or 0 for s in statuses.values())
     mg = re.search(r"to done(\d+) left", bucket_txt)
     row("dashboard", "to done gates", mg.group(1) if mg else "?", gates)
     mf = re.search(r"found(\d+ open / \d+ closed(?: \+ \d+ audit)?)", bucket_txt)
@@ -697,7 +866,121 @@ def dashboard_rows(cap, usage, statuses, constellation, backfill, reg, trend):
         listed = bool(br.get("actionsOpen")) or bool(parked) or aud_total > 0
         row("dashboard", "lists found " + pid, "present" if shown else "absent",
             "present" if listed else "absent", shown == listed, exp)
+    # The other two tabs, project by project. The backlog rows follow the line that introduces them,
+    # after whatever the queue feed gave.
+    published = [p["id"] for p in roster if statuses.get(p["id"])]
+    done_seen = list_rows(D["lists"].get("done"), published)
+    queue_seen = list_rows(str(D["lists"].get("queue") or "").partition("\nbacklog, ")[2], published)
+    for pid in published:
+        s = statuses[pid]
+        lines = done_seen.get(pid)
+        if lines is None:
+            shown = "absent"
+        else:
+            left = next((m.group(1) for m in (re.match(r"^(\d+ conditions? left), from ", x) for x in lines) if m), "none left")
+            shown = "%s, %s" % (lines[0] if lines and re.match(r"^\d+% complete$", lines[0]) else "no percent", left)
+        row("dashboard", "lists to done " + pid, shown, done_words(s) or "absent")
+        words, part = backlog_words(s)
+        items = (s.get("backlog") or {}).get("items") if isinstance(s.get("backlog"), dict) else None
+        want = "%s in backlog%s" % (words or "0", ", the active milestone's rows" if part else "") if words or items else "absent"
+        lines = queue_seen.get(pid)
+        row("dashboard", "lists queued " + pid, "absent" if lines is None else (lines + [""])[0], want)
     return today, open_actions
+
+
+# ---------- layer 2b: feeds -> status page ----------
+STALE_DAYS_ACTIVE, STALE_DAYS_PARKED = 14, 60  # the two limits in status/index.html
+
+
+def past_limit(iso, read_at, parked=False):
+    """isStale in status/index.html: a date that is missing or cannot be read counts as old."""
+    at = stamp(iso) if iso else None
+    return at is None or read_at - at > timedelta(days=STALE_DAYS_PARKED if parked else STALE_DAYS_ACTIVE)
+
+
+def status_rows(cap, pages, statuses, constellation, reg, page_usage, today, open_actions):
+    """Judge the captured status page against the public files it is handed. Fetches nothing."""
+    seen = cap["status"]
+    pills = seen.get("versions")
+    pills = pills if isinstance(pills, list) else []  # an exception on the page arrives as a string
+    marks = seen.get("marks")
+    marks = marks if isinstance(marks, list) else []
+    read_at = stamp(seen.get("readAt") or cap["capturedAt"])
+    names_shown = display_names(reg)
+    stalled = dict((p["id"], p.get("stalled")) for p in reg.get("projects") or [])
+    cards_seen = []
+    for ci, card in enumerate(seen.get("cards") or []):
+        head = card.split("\n")[0]
+        pid = next((k for k, v in names_shown.items() if head.startswith(v + " (")), None)
+        if not pid:
+            continue
+        cards_seen.append(pid)
+        g = pages.get(pid) or statuses.get(pid) or {}
+        txt = card.replace("\n", " ")
+        if pills:
+            shown_v = (pills[ci] if ci < len(pills) else None) or ""
+        else:
+            # A capture from before the pill list. The stale badge runs into the pill in the card
+            # text ("STALEv1.4.1") and Everything's version is a commit hash, so this can misread.
+            mv = re.search(r"(?<![A-Za-z])v(v?\d[\w.]*|[0-9a-f]{7,12})", txt)
+            shown_v = mv.group(1) if mv else "?"
+        row("status page", pid + " version", shown_v.lstrip("v"), str(g.get("version") or "").lstrip("v"))
+        # The stale pill, the milestone and the release date, each read from its own element.
+        mark = (marks[ci] if ci < len(marks) else None) or {}
+
+        def marked(key):
+            return "not captured" if key not in mark else mark[key] or "absent"
+
+        frozen = (g.get("retired") or {}).get("on") or (g.get("paused") or {}).get("since") or stalled.get(pid)
+        old = not frozen and (g.get("stale") is True or past_limit(g.get("lastReleaseAt"), read_at, "parked" in (g.get("tags") or [])))
+        row("status page", pid + " stale mark", marked("stale").lower(), "stale" if old else "absent")
+        row("status page", pid + " milestone", marked("milestone"), milestone_words(g.get("milestone"), 52, 50) or "absent")
+        # its age moves while the page is read, so the date alone is compared
+        row("status page", pid + " release date", re.sub(r"^\((.*), [^,]*\)$", r"\1", marked("released")), day_words(g.get("lastReleaseAt")) or "absent")
+        if g.get("workTreeClean") is not None:
+            row("status page", pid + " tree", "clean" if "treeclean" in txt else ("dirty" if "treedirty" in txt else "?"), "clean" if g["workTreeClean"] else "dirty")
+        tokens_row(pid, txt, page_usage, today)
+        f = (g.get("audit") or {}).get("findings")
+        # The page prints a critical count only when there is one, and its stylesheet capitalises it.
+        panel = re.search(r"^latest audit$(.*?)^bar-raise$", card, re.M | re.S | re.I)
+        mc = re.search(r"^(\d+) critical$", panel.group(1), re.M | re.I) if panel else None
+        row("status page", pid + " critical", mc.group(1) if mc else "none" if panel else "no audit panel", (f or {}).get("critical") or "none")
+        if f:
+            exp = "%d high %d med %d low" % (f.get("high") or 0, f.get("medium") or 0, f.get("low") or 0)
+            row("status page", pid + " audit", "present" if exp in txt else "absent", "present", exp in txt, exp)
+        br = g.get("barRaise") or {}
+        if br.get("verdict"):
+            exp = "%shealth %s" % (br["verdict"].upper(), br.get("health"))
+            row("status page", pid + " review", "present" if exp in txt else "absent", "present", exp in txt, exp)
+        if br.get("actionsOpen") is not None:
+            exp = "%d actions open / %d closed" % (br.get("actionsOpen") or 0, br.get("actionsClosed") or 0)
+            row("status page", pid + " actions", "present" if exp in txt else "absent", "present", exp in txt, exp)
+    # Every public status file gets a card, so an empty or short card list fails here instead of
+    # passing with no rows (review of 2026-11-21).
+    row("status page", "cards", ", ".join(sorted(cards_seen)), ", ".join(sorted(pid for pid in statuses if pages.get(pid))))
+    top = seen.get("top") or ""
+    top_lines = [l.strip() for l in top.split("\n")]
+    # The verdict is its own line under the PORTFOLIO VERDICT label. This row looked for the one
+    # word needs-attention, so any other verdict printed the label as a failure (2026-11-20).
+    want_verdict = constellation.get("portfolioVerdict")
+    row("status page", "rollup verdict", want_verdict if want_verdict in top_lines else top[:40], want_verdict)
+    dated = next((l.lower() for l in top_lines if re.match(r"(stale roll-up, )?as of \d{4}-|generation date unknown$", l, re.I)), "absent")
+    made = constellation.get("generatedAt")
+    row("status page", "rollup date", dated,
+        ("stale roll-up, " if past_limit(made, read_at) else "") + "as of " + day_words(made) if made else "generation date unknown")
+    shown_top = [l for l in top.split("\n") if l.startswith("high /") or l.startswith("medium /") or l.startswith("low /")]
+    row("status page", "top actions shown", len(shown_top), min(5, len(open_actions)))
+
+
+def report_place(site, now):
+    """Where a report goes, its title, and what it says was read. The daily live check takes the
+    newest DASHBOARD_AUDIT- file, so a capture of a local copy goes under a name it does not match.
+    A capture that does not say which site it read fails."""
+    day, at = now.strftime("%Y-%m-%d"), now.strftime("%Y-%m-%d %H:%M %z")
+    row("feed", "address captured", site or "not captured", "an address", bool(site))
+    if site and site.rstrip("/") != SITE:
+        return "docs/DASHBOARD_AUDIT_LOCAL-%s.md" % day, "# Dashboard audit of %s, %s" % (site, at), "the dashboard, the status page and the homepage at %s" % site
+    return "docs/DASHBOARD_AUDIT-%s.md" % day, "# Dashboard audit, %s" % at, "the live dashboard, the public status page and the homepage"
 
 
 def main():
@@ -733,7 +1016,6 @@ def main():
     unchecked = feed_rows(usage, statuses, constellation, pages, feeds.get("local_usage"))
     today, open_actions = dashboard_rows(cap, usage, statuses, constellation, backfill, reg, trend)
 
-    # ---------- layer 2b: feeds -> status page ----------
     # The status page takes tokens today from the one-day file only when that file is for today's
     # Central date, and otherwise from a full file generated today (status_usage above). The
     # one-day file sat at 2026-10-04 for 48 days, and these rows compared the page with that same
@@ -750,50 +1032,7 @@ def main():
             bool(full_gen) and timedelta(0) <= captured - full_gen < timedelta(hours=12),
             "the page's source while the one-day file is not for today")
     page_usage = status_usage(lean, full, today)
-    pills = cap["status"].get("versions")
-    pills = pills if isinstance(pills, list) else []  # an exception on the page arrives as a string
-    names_shown = display_names(reg)
-    cards_seen = []
-    for ci, card in enumerate(cap["status"].get("cards") or []):
-        head = card.split("\n")[0]
-        pid = next((k for k, v in names_shown.items() if head.startswith(v + " (")), None)
-        if not pid:
-            continue
-        cards_seen.append(pid)
-        g = pages.get(pid) or statuses.get(pid) or {}
-        txt = card.replace("\n", " ")
-        if pills:
-            shown_v = (pills[ci] if ci < len(pills) else None) or ""
-        else:
-            # A capture from before the pill list. The stale badge runs into the pill in the card
-            # text ("STALEv1.4.1") and Everything's version is a commit hash, so this can misread.
-            mv = re.search(r"(?<![A-Za-z])v(v?\d[\w.]*|[0-9a-f]{7,12})", txt)
-            shown_v = mv.group(1) if mv else "?"
-        row("status page", pid + " version", shown_v.lstrip("v"), str(g.get("version") or "").lstrip("v"))
-        if g.get("workTreeClean") is not None:
-            row("status page", pid + " tree", "clean" if "treeclean" in txt else ("dirty" if "treedirty" in txt else "?"), "clean" if g["workTreeClean"] else "dirty")
-        tokens_row(pid, txt, page_usage, today)
-        f = (g.get("audit") or {}).get("findings")
-        if f:
-            exp = "%d high %d med %d low" % (f.get("high") or 0, f.get("medium") or 0, f.get("low") or 0)
-            row("status page", pid + " audit", "present" if exp in txt else "absent", "present", exp in txt, exp)
-        br = g.get("barRaise") or {}
-        if br.get("verdict"):
-            exp = "%shealth %s" % (br["verdict"].upper(), br.get("health"))
-            row("status page", pid + " review", "present" if exp in txt else "absent", "present", exp in txt, exp)
-        if br.get("actionsOpen") is not None:
-            exp = "%d actions open / %d closed" % (br.get("actionsOpen") or 0, br.get("actionsClosed") or 0)
-            row("status page", pid + " actions", "present" if exp in txt else "absent", "present", exp in txt, exp)
-    # Every public status file gets a card, so an empty or short card list fails here instead of
-    # passing with no rows (review of 2026-11-21).
-    row("status page", "cards", ", ".join(sorted(cards_seen)), ", ".join(sorted(pid for pid in statuses if pages.get(pid))))
-    top = cap["status"].get("top") or ""
-    # The verdict is its own line under the PORTFOLIO VERDICT label. This row looked for the one
-    # word needs-attention, so any other verdict printed the label as a failure (2026-11-20).
-    want_verdict = constellation.get("portfolioVerdict")
-    row("status page", "rollup verdict", want_verdict if want_verdict in [l.strip() for l in top.split("\n")] else top[:40], want_verdict)
-    shown_top = [l for l in top.split("\n") if l.startswith("high /") or l.startswith("medium /") or l.startswith("low /")]
-    row("status page", "top actions shown", len(shown_top), min(5, len(open_actions)))
+    status_rows(cap, pages, statuses, constellation, reg, page_usage, today, open_actions)
     home = cap["homepage"].get("body") or ""
     for pid, s in statuses.items():
         if pid in ("Agents", "Everything") or not s.get("version"):
@@ -809,11 +1048,10 @@ def main():
         row("public pill", _f + " " + _who, _shown, _exp, _ok, "stamped by scripts/update-project-pages.mjs; run it, then commit")
 
     # ---------- report ----------
+    out, title, surfaces = report_place(cap.get("site"), datetime.now().astimezone())
     fails = [r for r in rows if not r[4]]
-    day = datetime.now().strftime("%Y-%m-%d")
-    out = "docs/DASHBOARD_AUDIT-%s.md" % day
-    lines = ["# Dashboard audit, %s" % datetime.now().astimezone().strftime("%Y-%m-%d %H:%M %z"), "",
-             "Every value the live dashboard, the public status page and the homepage show, read past the gate by `scripts/audit-dashboard-page.mjs`, compared with the feeds the pages read and with the canonical status files behind the feeds. Capture taken %s." % cap.get("capturedAt"), "",
+    lines = [title, "",
+             "Every value %s show, read past the gate by `scripts/audit-dashboard-page.mjs`, compared with the feeds the pages read and with the canonical status files behind the feeds. Capture taken %s." % (surfaces, cap.get("capturedAt")), "",
              "Rows: %d. Failing: %d." % (len(rows), len(fails)), ""]
     if unchecked:
         lines += ["Not checked here: the repository row for %s, whose clones are not on this machine." % ", ".join(unchecked), ""]

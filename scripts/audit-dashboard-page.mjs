@@ -119,7 +119,7 @@ try {
     await ev('document.getElementById("glass-close").click()');
     return D;
   };
-  const cap = { capturedAt: null, feeds: null, dashboard: {}, status: {}, homepage: {} };
+  const cap = { site, capturedAt: null, feeds: null, dashboard: {}, status: {}, homepage: {} };
   // ----- dashboard -----
   for (let attempt = 1; attempt <= 3; attempt++) {
     const before = await readFeeds();
@@ -132,11 +132,14 @@ try {
   // ----- status page -----
   await send("Page.navigate", { url: `${site}/status/?audit=${Date.now()}` });
   await sleep(12000);
+  cap.status.readAt = new Date().toISOString(); // the page's age limits are read against this moment
   cap.status.top = await ev('(document.getElementById("constellation")||{innerText:""}).innerText');
   cap.status.cards = await texts(".card, .project-card, [data-project]");
   // The version pill read on its own, in card order. Read out of the card text, a stale
   // badge runs straight into it ("STALEv1.4.1"), which no version pattern can split.
   cap.status.versions = await ev(`JSON.stringify([...document.querySelectorAll(".card, .project-card, [data-project]")].map(function(c){var p=c.querySelector(".version-pill");return p?p.innerText:null}))`).then((s) => (typeof s === "string" && s.startsWith("[") ? JSON.parse(s) : s));
+  // The stale pill, the milestone and the release date the same way, null where a card has none.
+  cap.status.marks = await ev(`JSON.stringify([...document.querySelectorAll(".card, .project-card, [data-project]")].map(function(c){var t=function(n){return n?n.innerText:null},m=[...c.querySelectorAll(".meta-row > div")].find(function(d){var k=d.querySelector(".k");return k&&k.textContent==="milestone"});return {stale:t(c.querySelector(".stale-pill")),milestone:t(m&&m.querySelector(".v")),released:t(c.querySelector(".release-line .when"))}}))`).then((s) => (typeof s === "string" && s.startsWith("[") ? JSON.parse(s) : s));
   if (!cap.status.cards || !cap.status.cards.length) cap.status.body = await ev("document.body.innerText");
   // ----- homepage -----
   await send("Page.navigate", { url: `${site}/?audit=${Date.now()}` });

@@ -1968,6 +1968,13 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
   function coreSig(rows) {
     return VIEW + "|" + rows.map(function (r) { return r.id + ":" + r.val.toFixed(3) + ":" + r.inT; }).join(",");
   }
+  // The findings view's word for a project with no count of open findings to print: a zero there
+  // would say it was reviewed. "--" is for a status card that should be there and did not arrive.
+  function findingsWord(id) {
+    var s = LAST && LAST.statuses && LAST.statuses[id];
+    if (id === "ALL" || (s && s.barRaise && s.barRaise.actionsOpen != null)) return "";
+    return s || metaFor(id).usageOnly ? "not reviewed" : "--";
+  }
   function coreLegend(rows, sum) {
     var legend = $("core-legend");
     legend.innerHTML = "";
@@ -1983,11 +1990,12 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
       var r = byId[p.id] || { id: p.id, tag: p.tag, hue: p.hue, val: 0 };
       var dim = (FILTER !== "ALL" && !inFilter(p.id)) || r.val <= 0;
       var share = sum > 0 ? Math.round((r.val / sum) * 100) : 0;
-      var held = VIEW !== "health" && isWithheld(p.id);
-      var li = el("span", { "data-id": p.id, title: held ? p.tag + ": daily figures are withheld from the public feed; the all-time total is on the card" : p.tag + (VIEW === "health" ? " share of the open findings" : " share of today"), className: dim ? "dim" : "" });
+      var word = VIEW === "health" ? findingsWord(p.id) : dayWord(p.id);
+      var title = VIEW === "health" ? p.tag + (word === "--" ? ": its status card did not arrive" : word ? " " + word : " share of the open findings")
+        : isWithheld(p.id) ? p.tag + ": daily figures are withheld from the public feed; the all-time total is on the card" : p.tag + " share of the published day";
+      var li = el("span", { "data-id": p.id, title: title, className: dim ? "dim" : "" });
       var sw = el("span", { className: "sw" }); sw.style.background = r.hue;
       li.appendChild(sw);
-      var word = VIEW === "health" ? "" : dayWord(p.id);
       li.appendChild(txt(p.tag + " " + (word || fmt(r.val) + " · " + share + "%")));
       legend.appendChild(li);
     });
@@ -2050,9 +2058,10 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
   }
   function coreUnit() { return VIEW === "cost" ? "EST COST TODAY" : VIEW === "cache" ? "CACHE TODAY" : VIEW === "health" ? "FINDINGS OPEN" : "TOKENS TODAY"; }
   // The number in the middle of the core. A withheld project sends no daily rows, so its day is a
-  // word and not a zero, and so is a day the collector has not reached. Its open findings are published, so the health view counts them.
+  // word and not a zero, and so is a day the collector has not reached. The health view counts no
+  // day: it prints the open findings of a reviewed project, and a word for one with no review.
   function coreCentre(value, fmt) {
-    var n = CORE.centerT, word = VIEW === "health" ? "" : dayWord(FILTER);
+    var n = CORE.centerT, word = VIEW === "health" ? (findingsWord(FILTER) ? "--" : "") : dayWord(FILTER);
     if (!word) { countUp(n, value, fmt, ""); return; }
     n.__cuRun = (n.__cuRun || 0) + 1; // or a count still running writes over the word
     n.__cu = null;
@@ -2112,7 +2121,7 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
           opacity: dimmed ? 0.14 : 0.9
         });
         arc.appendChild(svgEl("title"));
-        arc.lastChild.textContent = r.tag + ": " + fmt(r.val) + (VIEW === "health" ? " (" + Math.round(frac * 100) + "% of the open findings)" : " today (" + Math.round(frac * 100) + "% of portfolio)");
+        arc.lastChild.textContent = r.tag + ": " + fmt(r.val) + (VIEW === "health" ? " (" + Math.round(frac * 100) + "% of the open findings)" : " today (" + Math.round(frac * 100) + "% of the published day)");
         svg.appendChild(arc);
         var ref = { id: r.id, main: arc, subs: [] };
         if (VIEW === "flow") {
@@ -2432,14 +2441,16 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
     dom.appendChild(el("div", { className: "band-title", text: "domain lenses, worst first" }));
     var coreSet = {};
     CORE_LENSES.forEach(function (L) { coreSet[L[0]] = true; });
-    rows.forEach(function (p) {
+    // The projects go by their first chip, as the headings say. The sort is stable, so a tie keeps
+    // the registry's order, and the grid above keeps it throughout.
+    rows.map(function (p) {
       var sc = scoresOf(p.id) || {};
-      var extra = Object.keys(sc).filter(function (k) { return !coreSet[k]; })
-        .sort(function (a, b) { return sc[a] - sc[b]; });
-      if (!extra.length) return;
+      return { p: p, sc: sc, extra: Object.keys(sc).filter(function (k) { return !coreSet[k]; }).sort(function (a, b) { return sc[a] - sc[b]; }) };
+    }).filter(function (d) { return d.extra.length; }).sort(function (a, b) { return a.sc[a.extra[0]] - b.sc[b.extra[0]]; }).forEach(function (d) {
+      var p = d.p, sc = d.sc;
       var row = el("div", { className: "ld-row" });
       row.appendChild(el("span", { className: "ld-pj" }, [swatch(p.hue), txt(p.tag)]));
-      extra.forEach(function (k) {
+      d.extra.forEach(function (k) {
         var ch = el("span", { className: "chip", title: TIPS.lens });
         ch.appendChild(el("span", { className: "k", text: k.replace(/-/g, " ") }));
         ch.appendChild(txt(String(sc[k])));
@@ -2453,13 +2464,14 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
     var tens = el("div", { className: "lensdomain" });
     tens.appendChild(el("div", { className: "band-title", text: "open tensions, longest standing first" }));
     var anyT = false;
-    rows.forEach(function (p) {
-      var t = tensionsOf(LAST.statuses[p.id]);
-      if (!t || !t.length) return;
+    rows.map(function (p) {
+      return { p: p, t: (tensionsOf(LAST.statuses[p.id]) || []).slice().sort(function (a, b) { return (b.runsSeen || 0) - (a.runsSeen || 0); }) };
+    }).filter(function (d) { return d.t.length; }).sort(function (a, b) { return (b.t[0].runsSeen || 0) - (a.t[0].runsSeen || 0); }).forEach(function (d) {
+      var p = d.p;
       anyT = true;
       var row = el("div", { className: "ld-row" });
       row.appendChild(el("span", { className: "ld-pj" }, [swatch(p.hue), txt(p.tag)]));
-      t.slice().sort(function (a, b) { return (b.runsSeen || 0) - (a.runsSeen || 0); }).forEach(function (x) {
+      d.t.forEach(function (x) {
         var ch = el("span", { className: "chip", title: TIPS.tensions });
         ch.appendChild(txt((x.lenses || []).join(" against ").replace(/-/g, " ")));
         var rs = x.runsSeen || 0;
@@ -3700,11 +3712,14 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
       bodyEl.innerHTML = "";
       if (m === "queue") { renderQueueTab(bodyEl, scope, statuses); }
       else {
+        var quiet = []; // projects with no row whose closed findings the band still counts
         PROJECTS.slice().sort(function (a, b) { return a.tag.toLowerCase() < b.tag.toLowerCase() ? -1 : a.tag.toLowerCase() > b.tag.toLowerCase() ? 1 : 0; }).forEach(function (p) {
           if (scope !== "ALL" && p.id !== scope) return;
           var st = statuses[p.id]; if (!st) return;
           var r = buildListRow(m, p, st, scope !== "ALL"); if (r) bodyEl.appendChild(r);
+          else if (m === "found" && scope === "ALL" && st.barRaise && st.barRaise.actionsClosed) quiet.push(p.tag + ": " + st.barRaise.actionsClosed + " closed");
         });
+        if (quiet.length) bodyEl.appendChild(el("div", { className: "list-meta", text: "nothing open in " + quiet.join(", ") }));
       }
       if (!bodyEl.firstChild) bodyEl.appendChild(el("div", { className: "list-empty", text: "nothing here" + (scope !== "ALL" ? " for " + metaFor(scope).tag : "") }));
     }
@@ -3794,7 +3809,7 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
       var byDay2 = r.retired ? {} : byDayFor(r.id);
       var costT = r.retired ? r.cost : byDay2[todayK2] ? byDay2[todayK2].costUSD : 0;
       var bits = [];
-      bits.push(Math.round((sum > 0 ? r.val / sum : 0) * 100) + (VIEW === "health" ? "% of the open findings" : "% of today"));
+      bits.push(Math.round((sum > 0 ? r.val / sum : 0) * 100) + (VIEW === "health" ? "% of the open findings" : "% of the published day"));
       if (VIEW === "flow") bits.push("in " + fmtTok(r.inT) + " / out " + fmtTok(r.outT));
       bits.push(fmtUSD(costT) + " est" + (VIEW === "health" ? " today" : ""));
       if (st && st.barRaise && st.barRaise.verdict) bits.push(el("b", { text: st.barRaise.verdict }));
@@ -3805,6 +3820,8 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
       keys.appendChild(row);
     });
     if (!rows.length) keys.appendChild(el("div", { text: VIEW === "health" ? "no open findings" : dayPending() ? "today is not collected yet" : "nothing burned yet today" }));
+    var apart = VIEW === "health" ? [] : PROJECTS.filter(function (p) { return isWithheld(p.id); });
+    if (apart.length) keys.appendChild(el("div", { className: "list-meta", text: "not counted, daily figures private: " + apart.map(function (p) { return p.displayName; }).join(", ") }));
     var wrap2 = el("div", { className: "bigviz-split" });
     wrap2.appendChild(box);
     wrap2.appendChild(keys);
@@ -4041,7 +4058,7 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
     if (bfS) mini3("all-time tokens" + upTo, tAll.tok + bfS.estTokens, fmtTok, "tok est", "measured " + fmtTok(tAll.tok) + " + ~" + fmtTok(bfS.estTokens) + estimateWords(bfS) + upToTip);
     else mini3("all-time tokens" + upTo, tAll.tok, fmtTok, "tok", "every token tracked, all time" + upToTip);
     var tokThisWeek = tokSeries.slice(7).reduce(function (a, b) { return a + b; }, 0);
-    mini3("tokens this week", weekOnly(tokThisWeek), fmtTok, weekUnit("tok"), "in+out tokens over the last 7 days");
+    mini3("tokens this week", weekOnly(tokThisWeek), fmtTok, weekUnit("tok"), "input, output, cache reads and cache writes over the last 7 days, today included");
     mini3("cost this week", weekOnly(costThisWeek), fmtUSD, weekUnit("est"), "estimated cost over the last 7 days");
     var rate = burnRate(tToday);
     mini3("burn rate today", dayOnly(rate == null ? "--" : rate), fmtBurn, rate == null ? "" : dayUnit("/1M tok"), TIPS.burnRate);

@@ -256,7 +256,7 @@ await group("titles", () => {
   const tile = () => new Node("div");
   const tiles = Array.from({ length: 8 }, tile);
   const node = (text, title, id) => { const n = new Node("span", text); n.title = title; if (id) n.setAttribute("data-id", id); return n; };
-  const gnosis = node("Gnosis 5M", "Gnosis share of today", "Gnosis");
+  const gnosis = node("Gnosis 5M", "Gnosis share of the published day", "Gnosis");
   const held = node("Guardian private", "Guardian: daily figures are withheld", "Guardian");
   const note = node("Gnosis, Lexi retired", "who is not on the wheel");
   const rows = [gnosis, held, note];
@@ -801,7 +801,17 @@ await group("review links", () => {
   p.run("openLists('found', 'Bare')");
   check(/nothing here for Bare/.test(p.world.shown.textContent), "one never reviewed says nothing is here");
   p.run("openLists('found', 'ALL')");
-  check(!/107 closed/.test(p.world.shown.textContent), "the list of every project leaves out the ones with no findings");
+  check(!p.world.shown.querySelector(".list-row") && !/0 open/.test(p.world.shown.textContent), "the list of every project leaves out the ones with no findings");
+  // the band's closed figure counts them, so a last line accounts for what the rows do not
+  const cards = p.world.LAST.statuses, foot = () => p.world.shown.querySelectorAll(".list-meta").map((n) => n.textContent).filter((t) => /^nothing open in/.test(t)).join("; ");
+  check(foot() === "nothing open in Gnosis: 107 closed", "and says how many each of those has closed (" + foot() + ")");
+  p.world.PROJECTS.push({ id: "Rising", tag: "Rising" }, { id: "Agents", tag: "Agents" });
+  cards.Rising = { barRaise: { actionsOpen: 2, actionsClosed: 160 } }; cards.Agents = { barRaise: { actionsOpen: 0, actionsClosed: 5 } };
+  p.run(fnText("closedFor")); p.run("openLists('found', 'ALL')");
+  const listed = [...p.world.shown.textContent.matchAll(/(\d+) closed/g)].reduce((s, m) => s + +m[1], 0);
+  check(foot() === "nothing open in Agents: 5 closed, Gnosis: 107 closed" && listed === 272 && p.run("closedFor('ALL')") === 272, "so the list adds up to the band (" + foot() + "; " + listed + ")");
+  p.run(cut("milestone-words")); p.run(fnText("gatesOf")); p.run("openLists('done', 'ALL')"); check(foot() === "", "the To done list has no such line");
+  p.run("openLists('found', 'Gnosis')"); check(foot() === "", "nor has a project's own view");
 });
 
 // 28. The enlarged views print a status file's words and never read them as markup.
@@ -1144,6 +1154,8 @@ await group("private day figures", () => {
   const mine = statsOf(p, "Gnosis"), theirs = statsOf(p, "Guardian");
   check(mine["tokens today"] === "10.0ktok" && mine["cost this week"] === "$21.00est" && mine.bars === 7 && mine.sparks === 2, "the stats view of an open project has its numbers, bars and curves (" + JSON.stringify(mine) + ")");
   check(names.every((n) => theirs[n] === "private") && theirs.bars === 0 && theirs.sparks === 0, "a withheld one has private, no bars and no curves (" + JSON.stringify(theirs) + ")");
+  const week = p.world.shown.all().find((n) => n.className === "blabel" && n.textContent === "tokens this week").parentNode;
+  check(/cache reads and cache writes/.test(week.title + week.querySelector(".bnum").title + week.all().map((n) => n.title).join()), "the week's tokens say that they hold the cache too");
   check(/^700\.0k/.test(theirs["all-time tokens"]) && /^\$50\.00/.test(theirs["all-time cost"]), "and its all-time figures");
   check([TIP_LIST.tokensToday, TIP_LIST.costToday].every((t) => /private daily figures are not counted/.test(t) && !/Guardian|Skylight/.test(t)), "both today tooltips say what is not counted and name nobody");
 });
@@ -1317,7 +1329,12 @@ await group("the health core", () => {
   const health = big("health"), row = () => p.world.shown.querySelector(".ksub").textContent;
   check(health.querySelectorAll("text").some((n) => n.textContent === "FINDINGS OPEN") && !/TOKENS/.test(health.textContent), "the enlarged core is labelled findings open");
   check(/^100% of the open findings · /.test(row()) && !/of today/.test(row()), "its share is of the open findings (" + row() + ")");
-  check(/TOKENS TODAY/.test(big("flow").textContent) && /^100% of today · /.test(row()), "the token view keeps its words (" + row() + ")");
+  check(/TOKENS TODAY/.test(big("flow").textContent) && /^100% of the published day · /.test(row()), "the token view keeps its words (" + row() + ")");
+  const apart = (view) => big(view).querySelector(".keyrows").querySelectorAll(".list-meta").map((n) => n.textContent).join("; ");
+  check(["flow", "cost", "cache"].every((v) => apart(v) === "not counted, daily figures private: Guardian"), "a line under the rows names the project whose day is not in the whole (" + apart("flow") + ")");
+  check(apart("health") === "", "the findings view, which counts no day, has no such line (" + apart("health") + ")");
+  const held = p.world.LAST.usage.dailyCurvesWithheld; p.world.LAST.usage.dailyCurvesWithheld = [];
+  check(apart("flow") === "", "and with no day withheld there is none"); p.world.LAST.usage.dailyCurvesWithheld = held;
   check(/CACHE TODAY/.test(big("cache").textContent) && /EST COST TODAY/.test(big("cost").textContent), "so do the cache and cost views");
   p.world.LAST.statuses = {};
   check(/no open findings/.test(big("health").textContent) && !/burned/.test(p.world.shown.textContent), "with none open it says so");
@@ -1552,7 +1569,7 @@ const chromeOf = (statuses, extra) => {
   const p = boardOf(statuses, { GHOSTS: null, DOTS: null, STRIP: null, updateGhosts() {}, updateDots() {}, updateStrip() {}, VERDICT_APPROX: {}, ...extra });
   p.run(cut("focus-keep")); p.run(cut("band"));
   p.run("var CORE_LENSES = [['architecture', 'architecture'], ['security', 'security']], RADAR_MARKS = [], CORE = { sig: null, arcs: [], centerT: null, centerL: null, rows: [] };");
-  for (const name of ["rosterNote", "coreSig", "coreLegend", "coreCentre", "updateCoreFocus", "renderCore", "radarVals", "valueOnName", "radarFocus", "radarSvg", "renderRadar", "lensColor", "lensProjects", "scoresOf", "renderLensGrid", "updateSelectionChrome"]) p.run(fnText(name));
+  for (const name of ["rosterNote", "coreSig", "findingsWord", "coreLegend", "coreCentre", "updateCoreFocus", "renderCore", "radarVals", "valueOnName", "radarFocus", "radarSvg", "renderRadar", "lensColor", "lensProjects", "scoresOf", "renderLensGrid", "updateSelectionChrome"]) p.run(fnText(name));
   p.world.PRIVATE_COUNT = 0;
   p.pick = (id) => { p.world.FILTER = id; p.run("updateSelectionChrome()"); };
   return p;
@@ -1577,6 +1594,19 @@ await group("the core's centre", () => {
   p.world.LAST.usage.generatedAt = "2026-12-23T17:00:00Z";
   p.world.VIEW = "health";
   p.pick("Guardian"); check(centre() === "4", "the health view still counts its open findings (" + centre() + ")");
+  // nobody reviews a project that only reports its usage, and a zero would say it has nothing open
+  const item = (id) => p.world.$("core-legend").kids.find((n) => n.getAttribute("data-id") === id);
+  const meta = p.world.metaFor; p.world.metaFor = (id) => ({ ...meta(id), usageOnly: id === "Rising" });
+  p.pick("ALL"); p.world.CORE.centerT.__cu = null;
+  p.pick("Rising");
+  check(centre() === "--" && item("Rising").textContent === "Rising not reviewed" && item("Rising").title === "Rising not reviewed", "a project with no review says so, with two hyphens in the centre (" + centre() + "; " + item("Rising").textContent + "; " + item("Rising").title + ")");
+  p.run("renderCore(LAST.usage)"); check(centre() === "--", "on a full draw too (" + centre() + ")");
+  check(item("Everything").textContent === "Everything --" && /did not arrive/.test(item("Everything").title), "one whose card did not arrive is not called unreviewed (" + item("Everything").textContent + "; " + item("Everything").title + ")");
+  p.world.LAST.statuses.Everything = reviewed(3, 0); p.pick("Everything");
+  check(centre() === "0" && item("Everything").textContent === "Everything 0 \u00b7 0%", "and a reviewed one with nothing open keeps its zero (" + centre() + "; " + item("Everything").textContent + ")");
+  delete p.world.LAST.statuses.Everything; p.world.metaFor = meta;
+  p.world.VIEW = "flow"; p.pick("ALL");
+  check(item("Gnosis").title === "Gnosis share of the published day", "a day's share names its whole (" + item("Gnosis").title + ")");
   // a count still running when the wheel turns must not write over the word
   const frames = [];
   p.world.VIEW = "flow"; p.pick("ALL");
@@ -1626,6 +1656,14 @@ await group("stopped projects on the radar and the lens grids", () => {
   for (const name of ["swatch", "tensionsOf", "openLensBig"]) p.run(fnText(name));
   p.run("openLensBig()");
   check(p.world.shown.querySelectorAll(".lg-lab").map((n) => n.title).join("; ") === ["Gnosis", "Guardian", "Rising"].map((id, i) => id + words[i]).join("; "), "and so do the enlarged one's");
+  // the lists under the grid go by each project's first chip, a tie in the registry's order
+  const cards = p.world.LAST.statuses, give = (id, scores, runs) => { Object.assign(cards[id].barRaise.lensScores, scores); cards[id].barRaise.tensionsOpen = runs.map((runsSeen) => ({ lenses: ["cost", "reach"], runsSeen })); };
+  give("Gnosis", { audio: 90, lore: 60 }, [3, 1]); give("Guardian", { audio: 60 }, [3]); give("Rising", { lore: 40, audio: 95 }, [2, 12]);
+  p.run("openLensBig()");
+  const lists = p.world.shown.querySelectorAll(".lensdomain").map((n) => n.querySelectorAll(".ld-row").map((r) => r.textContent).join("; "));
+  check(lists[0] === "Risinglore40audio95; Gnosislore60audio90; Guardianaudio60", "the domain lenses are worst first across projects (" + lists[0] + ")");
+  check(lists[1] === "Risingcost against reach 12 runscost against reach 2 runs; Gnosiscost against reach 3 runscost against reach 1 run; Guardiancost against reach 3 runs", "and the tensions longest standing first (" + lists[1] + ")");
+  check(p.world.shown.querySelectorAll(".lg-lab").map((n) => n.title.split(",")[0]).join() === "Gnosis,Guardian,Rising", "while the grid above keeps the registry's order");
   p.world.LAST.statuses = { Gnosis: seen("2026-12-20") }; p.world.PROJECTS = p.world.PROJECTS.filter((x) => x.id === "Gnosis"); p.run("renderRadar(LAST.statuses)");
   check(key() === "complete,review health", "with every project running, no dot is hollow and the legend has no such entry (" + key() + ")");
 });
@@ -1712,7 +1750,7 @@ await group("retired use today", () => {
   check(legend().length === live.length + 1 && legend().includes("Gnosis 10.0k \u00b7 80%"), "the small legend keeps its rows, with shares of the whole day (" + legend().join("; ") + ")");
   check(note().textContent === "2.5k today from Lexi, Ring retired" && /account for 2\.5k of today/.test(note().title), "the roster note carries the figure (" + note().textContent + "; " + note().title + ")");
   const arcTitle = p.world.CORE.arcs.length === 2 && p.world.$("core").all().filter((n) => n.tag === "title").map((n) => n.textContent)[1];
-  check(arcTitle === "retired: 2.5k today (20% of portfolio)", "the ring has an arc for it (" + arcTitle + ")");
+  check(arcTitle === "retired: 2.5k today (20% of the published day)", "the ring has an arc for it (" + arcTitle + ")");
   draw("cost");
   check(tile(1) === "$3.50est" && centre() === "$3.50", "the cost view agrees with the cost tile (" + tile(1) + ", " + centre() + ")");
   draw("flow", "Gnosis");
@@ -1720,7 +1758,7 @@ await group("retired use today", () => {
   draw("flow");
   p.run("openCoreBig()");
   const keys = p.world.shown.querySelectorAll(".keyrow"), gone = keys.find((n) => /retired projects/.test(n.textContent));
-  check(keys.length === 2 && !!gone && /20% of today/.test(gone.textContent) && /in 2\.0k \/ out 500/.test(gone.textContent) && /\$0\.50 est/.test(gone.textContent), "the enlarged core lists it with its share, split and cost (" + (gone && gone.textContent) + ")");
+  check(keys.length === 2 && !!gone && /20% of the published day/.test(gone.textContent) && /in 2\.0k \/ out 500/.test(gone.textContent) && /\$0\.50 est/.test(gone.textContent), "the enlarged core lists it with its share, split and cost (" + (gone && gone.textContent) + ")");
   check(!!gone && gone.getAttribute("role") === null && !gone.on.click && !gone.title && !gone.classList.contains("kr-link"), "as a plain row that jumps nowhere");
   p.world.VIEW = "health";
   check(p.run("coreRows(LAST.usage)").every((r) => !r.retired), "the findings view, which counts no tokens, has no such row");

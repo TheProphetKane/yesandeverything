@@ -16,7 +16,8 @@ const check = (ok, what) => { if (!ok) { failed++; console.log("  FAIL  " + what
 
 // Runs the script's own functions on the cases handed to it. Any fetch is an error.
 const DRIVER = `
-import importlib.util, json, sys
+import importlib.util, json, os, sys, tempfile
+from datetime import datetime, timezone
 spec = importlib.util.spec_from_file_location("audit_page", sys.argv[1])
 A = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(A)
@@ -24,7 +25,7 @@ def no_fetch(url):
     raise RuntimeError("the test reached for " + url)
 A.fetch = no_fetch
 job = json.loads(sys.stdin.buffer.read().decode("utf-8"))
-out = {"pages": [], "tokens": [], "open": []}
+out = {"pages": [], "tokens": [], "open": [], "status": [], "copies": [], "places": []}
 for c in job["pages"]:
     del A.rows[:]
     A.dashboard_rows(c["cap"], c["usage"], c["statuses"], c["constellation"], c["backfill"], c["reg"], c["trend"])
@@ -35,6 +36,24 @@ for c in job["tokens"]:
     out["tokens"].append(list(A.rows))
 for a in job["open"]:
     out["open"].append(A.action_open(a, job["statuses"]))
+for c in job["status"]:
+    del A.rows[:]
+    A.status_rows(c["cap"], c["pages"], c["pages"], c["constellation"], c["reg"], None, "2026-12-23", [])
+    out["status"].append(list(A.rows))
+# Canonical is a scratch folder here, no repository is read, and every block is held to canonical.
+A.REPOS, A.ON_COLLECTOR = {}, True
+made = {"generatedAt": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")}
+for c in job["copies"]:
+    del A.rows[:]
+    with tempfile.TemporaryDirectory() as A.CANON:
+        for name, body in (("Gnosis", c["canon"]), ("constellation", made)):
+            with open(os.path.join(A.CANON, name + ".json"), "w", encoding="utf-8") as f:
+                json.dump(body, f)
+        A.feed_rows(made, {"Gnosis": c["canon"]}, made, {"Gnosis": c["copy"]}, json.dumps(made))
+    out["copies"].append(list(A.rows))
+for site in job["places"]:
+    del A.rows[:]
+    out["places"].append([A.report_place(site, datetime(2026, 12, 23, 12, 0, tzinfo=timezone.utc)), list(A.rows)])
 sys.stdout.buffer.write(json.dumps(out).encode("utf-8"))
 `;
 const run = (job) => {
@@ -90,13 +109,13 @@ const fixture = () => ({
     },
     wheel: 4,
     spotlights: [
-      { head: { name: "All Projects", version: null, pos: "1 / 4", stale: false }, chips: [], text: "today 4.0k ($4.00) / all-time 20.0k ($12.00) / 10 transcripts\n7d 6.0k · 30d 6.0k\nMEAN COMPLETE\nto done0 left\nfound1 open / 7 closed + 0 audit\nqueuedprivate + 0 backlog\n1 parked" },
-      { head: { name: "Yes& Everything", version: "096cfc4b", pos: "2 / 4", stale: false }, chips: ["found0 open / 2 closed"], text: "today 3.0k ($3.00) / all-time 8.0k ($4.00) / 2 transcripts\n7d 3.0k · 30d 3.0k" },
-      { head: { name: "Gnosis", version: "v0.3.7", pos: "3 / 4", stale: false }, chips: ["found1 open / 4 closed"], text: "today 1.0k ($1.00) / all-time 9.0k ($5.00) / 3 transcripts\n7d 3.0k · 30d 3.0k\n55%\nCOMPLETE" },
+      { head: { name: "All Projects", version: null, pos: "1 / 4", stale: false }, chips: [], text: "today 4.0k ($4.00) / all-time 20.0k ($12.00) / 10 transcripts\n7d 6.0k · 30d 6.0k\n70%\nMEAN COMPLETE\n1\nACTIONS OPEN\nto done0 left\nfound1 open / 7 closed + 0 audit\nqueuedprivate + 0 backlog\n1 parked" },
+      { head: { name: "Yes& Everything", version: "096cfc4b", pos: "2 / 4", stale: false }, chips: ["found0 open / 2 closed", "queuedprivate", "1 parked"], text: "today 3.0k ($3.00) / all-time 8.0k ($4.00) / 2 transcripts\n7d 3.0k · 30d 3.0k" },
+      { head: { name: "Gnosis", version: "v0.3.7", pos: "3 / 4", stale: false }, chips: ["found1 open / 4 closed", "queuedprivate", "tunnel up"], text: "today 1.0k ($1.00) / all-time 9.0k ($5.00) / 3 transcripts\n7d 3.0k · 30d 3.0k\n55%\nCOMPLETE" },
       { head: { name: "Coiled Guardian", version: null, pos: "4 / 4", stale: false }, chips: [], text: "today private / all-time 2.0k ($2.00) / 4 transcripts" },
     ],
     strip: ["Guardian\nprivate", "All Projects\n4.0k\ntoday $4.00 · portfolio view", "Everything\n3.0k", "Gnosis\n1.0k"],
-    lists: { found: "\nEverything\n0 open / 2 closed\nGnosis\n1 open / 4 closed" },
+    lists: { found: "\nEverything\n0 open / 2 closed\nGnosis\n1 open / 4 closed", done: "To done\nFound\nQueued\nCattery\n84% complete\nGnosis\n55% complete", queue: "To done\nFound\nQueued\nWork-queue detail is private." },
     listsTitle: "lists",
   } },
 });
@@ -112,7 +131,7 @@ const cases = [
   ["an empty legend", (D) => { D.legend = []; }, ["legend names read"]],
   ["a reworded legend", (D) => { D.legend = D.legend.map((l) => l.replace(/ · (\d+%)$/, " ($1)")); }, ["legend names read"]],
   ["a legend one project short", (D) => { D.legend.splice(1, 1); }, ["legend names read"]],
-  ["an empty radar", (D) => { D.radar = ""; }, ["radar names read"]],
+  ["an empty radar", (D) => { D.radar = ""; }, ["radar names read", "radar mean"]],
   ["a radar one project short", (D) => { D.radar = D.radar.replace("Gnosis\n", "").replace("55\n", ""); }, ["radar names read"]],
   ["a radar with no figures", (D) => { D.radar = D.radar.replace("84\n55\n", ""); }, ["radar completion Cattery", "radar completion Gnosis"]],
   ["an empty strip", (D) => { D.strip = []; }, ["strip names read"]],
@@ -128,14 +147,14 @@ const cases = [
 // ---------- tokens today on the status page ----------
 const lean = (d) => ({ day: d, projects: { Gnosis: { input: 1500 } } });
 const full = (generatedAt) => ({ generatedAt, projects: { Gnosis: { daily: [day("2026-12-22", 9000), day("2026-12-23", 2500)] } } });
-const none = "treeclean a fix", chip = (v) => "treeclean tokens today" + v + " a fix";
+const none = "treeclean a fix", tokensChip = (v) => "treeclean tokens today" + v + " a fix";
 const tokens = [
-  ["the one-day file for today", lean("2026-12-23"), null, chip("1.5k"), true],
-  ["yesterday's one-day file beside a full file made today", lean("2026-12-22"), full("2026-12-23T12:00:00Z"), chip("2.5k"), true],
+  ["the one-day file for today", lean("2026-12-23"), null, tokensChip("1.5k"), true],
+  ["yesterday's one-day file beside a full file made today", lean("2026-12-22"), full("2026-12-23T12:00:00Z"), tokensChip("2.5k"), true],
   ["a full file made last night, Central time, and no figure", lean("2026-12-22"), full("2026-12-23T05:30:00Z"), none, true],
-  ["a zero printed from last night's full file", lean("2026-12-22"), full("2026-12-23T05:30:00Z"), chip("0"), false],
+  ["a zero printed from last night's full file", lean("2026-12-22"), full("2026-12-23T05:30:00Z"), tokensChip("0"), false],
   ["a full file with a stamp that cannot be read", lean("2026-12-22"), full("lately"), none, true],
-  ["a full file with no stamp", lean("2026-12-22"), full(undefined), chip("2.5k"), false],
+  ["a full file with no stamp", lean("2026-12-22"), full(undefined), tokensChip("2.5k"), false],
   ["no figure when there is a file for today", lean("2026-12-23"), null, none, false],
 ];
 
@@ -163,9 +182,12 @@ const open = [
 ];
 
 // The All Projects card sums every open backlog row, where a project publishes a count of part of them.
+const chip = (D, i, from, to) => { D.spotlights[i].chips = D.spotlights[i].chips.map((c) => c.replace(from, to)); };
+const queued = (D, rows) => { D.lists.queue += "\nbacklog, the prioritized future work each project keeps in its own BACKLOG.md\n" + rows; };
+const gnosisQueued = (D) => { chip(D, 2, "queuedprivate", "queued1 of 23 backlog"); return "Gnosis\n1 of 23 in backlog, the active milestone's rows\n23 open rows in BACKLOG.md"; };
 cases.push(
-  ["a backlog summed over its totals", (D, f) => { f.statuses.Gnosis.backlog = { count: 1, totalOpen: 23 }; f.statuses.Cattery.backlog = { count: 5 }; f.statuses.Everything.backlog = { count: 0, totalOpen: null }; spots(D, "+ 0 backlog", "+ 28 backlog"); }, []],
-  ["a backlog summed over its counts", (D, f) => { f.statuses.Gnosis.backlog = { count: 1, totalOpen: 23 }; spots(D, "+ 0 backlog", "+ 1 backlog"); }, ["backlog"]],
+  ["a backlog summed over its totals", (D, f) => { queued(D, "Cattery\n5 in backlog\n5 open rows in BACKLOG.md\n" + gnosisQueued(D)); f.statuses.Gnosis.backlog = { count: 1, totalOpen: 23 }; f.statuses.Cattery.backlog = { count: 5 }; f.statuses.Everything.backlog = { count: 0, totalOpen: null }; spots(D, "+ 0 backlog", "+ 28 backlog"); }, []],
+  ["a backlog summed over its counts", (D, f) => { queued(D, gnosisQueued(D)); f.statuses.Gnosis.backlog = { count: 1, totalOpen: 23 }; spots(D, "+ 0 backlog", "+ 1 backlog"); }, ["backlog"]],
 );
 
 // The percent against yesterday, whose tokens are all Gnosis's. The page prints "--" for a day with
@@ -183,6 +205,8 @@ cases.push(
   ["no tokens yesterday, shown as two hyphens", (D, f) => versus(D, f, 0, "--", "1.0k", "4.0k"), []],
   ["no tokens yesterday, shown as a percent", (D, f) => versus(D, f, 0, "▲ 100%", "1.0k", "4.0k"), percent],
   ["two hyphens over a day with tokens", (D) => { D.totals[2] = "--\nVS YESTERDAY"; }, percent],
+  ["a rise shown as a fall", (D) => { D.totals[2] = "▼ 100%\nVS YESTERDAY"; }, percent],
+  ["a fall shown as a rise", (D, f) => versus(D, f, 6400, "▲ 37%", "7.4k", "10.4k"), percent],
   ["a half percent up", (D, f) => versus(D, f, 1280, "▲ 213%", "2.3k", "5.3k"), []],
   ["a half percent down", (D, f) => versus(D, f, 6400, "▼ 37%", "7.4k", "10.4k"), []],
   // A card is looked up by the registry's name, so a new name there needs no edit in the audit.
@@ -238,7 +262,8 @@ cases.push(
   // Gnosis's own health is on its card, so the scores here are a retired project's and the mean is its own.
   ["a health label with every figure of the cards in it", (D, f) => {
     f.statuses.Cattery.barRaise.health = 73; f.statuses.Gnosis.barRaise.openFindings = [{ id: "a-01", firstSeen: "2026-12-19" }, { id: "a-02", firstSeen: "2026-12-21T02:00:00Z" }]; f.statuses.Gnosis.audit = { findings: { low: 2 } };
-    D.band.nums[1] = "2\nAUDIT"; spots(D, "+ 0 audit", "+ 2 audit");
+    D.band.nums[1] = "2\nAUDIT"; spots(D, "+ 0 audit", "+ 2 audit"); chip(D, 2, "4 closed", "4 closed + 2 audit");
+    D.band.nums.push("4d\nOLDEST OPEN"); D.spotlights[0].text += "\n73\nMEAN HEALTH\n4d\nOLDEST FINDING";
     D.views.health.chart = D.views.health.chart.replace("7 closed;", "7 closed, health 73, oldest 4d, 2 from the nightly audit;");
   }, []],
   ["a health label from the file's row and not the cards", (D) => { D.views.health.chart = D.views.health.chart.replace("7 closed;", "7 closed, health 73, oldest 4d, 2 from the nightly audit;"); }, ["chart label, health view"]],
@@ -254,7 +279,8 @@ const chips = (D, f, words) => {
   f.statuses.Cattery.barRaise.verdict = f.statuses.Everything.barRaise.verdict = "needs-attention";
   f.statuses.Gnosis.barRaise.verdict = "working";
   f.statuses.Everything.paused = { since: "2026-09-22" };
-  D.spotlights[0].text += "\n" + words;
+  D.spotlights[0].text += "\n80\nMEAN HEALTH\n" + words;
+  D.spotlights[1].chips.push("stalledsince 2026-09-22");
   [[1, "Everything", "needs-attention"], [2, "Gnosis", "working"]].forEach(([i, id, verdict]) => {
     f.statuses[id].barRaise.health = 80; D.views.health.chart = D.views.health.chart.replace("7 closed;", "7 closed, health 80;"); D.spotlights[i].chips.push(verdict + " 80"); D.spotlights[i].text += "\n80\nHEALTH";
   });
@@ -264,7 +290,7 @@ cases.push(
   ["a stopped project's verdict counted", (D, f) => chips(D, f, "1 working\n2 needs-attention"), ["bucket needs-attention", "bucket paused or retired"]],
   ["a retired project's audit left out", (D, f) => { f.statuses.Cattery.audit = { findings: { medium: 3 } }; }, []],
   ["a retired project's audit counted", (D, f) => { f.statuses.Cattery.audit = { findings: { medium: 3 } }; D.band.nums[1] = "3\nAUDIT"; spots(D, "+ 0 audit", "+ 3 audit"); }, ["band audit", "found line"]],
-  ["a project the registry marks as paused, its audit counted", (D, f) => { f.reg.projects[2].stalled = "2026-09-22"; f.statuses.Gnosis.audit = { findings: { low: 2 } }; D.band.nums[1] = "2\nAUDIT"; spots(D, "+ 0 audit", "+ 2 audit"); }, ["band audit", "found line"]],
+  ["a project the registry marks as paused, its audit counted", (D, f) => { f.reg.projects[2].stalled = "2026-09-22"; f.statuses.Gnosis.audit = { findings: { low: 2 } }; chip(D, 2, "4 closed", "4 closed + 2 audit"); D.spotlights[2].chips.push("stalledsince 2026-09-22"); D.band.nums[1] = "2\nAUDIT"; spots(D, "+ 0 audit", "+ 2 audit"); }, ["band audit", "found line"]],
 );
 
 // From midnight Central to the first collection the feed holds nothing for today. The page prints
@@ -285,14 +311,161 @@ cases.push(
   ["two hyphens over a day that was collected", (D) => { D.totals[0] = "--\nTOKENS TODAY"; D.strip[1] = "All Projects\n--"; }, ["tokens today", "strip ALL"]],
 );
 
+// The age of the oldest open finding, in whole Central days: 02:00 universal time on the 21st is
+// still the 20th there, so it is 3 days old on the 23rd. The band and the All Projects card print it.
+const oldest = (D, f, band, card) => {
+  f.statuses.Gnosis.barRaise.openFindings = [{ id: "a-01", firstSeen: "2026-12-22" }, { id: "a-02", firstSeen: "2026-12-21T02:00:00Z" }, { id: "a-03" }];
+  if (band) D.band.nums.push(band + "\nOLDEST OPEN");
+  D.spotlights[0].text += "\n" + card + "\nOLDEST FINDING";
+  D.views.health.chart = D.views.health.chart.replace("7 closed;", "7 closed, oldest 3d;");
+};
+const risk = (D, f, words) => { Object.assign(f.constellation, { atRiskProjects: ["Everything"], stalledProjects: ["Gnosis"], summary: "Two of two." }); D.band.risk = words; };
+cases.push(
+  ["the oldest finding's age", (D, f) => oldest(D, f, "3d", "3d"), []],
+  ["a wrong age in the band", (D, f) => oldest(D, f, "2d", "3d"), ["band oldest open"]],
+  ["no age in the band", (D, f) => oldest(D, f, "", "3d"), ["band oldest open"]],
+  ["a wrong age on the All Projects card", (D, f) => oldest(D, f, "3d", "13d"), ["spotlight ALL oldest finding"]],
+  ["an age no finding has", (D) => { D.band.nums.push("3d\nOLDEST OPEN"); }, ["band oldest open"]],
+  ["the rollup's chips, and the button to it", (D, f) => risk(D, f, "AT RISK\nEverything\nSTALLED\nGnosis\nfull rollup"), []],
+  ["a chip the rollup does not name", (D) => { D.band.risk = "AT RISK\nGnosis"; }, ["band risk"]],
+  ["a chip under the wrong title", (D, f) => risk(D, f, "AT RISK\nGnosis\nSTALLED\nEverything\nfull rollup"), ["band risk"]],
+  ["a button to the rollup alone", (D, f) => { f.constellation.summary = "Two of two."; D.band.risk = "full rollup"; }, []],
+  // 84 and 55 are 69.5, printed 70. The mean health takes in the retired project: 73 and 80 are 76.5.
+  ["a wrong mean completion", (D) => spots(D, "70%\nMEAN", "69%\nMEAN"), ["spotlight ALL mean complete"]],
+  ["a wrong percent in the radar's centre", (D) => { D.radar = D.radar.replace("70%", "55%"); }, ["radar mean"]],
+  ...[["77", []], ["80", ["spotlight ALL mean health"]]].map(([shown, want]) => ["a mean health of " + shown, (D, f) => {
+    f.statuses.Cattery.barRaise.health = 73; f.statuses.Gnosis.barRaise.health = 80;
+    D.spotlights[0].text += "\n" + shown + "\nMEAN HEALTH"; D.spotlights[2].text += "\n80\nHEALTH";
+    D.views.health.chart = D.views.health.chart.replace("7 closed;", "7 closed, health 77;");
+  }, want]),
+  // Agents has a verdict and no completion: 90 stands in for it, and 84, 55, and 90 are 76.3. Lexi has neither.
+  ["a verdict standing in for a score in the radar", (D, f) => {
+    f.reg.projects.push({ id: "Agents", displayName: "Yes& Agents", retired: "2026-12-01" }, { id: "Lexi", displayName: "Yes& Lexi", retired: "2026-12-01" });
+    Object.assign(f.statuses, { Agents: { completion: { pct: null }, barRaise: { verdict: "working" } }, Lexi: {} });
+    D.radar = D.radar.replace("Gnosis\n84\n55\n70%", "Gnosis\nAgents\nLexi\n84\n55\n90\n76%");
+    D.spotlights[0].text += "\n1 paused or retired";
+  }, []],
+);
+
+// Every chip of a project's card, and its rows in the two other tabs of the lists.
+const wholeCard = (D, f) => {
+  Object.assign(f.statuses.Gnosis, { milestone: { id: "M4", label: "The seven wards of the old harbour town; two owed", status: "in-progress" }, itemsLeft: { gates: 2, items: ["one", "two"] },
+    audit: { findings: { medium: 3 } }, lastReleaseAt: "2026-12-23T23:30:00-06:00", workTreeClean: false });
+  Object.assign(f.statuses.Gnosis.barRaise, { deferred: [{ id: "b-01" }, { id: "b-02" }], verdict: "working" });
+  D.spotlights[2].chips = ["working", "milestoneM4: The seven wards of the old... (in-progress)", "to done2 left", "found1 open / 4 closed + 3 audit", "queuedprivate", "2 parked", "pushed today", "tree dirty", "credentials valid"];
+  D.band.nums[1] = "3\nAUDIT";
+  spots(D, "to done0", "to done2"); spots(D, "+ 0 audit", "+ 3 audit"); spots(D, "1 parked", "3 parked"); D.spotlights[0].text += "\n1 working";
+  D.lists.done = D.lists.done.replace("55% complete", "55% complete\nmilestone M4: The seven wards of the old harbour town (in-progress)\n2 conditions left, from .project-context.json\none\ntwo");
+  D.views.health.chart = D.views.health.chart.replace("7 closed;", "7 closed, 3 from the nightly audit;");
+};
+const wrongChip = (what, kind, from, to) => [what, (D, f) => { wholeCard(D, f); chip(D, 2, from, to); }, ["spotlight Gnosis " + kind + " chip"]];
+cases.push(
+  ["a card with every chip", wholeCard, []],
+  wrongChip("a wrong audit part", "found", "+ 3 audit", "+ 2 audit"),
+  wrongChip("no audit part", "found", " + 3 audit", ""),
+  wrongChip("a wrong count to done", "to done", "to done2", "to done12"),
+  wrongChip("a wrong milestone", "milestone", "M4", "M5"),
+  wrongChip("a health beside a verdict with none", "verdict", "working", "working 80"),
+  ["no parked chip", (D, f) => { wholeCard(D, f); D.spotlights[2].chips.splice(5, 1); }, ["spotlight Gnosis parked chip"]],
+  ["no pushed today chip", (D, f) => { wholeCard(D, f); D.spotlights[2].chips.splice(6, 1); }, ["spotlight Gnosis pushed today chip"]],
+  ["a parked chip on another project's card", (D) => { D.spotlights[1].chips.pop(); D.spotlights[2].chips.push("1 parked"); }, ["spotlight Everything parked chip", "spotlight Gnosis parked chip"]],
+  ["a stalled chip on a running project", (D) => { D.spotlights[2].chips.push("stalledsince 2026-09-22"); }, ["spotlight Gnosis stalled chip"]],
+  ["a tree called dirty that is clean", (D) => { D.spotlights[2].chips.push("tree dirty"); }, ["spotlight Gnosis tree dirty chip"]],
+  ["a queue count on a private feed", (D) => chip(D, 2, "queuedprivate", "queued3 queued"), ["spotlight Gnosis queued chip"]],
+  ["a retired project printing one condition left", (D, f) => { f.statuses.Cattery.itemsLeft = { gates: 0, items: ["Retired on the last day of August."] }; D.lists.done = D.lists.done.replace("84% complete", "84% complete\n1 condition left, from .project-context.json"); }, ["lists to done Cattery"]],
+  ["the same project printing none", (D, f) => { f.statuses.Cattery.itemsLeft = { gates: 0, items: ["Retired on the last day of August."] }; D.lists.done = D.lists.done.replace("84% complete", "84% complete\nRetired on the last day of August."); }, []],
+  ["a wrong percent in the to done list", (D) => { D.lists.done = D.lists.done.replace("55%", "84%"); }, ["lists to done Gnosis"]],
+  ["a project missing from the to done list", (D) => { D.lists.done = D.lists.done.replace("\nGnosis\n55% complete", ""); }, ["lists to done Gnosis"]],
+  ["a wrong count in the queued list", (D, f) => { f.statuses.Gnosis.backlog = { count: 1, totalOpen: 23 }; spots(D, "+ 0 backlog", "+ 23 backlog"); queued(D, gnosisQueued(D).replace("1 of 23 in", "23 in")); }, ["lists queued Gnosis"]],
+  ["a queued list with no backlog in it", (D, f) => { f.statuses.Gnosis.backlog = { count: 1, totalOpen: 23 }; spots(D, "+ 0 backlog", "+ 23 backlog"); gnosisQueued(D); }, ["lists queued Gnosis"]],
+);
+
+// ---------- the status page's cards ----------
+const card = (name, id, more) => `${name} (${id})\n${more}\nLATEST AUDIT\n0 high\n1 med\n0 low\n3h ago\nBAR-RAISE\nno bar-raise yet (Phase 2)`;
+const statusFixture = () => ({
+  reg: { projects: [{ id: "Cattery", displayName: "Yes& Cattery", retired: "2026-08-31" }, { id: "Gnosis", displayName: "Gnosis" }, { id: "Hordes", displayName: "Here Be Hordes", stalled: "2026-09-20" }] },
+  constellation: { generatedAt: "2026-12-21T00:35:25Z", portfolioVerdict: "working" },
+  pages: {
+    Cattery: { version: "0.25.6", retired: { on: "2026-08-31" }, stale: true, lastReleaseAt: "2026-08-14T22:23:58-05:00", milestone: "built, then retired", audit: { findings: { critical: 0, medium: 1 } } },
+    Gnosis: { version: "0.3.7", stale: false, lastReleaseAt: "2026-12-22T23:30:00-06:00", milestone: { id: "M6", label: "Budgets + goals", status: "done" }, audit: { findings: { critical: 0, medium: 1 } } },
+    Hordes: { version: "0.99.86", lastReleaseAt: "2026-09-23", audit: { findings: { medium: 1 } } },
+  },
+  cap: { capturedAt: "2026-12-23T18:00:00.000Z", status: {
+    readAt: "2026-12-23T18:01:00.000Z",
+    top: "PORTFOLIO VERDICT\nworking\nas of 2026-12-20\nAs of 2026 all is well.",
+    versions: ["v0.25.6", "v0.3.7", "v0.99.86"],
+    marks: [
+      { stale: null, milestone: "built, then retired", released: "(2026-08-14, 4mo ago)" },
+      { stale: null, milestone: "M6: Budgets + goals (done)", released: "(2026-12-22, 12h ago)" },
+      { stale: null, milestone: null, released: "(2026-09-23, 3mo ago)" },
+    ],
+    cards: [card("Yes& Cattery", "cattery", "RETIRED 2026-08-31v0.25.6"), card("Gnosis", "gnosis", "v0.3.7\na fix for the latest audit"), card("Here Be Hordes", "hordes", "STALLED 2026-09-20v0.99.86")],
+  } },
+});
+const critical = (S, f, shown) => { f.pages.Gnosis.audit.findings.critical = 2; if (shown) S.cards[1] = S.cards[1].replace("0 high", shown + " CRITICAL\n0 high"); };
+const statusCases = [
+  ["the status page as it draws itself", () => {}, []],
+  ["two critical findings, printed", (S, f) => critical(S, f, 2), []],
+  ["two critical findings, dropped", (S, f) => critical(S, f, 0), ["Gnosis critical"]],
+  ["two critical findings, printed as twelve", (S, f) => critical(S, f, 12), ["Gnosis critical"]],
+  ["a critical count where there is none", (S) => { S.cards[1] = S.cards[1].replace("0 high", "2 CRITICAL\n0 high"); }, ["Gnosis critical"]],
+  ["a stale mark on a fresh card", (S) => { S.marks[1].stale = "STALE"; }, ["Gnosis stale mark"]],
+  ["a stale mark on a retired card", (S) => { S.marks[0].stale = "STALE"; }, ["Cattery stale mark"]],
+  ["a stale mark on a stalled card", (S) => { S.marks[2].stale = "STALE"; }, ["Hordes stale mark"]],
+  ["a card that says it is stale, unmarked", (S, f) => { f.pages.Gnosis.stale = true; }, ["Gnosis stale mark"]],
+  ["a card past the page's age limit, marked", (S, f) => { f.pages.Gnosis.lastReleaseAt = "2026-12-09T12:00:00-06:00"; Object.assign(S.marks[1], { stale: "STALE", released: "(2026-12-09, 14d ago)" }); }, []],
+  ["a parked card of the same age, unmarked", (S, f) => { f.pages.Gnosis.lastReleaseAt = "2026-12-09T12:00:00-06:00"; f.pages.Gnosis.tags = ["parked"]; S.marks[1].released = "(2026-12-09, 14d ago)"; }, []],
+  ["a card with no release date, marked", (S, f) => { delete f.pages.Gnosis.lastReleaseAt; Object.assign(S.marks[1], { stale: "STALE", released: null }); }, []],
+  ["a wrong milestone", (S) => { S.marks[1].milestone = "M5: Budgets + goals (done)"; }, ["Gnosis milestone"]],
+  ["a milestone cut at the page's length", (S, f) => { f.pages.Gnosis.milestone = "a first name for every keeper of the old lighthouse on the point"; S.marks[1].milestone = "a first name for every keeper of the old..."; }, []],
+  ["a release on the universal day", (S) => { S.marks[1].released = "(2026-12-23, 12h ago)"; }, ["Gnosis release date"]],
+  ["a capture that read no marks", (S) => { delete S.marks; }, ["Cattery", "Gnosis", "Hordes"].flatMap((p) => [p + " stale mark", p + " milestone", p + " release date"])],
+  ["an old rollup, said to be old", (S, f) => { f.constellation.generatedAt = "2026-12-01T12:00:00Z"; S.top = S.top.replace("as of 2026-12-20", "STALE ROLL-UP, AS OF 2026-12-01"); }, []],
+  ["an old rollup, not said to be old", (S, f) => { f.constellation.generatedAt = "2026-12-01T12:00:00Z"; S.top = S.top.replace("2026-12-20", "2026-12-01"); }, ["rollup date"]],
+  ["an old rollup's date", (S) => { S.top = S.top.replace("2026-12-20", "2026-12-13"); }, ["rollup date"]],
+];
+
+// ---------- the public copy of a card against canonical ----------
+const canon = () => ({ project: "Gnosis", version: "0.3.7", lastReleaseAt: "2026-12-22T23:30:00-06:00", workTreeClean: true, stale: false, completion: { pct: 55 }, milestone: { label: "the seventh ward" },
+  audit: { latestReportAt: "2026-12-22T06:00:00Z", findings: { low: 1 } }, barRaise: { latestReportAt: "2026-12-20T06:00:00Z", verdict: "working", health: 90, actionsOpen: 0, actionsClosed: 114 } });
+const copies = [
+  ["a public copy like canonical", () => {}, []],
+  ["a copy behind on health alone", (g) => { g.barRaise.health = 88; }, ["health"]],
+  ["a copy behind on its closed count", (g) => { g.barRaise.actionsClosed = 113; }, ["actionsClosed"]],
+  ["a copy behind on completion", (g) => { g.completion.pct = 54; }, ["completion"]],
+  ["a copy behind on its milestone", (g) => { g.milestone.label = "the sixth ward"; }, ["milestone"]],
+  ["a copy with another tree state", (g) => { g.workTreeClean = false; }, ["workTreeClean"]],
+  ["a copy called stale", (g) => { g.stale = true; }, ["stale"]],
+];
+
+// ---------- where a report goes ----------
+const LIVE = "docs/DASHBOARD_AUDIT-2026-12-23.md";
+const places = [
+  ["https://yesandeverything.com", LIVE, true],
+  ["https://yesandeverything.com/", LIVE, true],
+  ["http://localhost:8080", "docs/DASHBOARD_AUDIT_LOCAL-2026-12-23.md", true],
+  [null, LIVE, false],
+];
+
 const got = run({
+  status: statusCases.map(([, change]) => { const f = statusFixture(); change(f.cap.status, f); return f; }),
+  copies: copies.map(([, change]) => { const copy = canon(); change(copy); return { canon: canon(), copy }; }),
+  places: places.map(([site]) => site),
   pages: cases.map(([, change]) => { const f = fixture(); change(f.cap.dashboard, f); return f; }),
   tokens: tokens.map(([, l, f, card]) => ({ lean: l, full: f, card, today: "2026-12-23" })),
   open: open.map(([a]) => a), statuses,
 });
-cases.forEach(([what, , want], i) => {
-  const bad = got.pages[i].filter((r) => !r[4]).map((r) => r[1]);
+const fails = (rows, what, want) => {
+  const bad = rows.filter((r) => !r[4]).map((r) => r[1]);
   check(bad.slice().sort().join("; ") === want.slice().sort().join("; "), what + " fails " + (want.join("; ") || "nothing") + " (" + (bad.join("; ") || "nothing") + ")");
+};
+cases.forEach(([what, , want], i) => fails(got.pages[i], what, want));
+statusCases.forEach(([what, , want], i) => fails(got.status[i], what, want));
+copies.forEach(([what, , want], i) => fails(got.copies[i], what, want.map((k) => "Gnosis " + k)));
+places.forEach(([site, file, ok], i) => {
+  const [[at, title], rows] = got.places[i];
+  check(at === file && title.includes(String(site)) === (file !== LIVE), "a capture of " + site + " is reported in " + file + " (" + at + ", " + title + ")");
+  fails(rows, "a capture of " + site, ok ? [] : ["address captured"]);
 });
 check(got.pages[0].length > 50, "the plain capture is compared row by row (" + got.pages[0].length + ")");
 tokens.forEach(([what, , , , ok], i) => {
