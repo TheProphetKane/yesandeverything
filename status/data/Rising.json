@@ -47,69 +47,112 @@
     }
   },
   "barRaise": {
-    "latestReportPath": "docs/BAR_RAISE-2026-12-21.md",
-    "latestReportAt": "2026-12-22T00:39:30Z",
+    "latestReportPath": "docs/BAR_RAISE-2026-12-28.md",
+    "latestReportAt": "2026-12-29T00:45:53Z",
     "verdict": "in-progress",
-    "topFinding": "Engineering is in its best shape yet, and the milestone did not move. 57 commits since 2026-12-14 (v0.98.195 to v0.98.239) fixed the one open action, took saves to format 11, and cut the 1000-enemy frame from about 17 ms to 7.5 on the editor bench. Four new medium findings share a theme: the game or its tools know something went wrong and do not say so. A failed design document publish never reaches the release post, a refused load hides its reason, and each release wipes the logs of earlier play sessions. The fourth is a missing engine licence notice in the built game. The art count stands where it did on 2026-11-29, at 35 of 52 deliverables, with eight of fourteen figures still waiting on rigs.",
-    "actionsOpen": 0,
+    "topFinding": "Rising is healthy and the milestone number has not moved. In the 88 commits since 2026-12-21 (v0.98.240 to v0.99.62) all four of last week's findings were fixed, and the artist's rigs went onto both gates, both towers, and the metal wall. Four new medium findings replace them, none of them breakage: a release run from a worktree keeps its warnings in that worktree, one click deletes a save, a failed campaign save never says why, and the Skirmish blurb names a building by an old abbreviation. The Roadmap count stands at 35 of 52 deliverables, where it was on 2026-11-29, with eight of fourteen figures still waiting on rigs.",
+    "actionsOpen": 4,
     "actionsClosed": 160,
-    "actions": [],
+    "actions": [
+      {
+        "id": "observability-21",
+        "severity": "MED",
+        "title": "Write release warnings to the main tree's log from every checkout, and bring over the lines still held in worktrees.",
+        "lens": "observability",
+        "priority": 15
+      },
+      {
+        "id": "solo-tool-ux-21",
+        "severity": "MED",
+        "title": "Ask for confirmation before the save picker deletes a save, with the focus on Cancel.",
+        "lens": "solo-tool-ux",
+        "priority": 15
+      },
+      {
+        "id": "game-design-voice-and-tone-21",
+        "severity": "MED",
+        "title": "Rewrite the Skirmish line on the play picker so it names the Lantern in the game's own words.",
+        "lens": "game-design-voice-and-tone",
+        "priority": 15
+      },
+      {
+        "id": "reliability-21",
+        "severity": "MED",
+        "title": "Log the reason a campaign save failed and show it in the message, as the run save does.",
+        "lens": "reliability",
+        "priority": 10
+      }
+    ],
     "deferred": [
       {
         "id": "dependency-01",
         "severity": "MED",
-        "title": "Godot 4.6.2, the Spine runtime 4.3, and the Spine editor 4.3 form one coupled pin with an undated licence decision. The repository now hands a playable build to anyone with access, which today means a private repository.",
         "lens": "dependency",
-        "reason": "money"
+        "title": "Godot 4.6.2, the Spine runtime 4.3, and the Spine editor 4.3 are one coupled pin, and no editor licence is on record for it. The ruling of 2026-12-04 (D-OPEN-66) buys none until a sale date exists.",
+        "reason": "money: ruled 2026-12-04 (D-OPEN-66), waits for a sale date"
       },
       {
         "id": "game-design-scope-discipline-01",
         "severity": "MED",
-        "title": "The menu runs a live, release-gated siege that no Scope Lock row or decision records.",
         "lens": "game-design-scope-discipline",
-        "reason": "a Brackish Rising design ruling, D-OPEN-69"
+        "title": "The main menu still runs a live siege with its own menu-fight and frame-cost release gates, and no Scope Lock row records it, so releases can fail on a feature the locked v1 scope does not list.",
+        "reason": "a Brackish Rising design ruling, D-OPEN-69, default 2027-01-01"
       },
       {
         "id": "game-design-asset-pipeline-01",
         "severity": "MED",
-        "title": "Eight figures still draw one static frame beside six rigged ones: Trench Sweeper, Tommy, Harpoonist, Wrecker, Brinecaster, Shoaling, Siren, Leviathan.",
         "lens": "game-design-asset-pipeline",
+        "title": "Eight figures still draw one static frame beside six rigged ones (Trench Sweeper, Tommy, Harpoonist, Wrecker, Brinecaster, Shoaling, Siren, Leviathan), so the M6 unit and enemy sheet work is still open (deferred: waiting on the artist's rigs; shipped as interim art under D-OPEN-47).",
         "reason": "waiting on the artist's rigs"
       },
       {
         "id": "game-design-asset-pipeline-02",
         "severity": "MED",
-        "title": "The Leviathan still fights on borrowed Brinecaster acid art.",
         "lens": "game-design-asset-pipeline",
+        "title": "The Leviathan boss still spits the Brinecaster's placeholder acid shot and has no effects or rig of its own (deferred: waiting on the artist's Leviathan kit).",
         "reason": "waiting on the artist's Leviathan kit"
       },
       {
         "id": "game-design-sound-design-discipline-01",
-        "severity": "MED",
-        "title": "Every cue is still free-licence placeholder audio, and the Harpoonist line shot still plays a plank thunk.",
+        "severity": "LOW",
         "lens": "game-design-sound-design-discipline",
+        "title": "Every cue is still a free-licence placeholder and the Harpoonist line shot still plays a plank thunk; under the v0.57.8 locked decision audio is on hold, has no date and does not gate the launch target.",
         "reason": "waiting on composers"
       },
       {
         "id": "game-design-art-direction-consistency-01",
         "severity": "LOW",
-        "title": "The Leviathan spit flies as the Brinecaster's acid blob, and that blob is itself a placeholder from the 2026-05-25 port.",
         "lens": "game-design-art-direction-consistency",
+        "title": "The Leviathan spit still flies as the Brinecaster's acid blob, itself a placeholder carried from the sibling project.",
         "reason": "waiting on the artist's acid and Leviathan projectiles"
       },
       {
         "id": "game-design-art-direction-consistency-02",
         "severity": "MED",
-        "title": "Both towers, both gates, and the Brood Mound still draw as the test House sprite.",
         "lens": "game-design-art-direction-consistency",
+        "title": "The Brood Mound, an enemy spawner, is still drawn as the colony's House, so a player can read a hostile structure as one of their own.",
         "reason": "waiting on the artist"
       },
       {
         "id": "game-design-art-direction-consistency-03",
         "severity": "LOW",
-        "title": "The Trench Sweeper's shot still draws a wedge made in code, while the no-visual-without-an-asset rule of 2026-10-12 names no exception for it.",
         "lens": "game-design-art-direction-consistency",
-        "reason": "a Brackish Rising design ruling"
+        "title": "The Trench Sweeper's shot still draws a wedge made in code, with the ruling still the owner's.",
+        "reason": "a Brackish Rising design ruling, D-OPEN-73"
+      },
+      {
+        "id": "strategic-kill-this-04",
+        "severity": "MED",
+        "lens": "strategic-kill-this",
+        "title": "No signed copy of the artist agreement is on file, and no date is set for signing it, while the artist's work keeps going into the game.",
+        "reason": "the owner's hands: a sign-in and a signature"
+      },
+      {
+        "id": "game-design-playability-21",
+        "severity": "LOW",
+        "lens": "game-design-playability",
+        "title": "On the default mission the day-7 horde, drawn on its prep day, can only come from the north, yet the warning and landing arrows light all four edges and the message says only '1 direction', so the player is not told which wall to repair or man.",
+        "reason": "a Brackish Rising design ruling, D-OPEN-73, code horde-arrows"
       },
       {
         "id": "game-design-playability-02",
@@ -117,69 +160,105 @@
         "lens": "game-design-playability",
         "title": "The default mission has not been played since its waves were tuned.",
         "reason": "a played run on Kane's machine is his hands (D52)"
-      },
-      {
-        "id": "strategic-kill-this-04",
-        "severity": "LOW",
-        "lens": "strategic-kill-this",
-        "title": "The Spine editor licence and the signed artist agreement have no decision date.",
-        "reason": "money and Kane's hands"
       }
     ],
-    "health": 88,
+    "health": 89,
     "lensScores": {
-      "architecture": 91,
+      "architecture": 90,
       "reliability": 91,
-      "security": 91,
+      "security": 92,
       "performance": 93,
       "data-integrity": 94,
       "maintainability": 92,
-      "solo-tool-ux": 89,
+      "solo-tool-ux": 85,
       "cost-economics": 90,
-      "dependency": 86,
-      "observability": 87,
-      "strategic-kill-this": 84,
-      "compliance-data-steward": 90,
+      "dependency": 85,
+      "observability": 86,
+      "strategic-kill-this": 82,
+      "compliance-data-steward": 93,
       "release-pipeline-per-project-ps1-stack": 87,
-      "release-pipeline-discord-notify-wiring": 84,
+      "release-pipeline-discord-notify-wiring": 91,
       "release-pipeline-version-pill-drift": 97,
       "release-pipeline-gate-page-publish": 93,
-      "game-design-playability": 83,
-      "game-design-scope-discipline": 80,
-      "game-design-scale-architecture": 92,
-      "game-design-asset-pipeline": 74,
-      "game-design-voice-and-tone": 93,
-      "game-design-sound-design-discipline": 80,
-      "game-design-art-direction-consistency": 84,
+      "game-design-playability": 82,
+      "game-design-scope-discipline": 81,
+      "game-design-scale-architecture": 94,
+      "game-design-asset-pipeline": 77,
+      "game-design-voice-and-tone": 87,
+      "game-design-sound-design-discipline": 84,
+      "game-design-art-direction-consistency": 87,
       "game-design-save-format-stability": 96
     },
-    "openFindings": [],
+    "openFindings": [
+      {
+        "id": "observability-21",
+        "severity": "MED",
+        "priority": 15,
+        "runsOpen": 1,
+        "firstSeen": "2026-12-28"
+      },
+      {
+        "id": "solo-tool-ux-21",
+        "severity": "MED",
+        "priority": 15,
+        "runsOpen": 1,
+        "firstSeen": "2026-12-28"
+      },
+      {
+        "id": "game-design-voice-and-tone-21",
+        "severity": "MED",
+        "priority": 15,
+        "runsOpen": 1,
+        "firstSeen": "2026-12-28"
+      },
+      {
+        "id": "reliability-21",
+        "severity": "MED",
+        "priority": 10,
+        "runsOpen": 1,
+        "firstSeen": "2026-12-28"
+      }
+    ],
     "tensionsOpen": [
       {
         "lenses": [
           "scope-discipline",
           "strategic-kill-this"
         ],
-        "runsSeen": 2
+        "runsSeen": 3
       },
       {
         "lenses": [
           "scope-discipline",
           "performance"
         ],
-        "runsSeen": 2
+        "runsSeen": 3
       },
       {
         "lenses": [
           "security",
           "solo-tool-ux"
         ],
-        "runsSeen": 1
+        "runsSeen": 2
       },
       {
         "lenses": [
           "dependency",
           "cost-economics"
+        ],
+        "runsSeen": 2
+      },
+      {
+        "lenses": [
+          "voice-and-tone",
+          "observability"
+        ],
+        "runsSeen": 1
+      },
+      {
+        "lenses": [
+          "voice-and-tone",
+          "reliability"
         ],
         "runsSeen": 1
       }
@@ -530,6 +609,22 @@
       {
         "id": "performance-01",
         "date": "2026-12-20"
+      },
+      {
+        "id": "observability-11",
+        "date": "2026-12-28"
+      },
+      {
+        "id": "release-pipeline-discord-notify-wiring-02",
+        "date": "2026-12-28"
+      },
+      {
+        "id": "solo-tool-ux-06",
+        "date": "2026-12-28"
+      },
+      {
+        "id": "compliance-data-steward-05",
+        "date": "2026-12-28"
       }
     ]
   },
