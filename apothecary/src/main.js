@@ -375,11 +375,13 @@ async function main() {
   // Only a change that owes storage a write queues one (persist.js
   // autosaveWanted), so folding a panel in a tab holding an older label
   // leaves the newer label another tab saved in place.
+  // The stored label is read back through normalizeState, as at startup.
+  const readBack = (stored) => normalizeState(stored, migrateCtx);
   let autosavedFrom = state.get();
   state.subscribe((s) => {
     const prev = autosavedFrom;
     autosavedFrom = s;
-    if (autosaveWanted(prev, s)) autosave.queue(s);
+    if (autosaveWanted(prev, s, readBack)) autosave.queue(s);
   });
 
   document.addEventListener('pointerdown', (e) => {

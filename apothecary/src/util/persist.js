@@ -114,16 +114,19 @@ export function sameLabel(a, b) {
   return labelJson(a || {}) === labelJson(b || {});
 }
 
-// Whether a state change owes storage a write. A change to the label does. A
-// change that left both the label and the folded panels alone (a shop name
-// confirmed unchanged) does not. Folding a panel alone writes only when the
-// stored label is this tab's own, or when nothing readable is stored: in a tab
-// holding an older label, a write would put that label back over the newer one
-// another tab saved, with nothing on it edited here.
-export function autosaveWanted(prev, next) {
+// Whether a state change owes storage a write. A change to the label does. So
+// does any change while nothing readable is stored, since then the label lives
+// only in this tab: Reset clears the entry and sets a label that may match the
+// one it replaced (the default, with the presets kept), and without a write the
+// presets are gone on the next load. A change that left both the label and the
+// folded panels alone (a shop name confirmed unchanged) writes nothing while a
+// label is stored. Folding a panel alone writes only when the stored label is
+// this tab's own: in a tab holding an older label, a write would put that
+// label back over the newer one another tab saved, with nothing on it edited
+// here. The stored label goes through normalize first, the way startup reads
+// it, so a label saved before a newer field existed still counts as this tab's.
+export function autosaveWanted(prev, next, normalize = s => s) {
   if (!sameLabel(prev, next)) return true;
-  const fold = s => JSON.stringify((s && s.previewCollapse) ?? null);
-  if (fold(prev) === fold(next)) return false;
   let stored = null;
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
@@ -132,7 +135,11 @@ export function autosaveWanted(prev, next) {
     stored = null;
   }
   if (!stored || typeof stored !== 'object' || Array.isArray(stored)) return true;
-  return sameLabel(stored, next);
+  const fold = s => JSON.stringify((s && s.previewCollapse) ?? null);
+  if (fold(prev) === fold(next)) return false;
+  let seen = stored;
+  try { seen = normalize(stored); } catch { seen = stored; }
+  return sameLabel(seen, next);
 }
 
 // True when a storage event says another tab wrote a label to the autosave
