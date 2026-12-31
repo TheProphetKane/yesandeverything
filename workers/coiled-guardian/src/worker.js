@@ -13,7 +13,7 @@
 // There is deliberately no assets binding. An assets binding serves static files before fetch()
 // runs, and a gate that can be skipped by a path is not a gate.
 
-import { ATTEMPT_MAX, clearFailures, forgiveTry, lockedOut, recordFailure } from "./attempts.mjs";
+import { ATTEMPT_MAX, callerOf, clearFailures, forgiveTry, lockedOut, recordFailure } from "./attempts.mjs";
 import {
   roleFor, issueCookie, sessionRole, clearCookies, isAuthor, reviewerOf, reviewerThrough,
   matchesShare, shareLink, LINK_SLUG, LINK_TTL, isLinkSlug, newLinkRole,
@@ -52,19 +52,86 @@ const notesKeyFor = (role) => {
 // dropped on a reader session. NOTES_STORE_MAX bounds the store itself, per key, so an
 // unbounded stream of posts cannot grow one key forever even where every single note is valid.
 const NOTE_TEXT_MAX = 20000;   // one margin comment or quoted anchor, generous for anything typed by hand
-const NOTE_FIELD_MAX = 300;    // id, who, at, ed, kind: identifiers and stamps, never prose
+const NOTE_FIELD_MAX = 300;    // who, at, ed: a name and stamps, never prose
 const NOTES_STORE_MAX = 4000;  // notes per key; oldest by "at" are dropped first past this
 // A chapter page posts its whole array, so the body has to hold a full store of ordinary notes:
 // 4,000 at about 320 characters each is near 1.3 million. At 512 * 1024 the body would have been
 // refused long before the count above was reached, with every later note left on its one device.
 const NOTES_BODY_MAX = 4 * 1024 * 1024;  // characters
 
+// What a note may hold (2026-12-31). The author's tools print a note's id, kind, chapter, and
+// stamps into a line of a ledger he rules from, and sort every reader's notes by chapter and
+// paragraph. A line break in one of those fields wrote a ruling nobody made, and a chapter that
+// was not a number stopped the sort, so each field is held to the shape the page writes.
+const NOTE_ID = /^[A-Za-z0-9-]{1,64}$/;
+const NOTE_KINDS = new Set(["comment", "edit"]);
+const NOTE_BOOK_MAX = 12;      // characters in bk, the book's segment, as MARK_BOOK has it
+const CONTROL = /[\p{Cc}\u2028\u2029]/u;
+const CONTROL_RUN = /[\p{Cc}\u2028\u2029]+/gu;
+
 function isValidNote(n) {
   if (!n || typeof n !== "object" || Array.isArray(n)) return false;
   const str = (v, max) => v === undefined || (typeof v === "string" && v.length <= max);
-  return str(n.id, NOTE_FIELD_MAX) && str(n.who, NOTE_FIELD_MAX) && str(n.at, NOTE_FIELD_MAX)
-    && str(n.ed, NOTE_FIELD_MAX) && str(n.kind, NOTE_FIELD_MAX)
-    && str(n.text, NOTE_TEXT_MAX) && str(n.anchor, NOTE_TEXT_MAX);
+  const plain = (v, max) => str(v, max) && !(v && CONTROL.test(v));
+  const whole = (v, min) => v === undefined || (Number.isSafeInteger(v) && v >= min);
+  return (n.id === undefined || (typeof n.id === "string" && NOTE_ID.test(n.id)))
+    && (n.kind === undefined || NOTE_KINDS.has(n.kind))
+    && plain(n.at, NOTE_FIELD_MAX) && plain(n.ed, NOTE_FIELD_MAX) && plain(n.bk, NOTE_BOOK_MAX)
+    && whole(n.ch, 0) && whole(n.para, 0) && whole(n.off, -1)
+    && str(n.who, NOTE_FIELD_MAX) && str(n.text, NOTE_TEXT_MAX) && str(n.anchor, NOTE_TEXT_MAX);
+}
+
+// Two things an honest reader can type by accident are mended here and never refused. The page
+// cuts a name at forty characters, which can leave half an emoji, and half a character cannot be
+// written to a file. A name pasted with a tab in it is still that reader's name.
+const NOTE_STRINGS = ["who", "text", "anchor", "at", "ed", "bk"];
+function mended(n) {
+  const out = { ...n };
+  for (const k of NOTE_STRINGS) if (out[k]) out[k] = out[k].toWellFormed();
+  if (out.who) out.who = out.who.replace(CONTROL_RUN, " ");
+  return out;
+}
+
+// A share link is made to be passed around, and whoever holds it can post (2026-12-31). A
+// reader's note keeps the fields the page writes and no others, so nothing unread is stored. The
+// author's session is left alone, because his tools add fields of their own to his notes.
+const NOTE_KEPT = ["id", "bk", "ch", "para", "off", "anchor", "text", "kind", "at", "who", "ed"];
+function readersNote(n) {
+  const out = {};
+  for (const k of NOTE_KEPT) if (n[k] !== undefined) out[k] = n[k];
+  if (n.del) out.del = 1;
+  if (n.rm) out.rm = 1;
+  return out;
+}
+
+// A reader's post is far smaller than the author's full store: this holds about three thousand
+// ordinary notes.
+const READER_BODY_MAX = 1024 * 1024;     // characters
+// Writes a reader's posts may cost, counted in memory by address and for this running copy of
+// the Worker as a whole. The free plan stops at 1,000 writes a day for the account, which the
+// author's own notes and the publish steps share. Each copy counts alone, so this slows a flood
+// and does not end one: dropping the share link does that. The count is kept in this file and
+// not in attempts.mjs, which is held byte for byte the same as the other gate's.
+const READER_WRITES_AN_HOUR = 120;       // one address
+const READER_WRITES_A_DAY = 400;         // one running copy, every reader together
+const readerWrites = new Map();          // address to count; the day's limit keeps it small
+let readerHour = 0, readerDay = 0, readerDayCount = 0;
+
+/* Count one write against this caller. Returns 0 when it may go ahead, or the seconds until the
+ * count that stopped it starts again. Nothing here awaits, so posts sent together each see the
+ * ones before them. */
+function readerMustWait(req) {
+  const now = Math.floor(Date.now() / 1000);
+  const hour = Math.floor(now / 3600), day = Math.floor(now / 86400);
+  if (day !== readerDay) { readerDay = day; readerDayCount = 0; }
+  if (hour !== readerHour) { readerHour = hour; readerWrites.clear(); }
+  const caller = callerOf(req.headers.get("cf-connecting-ip"));
+  const n = readerWrites.get(caller) || 0;
+  if (n >= READER_WRITES_AN_HOUR) return (hour + 1) * 3600 - now;
+  if (readerDayCount >= READER_WRITES_A_DAY) return (day + 1) * 86400 - now;
+  readerWrites.set(caller, n + 1);
+  readerDayCount++;
+  return 0;
 }
 
 // One read of a stored key, with the get and the parse told apart (bar-raise 2026-10-08,
@@ -529,7 +596,7 @@ const handlers = {
       }
       if (request.method === "POST") {
         const text = await request.text();
-        if (text.length > NOTES_BODY_MAX) return html('{"error":"too large"}', 413, jsonHeaders);
+        if (text.length > (authorIds ? READER_BODY_MAX : NOTES_BODY_MAX)) return html('{"error":"too large"}', 413, jsonHeaders);
         let notes;
         try { notes = JSON.parse(text); } catch { notes = null; }
         if (!Array.isArray(notes)) return html('{"error":"expected an array"}', 400, jsonHeaders);
@@ -537,11 +604,14 @@ const handlers = {
         // A note dropped for its shape or its length is named in the answer, so a page can tell
         // that it was not saved. One dropped as the author's is not named. The log gets the count
         // alone, and an id that is itself misshapen is counted there and not sent back.
-        const bad = notes.filter((n) => !isValidNote(n));
+        // A reader's note has to have an id, because one without is stored again on every post.
+        const good = (n) => isValidNote(n) && (!authorIds || n.id !== undefined);
+        const bad = notes.filter((n) => !good(n));
         const refused = bad.map((n) => n && n.id)
-          .filter((id) => typeof id === "string" && id && id.length <= NOTE_FIELD_MAX);
+          .filter((id) => typeof id === "string" && NOTE_ID.test(id));
         if (bad.length) console.warn(`[gate] coiled-guardian: ${bad.length} misshapen or over-long note(s) refused`);
-        notes = notes.filter(isValidNote);
+        notes = notes.filter(good).map(mended);
+        if (authorIds) notes = notes.map(readersNote);
 
         // Merge, never overwrite (2026-08-29, the night a refresh appeared to eat
         // annotations). A client posts its whole array, but another device or the
@@ -602,12 +672,26 @@ const handlers = {
         // a version alongside the notes and re-reading it right before the put narrows
         // that window to the read-put gap, and retries the merge against whatever landed
         // in between rather than clobbering it.
+        //
+        // A post that changes nothing is answered without a write, and a reader's first write is
+        // counted before it is made. The count is once for a post, however often it is retried.
+        const same = (merged, held) => JSON.stringify(merged) === JSON.stringify(held);
+        let counted = !authorIds;
+        const mustWait = () => {
+          if (counted) return 0;
+          counted = true;
+          return readerMustWait(request);
+        };
+        const tooMany = (wait) => html('{"error":"too many"}', 429, { ...jsonHeaders, "retry-after": String(wait) });
         let result = null;
         for (let attempt = 0; attempt < 5 && !result; attempt++) {
           const before = await readNotesStore(env, notesKey);
           const merged = mergeOnto(before.notes);
+          if (same(merged, before.notes)) { result = merged; break; }
           const after = await readNotesStore(env, notesKey);
           if (after.v !== before.v) continue;   // something else wrote between our two reads; retry
+          const wait = mustWait();
+          if (wait) return tooMany(wait);
           const nextV = after.v + 1;
           await putStored(env, notesKey, { v: nextV, notes: merged });
           result = merged;
@@ -618,7 +702,11 @@ const handlers = {
           // one case left where two truly simultaneous writes can still interleave.
           const before = await readNotesStore(env, notesKey);
           result = mergeOnto(before.notes);
-          await putStored(env, notesKey, { v: before.v + 1, notes: result });
+          if (!same(result, before.notes)) {
+            const wait = mustWait();
+            if (wait) return tooMany(wait);
+            await putStored(env, notesKey, { v: before.v + 1, notes: result });
+          }
         }
         return html(JSON.stringify({ ok: true, count: result.length, refused }), 200, jsonHeaders);
       }

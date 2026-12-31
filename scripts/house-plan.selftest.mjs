@@ -398,10 +398,13 @@ const [A, B] = marked.map(c => c.id);
   const name = (/data-name="([^"]*)"/.exec(cardTags.find(t => t.includes(`data-job="${A}"`))) || [])[1];
   const p = open();
   await p.asked[0].answer(plan({}, { log: [gone] }));
-  check(p.log.lines().join("|") === "Nothing has been changed yet.", "a log holding only a job that left the page reads as empty");
+  check(p.log.lines().join("|") === "The latest changes were to jobs no longer on this page.", "a log holding only a job that left the page says so");
   await p.online();
   await p.asked[1].answer(plan({}, { log: [gone, kept] }));
   check(p.log.lines().length === 1 && p.log.lines()[0].startsWith(`Jane marked ${name} done, `), "the log shows the known job alone");
+  await p.online();
+  await p.asked[2].answer(plan());
+  check(p.log.lines().join("|") === "Nothing has been changed yet.", "a log with no rows says nothing has been changed");
 }
 
 // 8. One job that waits for the old one to fail is spoken of as one.

@@ -8,6 +8,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import familyVotes, { VoteBox, HouseMarks, PlanState, PLAN_ROUTE, PLAN_WRITES, PLAN_MAX_JOBS, PLAN_NEW_JOBS, callerOf, cleanDevice, cleanName, rateStep, ROUTE, KV_PREFIX, IP_NEW_DEVICES, IP_WINDOW_MS, HOUSE_ROUTE, HOUSE_WRITES, HOUSE_MAX_SLUGS, BeerBoard, BEER_ROUTE, BEER_LIVE_ROUTE, BEER_WRITES, BEER_MAX_POURS, BEER_ADMIN_FAILS, BEER_ADMIN_FAILS_ALL, BEER_LABEL_READS, BEER_COPY_WRITES, BEER_PHOTO_MAX, beerText, beerKey, beerAdminKey, beerIsAdmin, beerAdminPassword } from "./worker.js";
 import { knownName, beerApply, beerFresh, PLAN_LOG_KEEP, PLAN_LOG_SEND, BEER_LIVE_MAX, BEER_LIVE_PER_ADDRESS, BEER_PHOTO_WAS_KEEP, BEER_SNAPSHOT_RETRY_MS } from "./worker.js";
+import { PLAN_NEW_JOBS_MS, PLAN_NEW_JOBS_ALL, PLAN_NEW_JOBS_ALL_MS, BEER_MARKS_MAX, BEER_STASH_MAX, BEER_NEW_STASH, BEER_NEW_STARS, BEER_LABEL_SHARE, BEER_LABEL_DAY, BEER_SHARE_MS, BEER_LOG_KEEP, BEER_LOG_YOUNG_MS, BEER_LOG_MAX, BEER_LOG_SEND, BEER_SPARE_MS, beerLibApply } from "./worker.js";
 
 // Every request below goes through here, so every answer the test provokes is held to both headers:
 // the noindex one, the second guard behind the robots.txt line that keeps an obedient crawler off these
@@ -32,6 +33,7 @@ class FakeKV {
   constructor() { this.m = new Map(); }
   writes = 0;
   async put(k, v) { this.writes++; this.m.set(k, { value: v }); }
+  async delete(k) { this.m.delete(k); }
   async get(k) { const e = this.m.get(k); return e && e.value !== undefined ? e.value : null; }
   async list({ prefix = "" } = {}) {
     const keys = [...this.m.entries()].filter(([k]) => k.startsWith(prefix)).map(([name, e]) => ({ name, metadata: e.metadata }));
@@ -49,8 +51,8 @@ class FakeStorage {
   async getAlarm() { return this.alarmAt || null; }
   async setAlarm(t) { this.alarmAt = t; }
   async deleteAlarm() { this.alarmAt = null; }
-  async list({ prefix = "", reverse = false, limit } = {}) {
-    let rows = [...this.m.entries()].filter(([k]) => k.startsWith(prefix)).sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
+  async list({ prefix = "", reverse = false, limit, end } = {}) {
+    let rows = [...this.m.entries()].filter(([k]) => k.startsWith(prefix) && (end === undefined || k < end)).sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
     if (reverse) rows.reverse();
     if (limit) rows = rows.slice(0, limit);
     return new Map(rows.map(([k, v]) => [k, structuredClone(v)]));
@@ -83,6 +85,7 @@ function makeEnv(kv) {
     get: () => ({ fetch: req => (hqueue = hqueue.then(() => houseBox.fetch(req))) }),
   };
   const planBox = new PlanState({ storage: new FakeStorage() });
+  env._planBox = planBox;
   let pqueue = Promise.resolve();
   env.PLAN = {
     idFromName: () => "plan",
@@ -231,7 +234,8 @@ check("the house marks never reach the Thanksgiving vote", !("17-savoy-dr" in j.
   const env2 = makeEnv(new FakeKV());
   const vpost = body => worker.fetch(new Request(hbase, { method: "POST", headers: { "content-type": "application/json", "cf-connecting-ip": "203.0.113.20" }, body: JSON.stringify(body) }), env2).then(async r => ({ status: r.status, j: await r.json() }));
   const vget = (who = "Kane") => worker.fetch(new Request(hbase, { headers: { "x-viewer-name": encodeURIComponent(who) } }), env2).then(r => r.json());
-  const t = Date.now();
+  // A minute back, since the Worker reads a stamp ahead of its own clock as now.
+  const t = Date.now() - 60000;
   let x = await vpost({ slug: "121-oak-valley-dr", mark: "view", name: "Kane", set: t });
   check("a named vote saves under that name", x.status === 200 && x.j.votes["121-oak-valley-dr"]["n:kane"].mark === "view" && x.j.votes["121-oak-valley-dr"]["n:kane"].name === "Kane");
   x = await vpost({ slug: "121-oak-valley-dr", mark: "no", name: "Jane", set: t + 1 });
@@ -287,7 +291,8 @@ check("the house marks never reach the Thanksgiving vote", !("17-savoy-dr" in j.
   const pget = () => worker.fetch(new Request(pbase), env3).then(r => r.json());
   let g = await pget();
   check("the plan starts with no changes", JSON.stringify(g.jobs) === "{}" && g.log.length === 0);
-  const t0 = Date.now();
+  // A minute back, since the Worker reads a stamp ahead of its own clock as now.
+  const t0 = Date.now() - 60000;
   let x = await ppost({ job: "job-d-d-room", field: "mark", value: "need", name: "Kane", set: t0 });
   check("a job moves to Needed", x.status === 200 && x.j.jobs["job-d-d-room"].mark === "need");
   x = await ppost({ job: "job-d-d-room", field: "done", value: true, name: "Lexi", set: t0 + 1 });
@@ -1321,6 +1326,277 @@ check("the house marks never reach the Thanksgiving vote", !("17-savoy-dr" in j.
   await sendE({ op: "vote", opId: "rowsroute002", pid: "rowpour2", name: "Bill", v: "down" });
   const viaRoute = await sendE({ op: "edit", opId: "rowsroute003", pid: "rowpour2", name: "Lake Fog Pils", votes: { AJ: "up" }, voteRows: { AJ: "up" } });
   check("the rows reach the board through the route", viaRoute.status === 200 && JSON.stringify(viaRoute.j.board.pours[0].votes) === JSON.stringify({ Bill: "down", AJ: "up" }));
+}
+
+// Runs work with the clock moved on by so many milliseconds.
+async function later(ms, work) {
+  const real = Date.now;
+  Date.now = () => real() + ms;
+  try { return await work(); } finally { Date.now = real; }
+}
+const DAY = 24 * 60 * 60 * 1000;
+
+// The house plan holds a stranger back: a clock that runs ahead, the new-job count over many days, and a
+// flood of changes to one job or to made-up ones.
+{
+  const site = "https://yesandeverything.com";
+  const poster = (env, path) => (body, ip) => worker.fetch(new Request(site + path, { method: "POST", headers: { "content-type": "application/json", ...(ip ? { "cf-connecting-ip": ip } : {}) }, body: JSON.stringify(body) }), env).then(async r => ({ status: r.status, j: await r.json() }));
+  const reader = env => who => worker.fetch(new Request(site + PLAN_ROUTE, who ? { headers: { "x-viewer-name": who } } : undefined), env).then(r => r.json());
+
+  let env = makeEnv(new FakeKV());
+  let send = poster(env, PLAN_ROUTE);
+  await send({ job: "job-d-d-room", field: "done", value: false, name: "Zed", set: Date.now() + 240000 }, "203.0.113.30");
+  let x = await send({ job: "job-d-d-room", field: "done", value: true, name: "Jane", set: Date.now() }, "198.51.100.30");
+  check("a change stamped four minutes ahead does not hold off the next person's tap", x.status === 200 && !x.j.stale && x.j.jobs["job-d-d-room"].done === true);
+  const mark = poster(env, HOUSE_ROUTE);
+  await mark({ slug: "17-savoy-dr", mark: "no", name: "Jane", set: Date.now() + 240000 });
+  x = await mark({ slug: "17-savoy-dr", mark: "view", name: "Jane", set: Date.now() });
+  check("and neither does a house mark stamped ahead", x.status === 200 && !x.j.stale && x.j.marks["17-savoy-dr"] === "view");
+
+  // One address over many days.
+  env = makeEnv(new FakeKV());
+  send = poster(env, PLAN_ROUTE);
+  const tally = [];
+  for (let day = 0; day < 4; day++) {
+    await later(day * PLAN_NEW_JOBS_MS, async () => {
+      let ok = 0;
+      for (let i = 0; i < PLAN_NEW_JOBS + 1; i++) if ((await send({ job: "job-day" + day + "-" + i, field: "done", value: true }, "203.0.113.31")).status === 200) ok++;
+      tally.push(ok);
+    });
+  }
+  check("one address stops adding jobs at its count for the whole plan, however many days it takes", PLAN_NEW_JOBS_ALL * 2 < PLAN_MAX_JOBS && tally.join() === [PLAN_NEW_JOBS, PLAN_NEW_JOBS_ALL - PLAN_NEW_JOBS, 0, 0].join());
+  await later(4 * PLAN_NEW_JOBS_MS, async () => {
+    check("a second address still adds a job", (await send({ job: "job-real-one", field: "done", value: true }, "198.51.100.31")).status === 200);
+    check("and the first still changes a job already stored", (await send({ job: "job-real-one", field: "done", value: false }, "203.0.113.31")).status === 200);
+  });
+  const store = env._planBox.storage;
+  const counts = async () => [...(await store.list({ prefix: "alljobs:" })).keys()];
+  check("the count for the whole plan carries no address", (await counts()).length === 2 && (await counts()).every(k => /^alljobs:[0-9a-f]{64}$/.test(k)));
+  await later(PLAN_NEW_JOBS_ALL_MS + 5 * DAY, () => send({ job: "job-much-later", field: "done", value: true }, "198.51.100.32"));
+  check("and goes once its window ends, which is after the plan comes down", (await counts()).length === 1 && Date.parse("2026-12-31") + PLAN_NEW_JOBS_ALL_MS > Date.parse("2027-06-02"));
+
+  // Two floods, neither of which hides a real change.
+  env = makeEnv(new FakeKV());
+  send = poster(env, PLAN_ROUTE);
+  const read = reader(env);
+  await send({ job: "job-office", field: "done", value: true, name: "Jane" });
+  await send({ job: "job-deck-rebuild", field: "mark", value: "want", name: "Donut" });
+  const has = (g, job, name) => g.log.filter(e => e.job === job && (name === undefined ? !("name" in e) : e.name === name)).length === 1;
+  for (let i = 0; i < PLAN_LOG_SEND; i++) await send({ job: "job-zz-" + i, field: "done", value: true });
+  let g = await read("Jane");
+  check("sixty new made-up jobs do not push a real change out of what is sent", has(g, "job-office", "Jane") && has(g, "job-deck-rebuild", "Donut") && g.log.length === PLAN_LOG_SEND + 2);
+  for (let i = 0; i < PLAN_LOG_KEEP; i++) await send({ job: "job-zz-0", field: "done", value: i % 2 === 1 });
+  g = await read("Jane");
+  const kept = [...(await env._planBox.storage.list({ prefix: "log:" })).values()];
+  check("a thousand changes to one job trim the log and still leave the others' last changes", !kept.some(e => e.job === "job-office") && has(g, "job-office", "Jane") && has(g, "job-deck-rebuild", "Donut"));
+  check("the rows sent are newest first, and none is sent twice", g.log.every((e, i) => !i || g.log[i - 1].at >= e.at) && g.log.length === PLAN_LOG_SEND + 1 + PLAN_LOG_SEND && g.log[g.log.length - 1].job === "job-office");
+  check("a name held only by a job's last change still counts as known", g.log[0].name === "" && has(await read("donut"), "job-office", "Jane"));
+  g = await read("Zed");
+  check("a stranger reads the same rows without names", has(g, "job-office") && !/Jane|Donut/.test(JSON.stringify(g)));
+
+  // Records from before each job kept its own last change take it from the log.
+  const old = new FakeStorage();
+  await old.put("j:job-office", { done: true, sets: { done: 1 }, at: 1000 });
+  await old.put("log:0000000001", { job: "job-office", field: "done", from: null, to: false, name: "Donut", at: 999 });
+  await old.put("log:0000000002", { job: "job-office", field: "done", from: false, to: true, name: "Jane", at: 1000 });
+  await old.put("logseq", 2);
+  const planOld = new PlanState({ storage: old });
+  await planOld.fetch(new Request("https://planstate" + PLAN_ROUTE));
+  const moved = await old.get("j:job-office");
+  check("a job stored before this keeps its newest change from the log, and its state", moved.last?.name === "Jane" && moved.last.to === true && moved.last.seq === 2 && moved.done === true && moved.at === 1000);
+}
+
+// What one address may add to the beer log's lists in a day, and what each list holds.
+{
+  const site = "https://yesandeverything.com" + BEER_ROUTE;
+  let env = makeEnv(new FakeKV()), n = 0;
+  const send = (body, ip, test) => worker.fetch(new Request(site + (test ? "?board=test" : ""), { method: "POST", headers: { "content-type": "application/json", ...(ip ? { "cf-connecting-ip": ip } : {}) }, body: JSON.stringify({ opId: "shares0" + String(++n).padStart(8, "0"), ...body }) }), env).then(async r => ({ status: r.status, j: await r.json() }));
+  const library = test => worker.fetch(new Request(site + "?view=library" + (test ? "&board=test" : "")), env).then(r => r.json());
+  const add = (i, ip, test) => send({ op: "stash-add", sid: "share" + String(i).padStart(4, "0"), name: "Beer " + i }, ip, test);
+  const star = (i, ip, on = true) => send({ op: "bringback", name: "Beer " + i, on }, ip);
+  const one = "203.0.113.40", two = "198.51.100.40";
+
+  const codes = [];
+  for (let i = 0; i < BEER_NEW_STASH; i++) codes.push((await add(i, one, true)).status);
+  const again = await add(0, one, true);
+  let x = await add(BEER_NEW_STASH, one, true);
+  check("one address adds its share of stash entries in a day, and the next is refused in words", codes.every(c => c === 200) && x.status === 400 && /today/.test(x.j.error) && !!x.j.board && (await library(true)).stash.length === BEER_NEW_STASH);
+  check("an entry sent again is not refused", again.status === 200 && again.j.changed === false);
+  check("another address still adds one", (await add(900, two, true)).status === 200);
+  await send({ op: "wipe", confirm: "wipe the test board" }, two, true);
+  x = await add(901, one, true);
+  check("a wipe of the test board does not give the share back", x.status === 400 && (await library(true)).stash.length === 0);
+  await later(BEER_SHARE_MS, async () => {
+    x = await add(902, one, true);
+    const left = [...(await env._beer.get("goldens-guzzlers-test").storage.list({ prefix: "day:" })).keys()];
+    check("the next day it adds again, and the spent counts are gone", x.status === 200 && left.join() === "day:stash:" + one);
+  });
+
+  const stars = [];
+  for (let i = 0; i < BEER_NEW_STARS; i++) stars.push((await star(i, one)).status);
+  x = await star(BEER_NEW_STARS, one);
+  check("one address stars its share of beers in a day, and the next is refused in words", stars.every(c => c === 200) && x.status === 400 && /today/.test(x.j.error) && Object.keys((await library()).marks.bringBack).length === BEER_NEW_STARS);
+  check("a star already on the list and a star taken off are not counted", (await star(0, one)).status === 200 && (await star(1, one, false)).status === 200);
+  check("another address still stars a beer", (await star(BEER_NEW_STARS, two)).status === 200);
+
+  const full = { marks: { bringBack: {}, banned: {} }, stash: [] };
+  for (let i = 0; i < BEER_MARKS_MAX; i++) full.marks.bringBack[beerKey("Beer " + i, "")] = { name: "Beer " + i, brewery: "", style: "", at: 1 };
+  let out = beerLibApply(full, { op: "bringback", name: "One More", on: true }, 2);
+  check("a new star past the end of the list is refused in words", out.error === "The bring-back list is full.");
+  out = beerLibApply(full, { op: "bringback", name: "Beer 7", style: "Stout", on: true }, 2);
+  check("a beer already on a full list can still be starred", out.changed === true && out.lib.marks.bringBack[beerKey("Beer 7", "")].style === "Stout");
+  for (let i = 0; i < BEER_STASH_MAX; i++) full.stash.push({ id: "full" + i, name: "Beer " + i, brewery: "", style: "", who: "", at: 1 });
+  check("a full stash takes no more", beerLibApply(full, { op: "stash-add", sid: "onemore1", name: "One More" }, 2).error === "The stash is full.");
+  full.stash[0].pouredYear = 2026;
+  check("a beer already poured takes no place in the stash", beerLibApply(full, { op: "stash-add", sid: "onemore1", name: "One More" }, 2).changed === true);
+}
+
+// Label reads: a picture that is not one costs nothing, and one address cannot spend the table's day.
+{
+  const env = makeEnv(new FakeKV());
+  const site = "https://yesandeverything.com" + BEER_ROUTE;
+  const read = (bytes, ip, type = "image/jpeg") => worker.fetch(new Request(site + "?read=label", { method: "POST", headers: { "content-type": type, "cf-connecting-ip": ip }, body: new Uint8Array(bytes) }), env).then(async r => ({ status: r.status, j: await r.json() }));
+  const jpeg = [0xff, 0xd8, 0xff, 0xe0, 1], png = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1], webp = [0x52, 0x49, 0x46, 0x46, 1, 0, 0, 0, 0x57, 0x45, 0x42, 0x50, 1];
+  const one = "203.0.113.50", two = "198.51.100.50";
+  const junk = [await read([0], one), await read(png, one), await read(jpeg, one, "image/png"), await read(webp.slice(0, 8), one, "image/webp")];
+  const store = env._beer.get("goldens-guzzlers").storage;
+  const today = () => "reads:" + new Date(Date.now()).toISOString().slice(0, 10);
+  check("a body that is not the picture it says it is is refused before anything is counted or kept", junk.every(r => r.status === 400) && (await store.get(today())) === undefined && !(await store.list({ prefix: "snap:" })).size && !(await store.list({ prefix: "a:" })).size && env.AI.calls.length === 0);
+  const kinds = [await read(jpeg, two), await read(png, two, "image/png"), await read(webp, two, "image/webp")];
+  check("each kind of picture is still read", kinds.every(r => r.status === 200));
+  // Held to one universal-time day, so the day's own count does not turn over inside the test.
+  const base = Date.parse(new Date().toISOString().slice(0, 10) + "T01:00:00Z") + DAY - Date.now();
+  const codes = [];
+  let refused;
+  for (const hour of [0, 2]) await later(base + hour * IP_WINDOW_MS, async () => {
+    for (let i = 0; i < BEER_LABEL_READS; i++) { const r = await read(jpeg, one); codes.push(r.status); if (r.status !== 200) refused = r; }
+  });
+  await later(base + 2 * IP_WINDOW_MS, async () => {
+    check("one address stops at its share of the day's label reads", BEER_LABEL_SHARE < BEER_LABEL_DAY && codes.filter(c => c === 200).length === BEER_LABEL_SHARE && refused.status === 429 && /today/.test(refused.j.error) && !refused.j.snap && (await store.get(today())) === BEER_LABEL_SHARE);
+    check("and another address still gets a read", (await read(jpeg, two)).status === 200);
+  });
+}
+
+// A photo leaves with a pour that is put back, and the test board copies none outside itself.
+{
+  const kvP = new FakeKV(), env = makeEnv(kvP);
+  const site = "https://yesandeverything.com" + BEER_ROUTE;
+  let n = 0;
+  const send = (body, test) => worker.fetch(new Request(site + (test ? "?board=test" : ""), { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ opId: "putback" + String(++n).padStart(8, "0"), ...body }) }), env).then(async r => ({ status: r.status, j: await r.json() }));
+  const snap = (pid, i, test) => worker.fetch(new Request(site + "?photo=" + pid + (test ? "&board=test" : ""), { method: "POST", headers: { "content-type": "image/jpeg" }, body: new Uint8Array([0xff, 0xd8, 0xff, 0xe0, i]) }), env).then(r => r.status);
+  const copies = () => [...kvP.m.keys()].filter(k => k.includes(":photo:")).join();
+  await send({ op: "pour", pid: "testshot" }, true);
+  await snap("testshot", 1, true);
+  const served = await worker.fetch(new Request(site + "?board=test&photo=testshot"), env);
+  check("a test board photo is served and leaves no copy in the key-value store", served.status === 200 && copies() === "");
+  const held = async () => [...(await env._beer.get("goldens-guzzlers").storage.list({ prefix: "photo" })).keys()].join();
+  await send({ op: "pour", pid: "backshot" });
+  await snap("backshot", 1);
+  await snap("backshot", 2);
+  const before = await held();
+  let x = await send({ op: "unpour", pid: "backshot" });
+  check("a pour put back takes its photos with it", before.includes("photo:backshot") && before.includes("photoWas:backshot:") && x.j.board.pours.length === 0 && (await held()) === "");
+  const live = env._beer.get("goldens-guzzlers");
+  const spares = async () => [...(await live.storage.list({ prefix: "spare:" })).keys()].join();
+  const fire = ms => later(ms, async () => { live.storage.alarmAt = null; await live.obj.alarm(); });
+  await fire(0);
+  check("a spare copy only just written waits for a later scheduled copy, which is set", copies() !== "" && (await spares()) === "spare:backshot" && !!live.storage.alarmAt);
+  await fire(BEER_SPARE_MS + 1000);
+  check("and that one deletes it", copies() === "" && (await spares()) === "" && !live.storage.alarmAt);
+  await send({ op: "pour", pid: "keepshot" });
+  await snap("keepshot", 3);
+  await send({ op: "vote", pid: "keepshot", name: "Mike", v: "up" });
+  x = await send({ op: "unpour", pid: "keepshot" });
+  const stays = x.j.changed === false && (await held()) === "photo:keepshot" && copies() === "goldens-guzzlers:live:photo:keepshot";
+  const key = (await send({ op: "admin-login", password: TEST_ADMIN_PASSWORD })).j.admin;
+  await send({ op: "remove", pid: "keepshot", admin: key, confirm: "DELETE" });
+  check("a pour that stays keeps its photo, and so does one the admin removed", stays && (await held()) === "photo:keepshot" && copies() === "goldens-guzzlers:live:photo:keepshot");
+  x = await send({ op: "pour", pid: "keepshot" });
+  await snap("keepshot", 9);
+  await send({ op: "unpour", pid: "keepshot" });
+  check("a stranger cannot pour under a removed pour's id to delete its photo", x.status === 400 && x.j.board.pours.length === 0 && (await held()) === "photo:keepshot" && (await live.storage.get("photo:keepshot")).bytes[4] === 3);
+  // A pour put back and pulled again under the same id keeps the copy of its new photo.
+  await send({ op: "pour", pid: "twiceshot" });
+  await snap("twiceshot", 5);
+  await send({ op: "unpour", pid: "twiceshot" });
+  await send({ op: "pour", pid: "twiceshot" });
+  await snap("twiceshot", 6);
+  await fire(BEER_SPARE_MS + 1000);
+  check("a pour pulled again under its id keeps its new photo's copy", copies().includes("photo:twiceshot") && (await spares()) === "");
+  await send({ op: "unpour", pid: "twiceshot" });
+  await fire(BEER_SPARE_MS + 1000);
+  // A spare copy that cannot be deleted leaves a line, and is tried again.
+  await send({ op: "pour", pid: "failshot" });
+  await snap("failshot", 4);
+  x = await send({ op: "unpour", pid: "failshot" });
+  const lines = [], real = console.error;
+  console.error = (...a) => lines.push(a.join(" "));
+  try { kvP.delete = async () => { throw new Error("the second store is down"); }; await fire(BEER_SPARE_MS + 1000); } finally { console.error = real; delete kvP.delete; }
+  check("a spare copy that cannot be deleted is logged, and another try is set", x.status === 200 && x.j.board.pours.length === 0 && lines.length === 1 && lines[0].includes("failshot") && lines[0].includes("the second store is down") && copies().includes("failshot") && !!live.storage.alarmAt);
+  await fire(BEER_SPARE_MS + 1000);
+  check("and the next try deletes it", !copies().includes("failshot") && (await spares()) === "");
+}
+
+// A copied ban moves with the next edit, so one pour renamed over and over bans no trail of beers.
+{
+  const env = makeEnv(new FakeKV());
+  const site = "https://yesandeverything.com" + BEER_ROUTE;
+  let n = 0;
+  const send = body => worker.fetch(new Request(site, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ opId: "trail00" + String(++n).padStart(8, "0"), ...body }) }), env).then(async r => ({ status: r.status, j: await r.json() }));
+  const bans = async () => Object.values((await worker.fetch(new Request(site + "?view=library"), env).then(r => r.json())).marks.banned).map(b => b.name).sort().join();
+  const k = (await send({ op: "admin-login", password: TEST_ADMIN_PASSWORD })).j.admin;
+  const rename = (name, admin) => send({ op: "edit", pid: "trailpr1", name, ...(admin ? { admin } : {}) });
+  await send({ op: "pour", pid: "trailpr1" });
+  await send({ op: "reveal", pid: "trailpr1", name: "Bomb" });
+  await send({ op: "ban", name: "Bomb", on: true, admin: k });
+  for (const name of ["Good", "Third", "Fourth"]) await rename(name);
+  check("three renames without the key leave the admin's ban and one copy", (await bans()) === "Bomb,Fourth");
+  await rename("Bomb");
+  check("going back to the first name leaves the one ban", (await bans()) === "Bomb");
+  await rename("Good");
+  await send({ op: "ban", name: "Good", on: true, admin: k });
+  await rename("Third");
+  check("a copied ban the admin then sets by hand survives the next rename", (await bans()) === "Bomb,Good,Third");
+  await rename("Fifth", k);
+  await rename("Sixth");
+  check("a ban the admin's own edit moved is the admin's, and the next rename leaves it", (await bans()) === "Bomb,Fifth,Good,Sixth");
+  // Going back and forth between two beers the admin banned must not leave a copy behind on the way.
+  await send({ op: "ban", name: "Haze", on: true, admin: k });
+  const start = (await bans()).split(",").length;
+  for (const from of ["Seventh", "Eighth", "Ninth"]) for (const name of [from, "Bomb", "Haze", from, "Haze"]) await rename(name);
+  await rename("Tenth");
+  check("nor does a round trip between two banned beers leave a trail", (await bans()) === "Bomb,Fifth,Good,Haze,Tenth" && start === 5);
+}
+
+// The journal reads back past its newest lines, and a flood of changes deletes no young one.
+{
+  const env = makeEnv(new FakeKV());
+  const site = "https://yesandeverything.com" + BEER_ROUTE;
+  let n = 0;
+  const send = body => worker.fetch(new Request(site, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ opId: "journal" + String(++n).padStart(8, "0"), ...body }) }), env).then(async r => ({ status: r.status, j: await r.json() }));
+  const k = (await send({ op: "admin-login", password: TEST_ADMIN_PASSWORD })).j.admin;
+  const view = (q = "", key = k) => worker.fetch(new Request(site + "?view=journal" + q, { headers: { "x-beer-admin": key } }), env).then(async r => ({ status: r.status, j: await r.json() }));
+  const total = BEER_LOG_SEND + 10;
+  for (let i = 0; i < total; i++) await send({ op: "puller", name: i % 2 ? "Bill" : "Mike" });
+  const first = (await view()).j.entries, oldest = first[first.length - 1].seq;
+  const next = (await view("&before=" + oldest)).j.entries;
+  check("the journal's next page holds the ten oldest lines, newest first", first.length === BEER_LOG_SEND && first[0].seq === total && oldest === 11 && next.map(e => e.seq).join() === "10,9,8,7,6,5,4,3,2,1" && next[9].op.op === "puller");
+  check("a before that is not digits is ignored", (await view("&before=log")).j.entries[0].seq === total && (await view("&before=-5")).j.entries.length === BEER_LOG_SEND);
+  check("a caller without the key still gets no older page", (await view("&before=" + oldest, "")).status === 403);
+
+  const store = env._beer.get("goldens-guzzlers").storage;
+  const lay = async (seq, rows) => {
+    for (const key of (await store.list({ prefix: "log:" })).keys()) await store.delete(key);
+    for (const [i, at] of rows) await store.put("log:" + String(i).padStart(10, "0"), { at, year: 2026, op: { op: "puller" } });
+    await store.put("logseq", seq - 1);
+    await send({ op: "puller", name: "AJ" });
+    return [...(await store.list({ prefix: "log:" })).keys()].map(key => Number(key.slice(4))).join();
+  };
+  const young = Date.now() - DAY, aged = Date.now() - BEER_LOG_YOUNG_MS - DAY;
+  let seq = BEER_LOG_KEEP + 200;
+  check("a cut takes an old line past the count and leaves a young one", (await lay(seq, [[1, aged], [2, young], [201, aged]])) === [2, 201, seq].join());
+  seq = BEER_LOG_MAX + 200;
+  check("the hard stop takes a young line too", BEER_LOG_MAX > BEER_LOG_KEEP * 5 && (await lay(seq, [[200, young], [201, young]])) === [201, seq].join());
 }
 
 check("every answer in this test carried both headers" + (unmarked.size ? ", except: " + [...unmarked].join("; ") : ""), unmarked.size === 0);

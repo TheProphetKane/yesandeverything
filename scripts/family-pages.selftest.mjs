@@ -28,7 +28,7 @@ const start = html.lastIndexOf("<script>") + "<script>".length;
 const script = html.slice(start, html.indexOf("</script>", start)).trimEnd();
 if (!script.endsWith("})();")) throw new Error("the board's script no longer ends the way this test expects");
 const SCRIPT = script.slice(0, -"})();".length) + `
-  globalThis.gg = { UI, LOG, ROSTER, adopt, doVote, newPour, startEdit, saveEdit, saveLogEdit, loadLibrary, poll, renderLog, toggleBringBack, send, setFocus, checkBuild, dropAdmin, isAdmin, removeFromStash, addToStash, uploadPhoto,
+  globalThis.gg = { UI, LOG, ROSTER, adopt, doVote, newPour, startEdit, saveEdit, saveLogEdit, loadLibrary, poll, renderLog, toggleBringBack, send, setFocus, checkBuild, dropAdmin, isAdmin, removeFromStash, addToStash, uploadPhoto, unlockAdmin, readLabel, searchByPicture,
     get S() { return S; }, get outbox() { return outbox; } };
 })();`;
 
@@ -130,6 +130,7 @@ const openPage = async (server, { storage = new Map(), search = "", online = tru
   vm.runInContext(SCRIPT, ctx);
   await settle();
   page.gg = ctx.gg;
+  page.window = window;
   page.el = sel => document.querySelector(sel);
   page.logBody = logBody;
   page.vote = async (pid, name, v) => {
@@ -1682,6 +1683,150 @@ const clockPage = async (server, opts = {}) => {
   page.line.stall = () => false;
   await page.gg.uploadPhoto("aaaa", {});
   check(!up() && page.toasts.at(-1) === "Photo saved.", "photo: an upload that landed ended with: " + page.toasts.at(-1));
+}
+
+// A label read ends by itself, belongs to the can it was asked for, and offers the picture search only
+// when the board holds that can's picture.
+{
+  // Each read is answered by hand: answers[n] holds the resolver of the nth.
+  const answers = [];
+  const page = await clockPage(makeBoard(night([])), { tweak: ctx => {
+    ctx.URL = class extends URL { static createObjectURL() { return "blob:x"; } static revokeObjectURL() {} };
+    ctx.Image = class { constructor() { this.naturalWidth = this.naturalHeight = 10; } set src(v) { queueMicrotask(() => this.onload()); } };
+    const make = ctx.document.createElement, real = ctx.fetch;
+    ctx.document.createElement = tag => (tag === "canvas" ? { getContext: () => ({ drawImage() {} }), toBlob: done => done(new Blob(["x"])) } : make(tag));
+    ctx.fetch = (url, init = {}) => (String(url).includes("read=label") ? new Promise((yes, no) => { answers.push({ yes, no }); }) : real(url, init));
+  } });
+  const opened = [];
+  page.window.open = url => { opened.push(decodeURIComponent(url)); };
+  const openForm = () => {
+    const parts = {
+      ".snap-note": element(), ".snap-preview": element(), ".snap-more": Object.assign(element(), { hidden: true }),
+      ".photo-btn": element(), '[data-act="lens"]': element(), '[data-act="web-search"]': element(),
+    };
+    for (const n of ["name", "brewery", "style"]) parts[`input[name="${n}"]`] = element();
+    parts[".snap-more"].querySelector = sel => parts[sel];
+    const form = Object.assign(element(), { isConnected: true, querySelector: sel => parts[sel] || null });
+    const shown = sel => !parts[".snap-more"].hidden && !parts[sel].hidden;
+    return { form, value: n => parts[`input[name="${n}"]`].value, note: () => parts[".snap-note"].textContent,
+      buttons: () => [".photo-btn", '[data-act="lens"]', '[data-act="web-search"]'].map(sel => (shown(sel) ? "1" : "0")).join("") };
+  };
+  const answer = async (n, status, body) => { answers[n].yes({ ok: status < 400, status, json: async () => body }); await settle(); };
+  const snap = async (f, front = true) => { page.gg.readLabel(f.form, {}, front); await settle(); };
+  const GOOD = { ok: true, snap: "first", label: {}, known: {} };
+
+  // No answer: only the web search is there until the limit, then the form says so.
+  const slow = openForm();
+  page.line.stall = url => url.includes("read=label");
+  await snap(slow);
+  check(slow.note() === "Reading the can\u2026" && slow.buttons() === "001", `label: while the can is read the form shows buttons ${slow.buttons()} and says ${slow.note()}`);
+  await page.pass(40000);
+  check(slow.note() === "Reading the can\u2026", "label: a slow read was given up on too soon");
+  await page.pass(6000);
+  check(/^The label could not be read\. Snap the can again, or type it in\./.test(slow.note()) && slow.buttons() === "101", `label: a read with no answer left buttons ${slow.buttons()} and: ${slow.note()}`);
+  page.line.stall = () => false;
+
+  // A good read, then failed ones: the first can is not searched again, and no note offers it.
+  for (const [status, body, says] of [
+    [502, null, /could not be read\. Snap the can again, or type it in\./],
+    [429, { error: "Too many labels read from this address. Type this one in." }, /^Too many labels read from this address\. Type this one in\. Still blank/],
+  ]) {
+    const f = openForm();
+    answers.length = opened.length = 0;
+    await snap(f);
+    await answer(0, 200, GOOD);
+    check(f.buttons() === "111" && /Snap the back, or search by picture\./.test(f.note()), `label: a kept picture showed buttons ${f.buttons()} and: ${f.note()}`);
+    page.gg.searchByPicture(f.form);
+    check(opened.length === 1 && opened[0].includes("snap=first"), "label: the picture search did not open the can: " + opened);
+    await snap(f);
+    await answer(1, status, body);
+    page.gg.searchByPicture(f.form);
+    check(opened.length === 1, "label: after a failed read the picture search opened the can before: " + opened[1]);
+    check(f.buttons() === "101" && says.test(f.note()) && !/search by picture/.test(f.note()), `label: a failed read with no picture showed buttons ${f.buttons()} and: ${f.note()}`);
+  }
+
+  // The first can answers after the second was snapped, once before the second's answer and once after it.
+  for (const order of [[0, 1], [1, 0]]) {
+    const f = openForm();
+    answers.length = opened.length = 0;
+    await snap(f);
+    await snap(f);
+    const bodies = [{ ok: true, snap: "first", label: { name: "Old Can", brewery: "Old Maker" } }, { ok: true, snap: "second", label: { name: "New Can" } }];
+    for (const n of order) await answer(n, 200, bodies[n]);
+    page.gg.searchByPicture(f.form);
+    check(f.value("name") === "New Can" && f.value("brewery") === "" && opened[0].includes("snap=second"), `label: answers in the order ${order} left ${f.value("name")}, ${f.value("brewery")}, ${opened[0]}`);
+  }
+
+  // The back still fills in what the front left out, and the search keeps the front's picture.
+  const both = openForm();
+  answers.length = opened.length = 0;
+  await snap(both);
+  await answer(0, 200, { ...GOOD, label: { name: "New Can" } });
+  await snap(both, false);
+  check(both.buttons() === "111", "label: reading the back hid buttons: " + both.buttons());
+  await answer(1, 200, { ok: true, snap: "back", label: { brewery: "Maker" } });
+  page.gg.searchByPicture(both.form);
+  check(both.value("name") === "New Can" && both.value("brewery") === "Maker" && opened[0].includes("snap=first"), "label: the back of the can was not added to the front");
+}
+
+// The admin password form gives its button back when nobody answers, and Cancel means the phone stays locked.
+{
+  const KEY = "goldens-guzzlers-admin";
+  const key = "1900000000000." + "a".repeat(64);
+  const open = async () => {
+    const storage = new Map(), logins = [];
+    const page = await clockPage(makeBoard(night([])), { storage, tweak: ctx => {
+      const real = ctx.fetch;
+      // An answer already on its way when the form closes ignores the signal.
+      ctx.fetch = (url, init = {}) => (String(init.body).includes("admin-login") ? new Promise(yes => { logins.push(yes); }) : real(url, init));
+    } });
+    const parts = new Map(), on = {}, form = element(), dialog = element();
+    let closes = 0;
+    form.querySelector = sel => { if (!parts.has(sel)) parts.set(sel, Object.assign(element(), { select() {} })); return parts.get(sel); };
+    form.addEventListener = (type, fn) => { on[type] = fn; };
+    Object.assign(dialog, { querySelector: () => form, addEventListener: (type, fn) => { on[type] = fn; }, remove() { closes++; } });
+    page.document.createElement = () => dialog;
+    const done = page.gg.unlockAdmin();
+    form.querySelector("input").value = "stand-in";
+    return { page, storage, logins, done, closes: () => closes,
+      button: form.querySelector('[type="submit"]'), error: form.querySelector(".dlg-err"),
+      submit: async () => { on.submit({ preventDefault() {}, stopPropagation() {} }); await settle(); },
+      cancel: async () => { on.click({ target: dialog }); await settle(); } };
+  };
+  const YES = { ok: true, status: 200, json: async () => ({ ok: true, admin: key }) };
+  {
+    const d = await open();
+    d.page.line.stall = (url, init) => String(init.body).includes("admin-login");
+    await d.submit();
+    await d.page.pass(19000);
+    check(d.button.disabled === true && d.error.textContent === "", "password: a slow login was given up on too soon");
+    await d.page.pass(2000);
+    check(d.button.disabled === false && /^No answer came from the board\./.test(d.error.textContent), `password: a login with no answer left the button ${d.button.disabled ? "off" : "on"} and said: ${d.error.textContent}`);
+    // The second try goes through.
+    d.page.line.stall = () => false;
+    await d.submit();
+    d.logins[0](YES);
+    await d.done;
+    check(d.page.gg.isAdmin() && d.storage.get(KEY) === key && d.closes() === 1 && d.page.el("#admin-btn").textContent === "Lock admin", "password: a login tried again did not unlock the phone");
+  }
+  {
+    const d = await open();
+    await d.submit();
+    await d.cancel();
+    d.logins[0](YES);
+    await settle();
+    check(!d.page.gg.isAdmin() && !d.storage.has(KEY), "password: an answer after Cancel unlocked the phone");
+    check(d.closes() === 1, `password: the form was closed ${d.closes()} times, not once`);
+  }
+  {
+    // Cancel also ends a request nobody is answering.
+    const d = await open();
+    let signal;
+    d.page.line.stall = (url, init) => { if (!String(init.body).includes("admin-login")) return false; signal = init.signal; return true; };
+    await d.submit();
+    await d.cancel();
+    check(!!signal && signal.aborted && d.closes() === 1, "password: Cancel left the request running");
+  }
 }
 
 // A pour being fixed keeps what was typed through a tap that draws the whole page again.

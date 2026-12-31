@@ -269,7 +269,7 @@ cases.push(
   ["a capture that opened no view", (D) => { delete D.views; }, VIEWS.flatMap((v) => ["core centre, " + v + " view", "chart label, " + v + " view"])],
   // Gnosis's own health is on its card, so the scores here are a retired project's and the mean is its own.
   ["a health label with every figure of the cards in it", (D, f) => {
-    f.statuses.Cattery.barRaise.health = 73; f.statuses.Gnosis.barRaise.openFindings = [{ id: "a-01", firstSeen: "2026-12-19" }, { id: "a-02", firstSeen: "2026-12-21T02:00:00Z" }]; f.statuses.Gnosis.audit = { findings: { low: 2 } };
+    f.statuses.Cattery.barRaise.health = 73; f.statuses.Gnosis.barRaise.openFindings = [{ id: "a-01", firstSeen: "2026-12-19" }, { id: "a-02", firstSeen: "2026-12-21T02:00:00Z" }]; f.statuses.Gnosis.audit = { latestReportAt: "2026-12-23T06:14:37Z", findings: { low: 2 } };
     D.band.nums[1] = "2\nAUDIT"; spots(D, "7 closed", "7 closed + 2 audit"); chip(D, 2, "4 closed", "4 closed + 2 audit");
     D.band.nums.push("4d\nOLDEST OPEN"); D.spotlights[0].text += "\n73\nMEAN HEALTH\n4d\nOLDEST FINDING";
     D.views.health.chart = D.views.health.chart.replace("7 closed;", "7 closed, health 73, oldest 4d, 2 from the nightly audit;");
@@ -359,7 +359,7 @@ cases.push(
 // Every chip of a project's card, and its rows in the two other tabs of the lists.
 const wholeCard = (D, f) => {
   Object.assign(f.statuses.Gnosis, { milestone: { id: "M4", label: "The seven wards of the old harbour town; two owed", status: "in-progress" }, itemsLeft: { gates: 2, items: ["one", "two"] },
-    audit: { findings: { medium: 3 } }, lastReleaseAt: "2026-12-23T23:30:00-06:00", workTreeClean: false });
+    audit: { latestReportAt: "2026-12-21T06:14:37Z", findings: { medium: 3 } }, lastReleaseAt: "2026-12-23T23:30:00-06:00", workTreeClean: false });
   Object.assign(f.statuses.Gnosis.barRaise, { deferred: [{ id: "b-01" }, { id: "b-02" }], verdict: "working" });
   D.spotlights[2].chips = ["working", "milestoneM4: The seven wards of the old... (in-progress)", "to done2 left", "found1 open / 4 closed + 3 audit", "queuedprivate", "2 parked", "pushed today", "tree dirty", "credentials valid"];
   D.band.nums[1] = "3\nAUDIT";
@@ -367,6 +367,34 @@ const wholeCard = (D, f) => {
   D.lists.done = D.lists.done.replace("55% complete", "55% complete\nmilestone M4: The seven wards of the old harbour town (in-progress)\n2 conditions left, from .project-context.json\none\ntwo");
   D.views.health.chart = D.views.health.chart.replace("7 closed;", "7 closed, 3 from the nightly audit;");
 };
+// A running project's audit that is late, or has no date, says so in the band's label.
+const audited = (D, f, at, label) => {
+  f.statuses.Gnosis.audit = { latestReportAt: at, findings: { low: 2 } };
+  f.statuses.Cattery.audit = { latestReportAt: "2026-08-31T06:14:37Z", findings: { low: 1 } };
+  D.band.nums[1] = "2\n" + label; spots(D, "7 closed", "7 closed + 2 audit"); chip(D, 2, "4 closed", "4 closed + 2 audit");
+  D.views.health.chart = D.views.health.chart.replace("7 closed;", "7 closed, 2 from the nightly audit;");
+};
+// The collector left out Cattery's card: the health chart ends on the file's own newest row.
+const cardMissing = (D, f, health) => {
+  delete f.statuses.Cattery;
+  D.band.nums[0] = "6\nCLOSED"; spots(D, "7 closed", "6 closed"); spots(D, "70%\nMEAN", "55%\nMEAN");
+  D.radar = D.radar.replace("84\n55\n70%", "--\n55\n55%") + "\nno status card for Cattery";
+  D.lists.done = D.lists.done.replace("Cattery\n84% complete\n", "");
+  D.views.health.chart = D.views.health.chart.replace("1 open, 7 closed;", health);
+};
+const fileRow = "1 open, 7 closed, health 73, oldest 4d, 2 from the nightly audit;";
+cases.push(
+  ["an audit of two days ago, with a plain label", (D, f) => audited(D, f, "2026-12-21T06:14:37Z", "AUDIT"), []],
+  ["an audit ten days old, with its age", (D, f) => audited(D, f, "2026-12-13T07:14:37Z", "AUDIT, 10D OLD"), []],
+  ["an audit ten days old, with no age", (D, f) => audited(D, f, "2026-12-13T07:14:37Z", "AUDIT"), ["band audit label"]],
+  ["an audit with no date, which the label says", (D, f) => audited(D, f, undefined, "AUDIT, UNDATED"), []],
+  ["an age on a fresh audit", (D, f) => audited(D, f, "2026-12-23T07:14:37Z", "AUDIT, 10D OLD"), ["band audit label"]],
+  ["no audit figure at all", (D) => { D.band.nums.splice(1, 1); }, ["band audit", "band audit label"]],
+  ["a card that did not arrive", (D, f) => cardMissing(D, f, fileRow), []],
+  ["a card that did not arrive, and a health point short of it", (D, f) => cardMissing(D, f, "1 open, 6 closed;"), ["chart label, health view"]],
+  ["a completion of 0 in the radar", (D, f) => { f.statuses.Cattery.completion.pct = 0; D.radar = D.radar.replace("84\n55\n70%", "0\n55\n28%"); spots(D, "70%\nMEAN", "28%\nMEAN"); D.lists.done = D.lists.done.replace("84%", "0%"); }, []],
+  ["a health history that stopped before the thirty days", (D, f) => { f.trend.rows = [{ d: "2026-11-01", projects: { Gnosis: { open: 1 } } }]; }, []],
+);
 const wrongChip = (what, kind, from, to) => [what, (D, f) => { wholeCard(D, f); chip(D, 2, from, to); }, ["spotlight Gnosis " + kind + " chip"]];
 cases.push(
   ["a card with every chip", wholeCard, []],

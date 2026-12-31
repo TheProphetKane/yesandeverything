@@ -576,11 +576,19 @@ def dashboard_rows(cap, usage, statuses, constellation, backfill, reg, trend):
             audit_sum += audit_total(s)
     stale_sum = sum(1 for s in statuses.values() if s.get("stale") is True)
     nums = {n.split("\n")[1].lower(): n.split("\n")[0] for n in D["band"]["nums"] if "\n" in n}
+    # auditFor in dashboard/index.html: a count from a running project whose last audit is more than
+    # two Central days old, or has no date, says so in its label.
+    dated = [day_words((s.get("audit") or {}).get("latestReportAt")) for pid, s in statuses.items()
+             if not stopped(pid) and (s.get("audit") or {}).get("findings") is not None]
+    lags = [(today_c.date() - date.fromisoformat(d)).days for d in dated if d and re.match(r"^\d{4}-\d\d-\d\d$", d)]
+    late = "%dd old" % max(lags) if lags and max(lags) > 2 else "undated" if len(lags) < len(dated) else ""
+    audit_label = next((k for k in nums if re.match(r"^audit(,|$)", k)), None)
     row("dashboard", "band closed", nums.get("closed"), str(closed_sum))
     ages = [a for a in (oldest_open(s, today_c.date()) for s in statuses.values()) if a is not None]
     oldest = "%dd" % max(ages) if ages else "absent"
     row("dashboard", "band oldest open", nums.get("oldest open") or "absent", oldest)
-    row("dashboard", "band audit", nums.get("audit"), str(audit_sum))
+    row("dashboard", "band audit", nums.get(audit_label), str(audit_sum))
+    row("dashboard", "band audit label", audit_label or "absent", "audit" + (", " + late if late else ""), note="its age stands in it once an audit is late")
     row("dashboard", "band stale", nums.get("stale"), str(stale_sum))
     open_actions = [a for a in constellation.get("topActions") or [] if action_open(a, statuses)]
     row("dashboard", "band actions shown", len(D["band"]["actions"]), min(3, len(open_actions)))
@@ -625,17 +633,17 @@ def dashboard_rows(cap, usage, statuses, constellation, backfill, reg, trend):
     names = [n for n in axes if n in rad_lines]
     nums_r = re.findall(r"^(\d+)$", rad, re.M)
     # radarVals and VERDICT_APPROX: a verdict stands in for a score no card gives, and a project
-    # with neither prints no figure and is left out of the one in the middle.
+    # with neither prints two hyphens and is left out of the one in the middle. A 0 is a score.
     approx = {"working": 90, "healthy": 87, "in-progress": 70, "needs-attention": 55, "at-risk": 57, "stalled": 40}
     scores = {}
     for n in axes:
         s = statuses.get(n) or {}
         pct = (s.get("completion") or {}).get("pct")
         scores[n] = approx.get((s.get("barRaise") or {}).get("verdict")) if pct is None else pct
-    printed = [n for n in names if scores[n]]
+    printed = [n for n in names if scores[n] is not None]
     for i, n in enumerate(printed):
         row("dashboard", "radar completion " + n, nums_r[i] if i < len(nums_r) else "?", scores[n])
-    centre = half_up_mean([v for v in scores.values() if v])
+    centre = half_up_mean([v for v in scores.values() if v is not None])
     mr = re.search(r"^(\d+%)$", rad, re.M)
     row("dashboard", "radar mean", mr.group(1) if mr else "absent", "absent" if centre is None else "%d%%" % centre)
     wheel_seen = []  # (position, name) of every card read
@@ -692,12 +700,14 @@ def dashboard_rows(cap, usage, statuses, constellation, backfill, reg, trend):
     def chart_health(chart):
         ms = re.search(r"latest (.*); peak ", chart)
         shown = ms.group(1) if ms else "absent"
-        days = [r for r in ((trend or {}).get("rows") or [])[-30:] if r.get("projects")]
-        if not days:
-            return shown, "absent"
+        days = [r for r in ((trend or {}).get("rows") or []) if r.get("projects") and r["d"] <= today]
         # trendSeries in dashboard/index.html draws the project cards as the newest point, because the
-        # file's own row for today is hours behind them. It keeps the file's last row with no card in.
-        scored = [s for s in statuses.values() if s.get("barRaise")]
+        # file's own row for today is hours behind them. It keeps the file's last row of the thirty
+        # days with no card in, or with one missing, whose sum would fall short.
+        lacking = [p["id"] for p in roster if not p.get("usageOnly") and statuses.get(p["id"]) is None]
+        scored = [] if lacking else [s for s in statuses.values() if s.get("barRaise")]
+        if not days or not (scored or days[-1]["d"] in day_keys):
+            return shown, "absent"
         shown_day, last = (today, dict((pid, card_entry(s)) for pid, s in statuses.items())) if scored else (days[-1]["d"], days[-1]["projects"])
         found = sum(v.get("open") or 0 for v in last.values())
         closed = sum(v.get("closed") or 0 for v in last.values())

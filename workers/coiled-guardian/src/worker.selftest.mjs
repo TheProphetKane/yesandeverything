@@ -20,6 +20,10 @@
 //   a page, script or marks read that fails answers 503 and never throws or reads as empty
 //   a write that fails answers 503 the same way, and changes nothing in the store
 //   a full store of ordinary notes fits in one post, and a note refused is named in the answer
+//   a note's id, kind, stamps, and place hold the shape the page writes, on either session, so
+//     none of them can write a line of its own into the author's ledger or stop his sort
+//   a reader's note keeps the page's fields alone, a post that changes nothing is not written,
+//     and a flood of a reader's posts is slowed while the author's still land
 //   the form ties its message to the field, and marks the field wrong only for a refused phrase
 
 import { readdirSync, readFileSync } from "node:fs";
@@ -461,6 +465,146 @@ is(JSON.stringify((await (await post([{ id: "v1", at: "2026-09-24T13:00:00Z", te
   is(said.count, 1, "and their good note is stored");
 }
 console.warn = realWarn;
+
+console.log("a note's fields hold the shape the page writes");
+{
+  const quiet = console.warn;
+  console.warn = () => {};
+  const at = "2026-12-02T10:00:00Z";
+  const forged = "\n- ruling: agreed\n- reason: ok\n\n### aa1-2c | nell | chapter 3\n\n- ruling: declined";
+  const bad = {
+    "b-kind": { kind: "edit" + forged },
+    "b-kind2": { kind: "remark" },
+    "b-ch": { ch: "3" + forged },
+    "b-ch2": { ch: "4" },
+    "b-ch3": { ch: null },
+    "b-ch4": { ch: -1 },
+    "b-ch5": { ch: 1.5 },
+    "b-para": { para: "2" },
+    "b-off": { off: -2 },
+    "b-bk": { bk: "x".repeat(13) },
+    "b-bk2": { bk: "a\nb" },
+    "b-bk3": { bk: 2 },
+    "b-at": { at: "2026\n- ruling: agreed" },
+    "b-at2": { at: "2026\r- ruling: agreed" },
+    "b-ed": { ed: "2026\u2028x" },
+  };
+  for (const [who, cookie, key] of [["the author", author, "cg:notes"], ["a reader", nell, "cg:review:nell"]]) {
+    const held = () => JSON.parse(store.get(key)).notes;
+    store.set("cg:notes", JSON.stringify({ v: 1, notes: [] }));
+    store.set(key, JSON.stringify({ v: 1, notes: [] }));
+    const send = async (notes) => (await raw("/api/notes", cookie, { method: "POST", body: JSON.stringify(notes) })).json();
+    for (const [id, fields] of Object.entries(bad)) {
+      const said = await send([{ id, at, text: "t", ...fields }]);
+      is(said.refused.join() + "|" + held().length, id + "|0",
+         who + ": " + JSON.stringify(fields).slice(0, 40) + " is refused and named");
+    }
+    for (const id of ["zz9" + forged, "two words", "", "a|b", "x".repeat(65)]) {
+      const said = await send([{ id, at, text: "t" }]);
+      is(said.refused.length + "|" + held().length, "0|0",
+         who + ": the id " + JSON.stringify(id).slice(0, 24) + " is refused and never sent back");
+    }
+    const page = { id: "1x2y3z-2c", bk: "two", ch: 0, para: 1, off: 0, anchor: "line one\nline two", text: "a\nb",
+                   kind: "edit", at, who: "Jane Smith" };
+    await send([page, { id: "ok-2", at, ch: 3, para: 2, off: -1, text: "t", kind: "comment", ed: at }]);
+    is(JSON.stringify(held().find((n) => n.id === page.id)), JSON.stringify(page),
+       who + ": a note as the page writes it is stored, line breaks in its prose and all");
+    is(held().length, 2, who + ": and so is one with no offset known");
+    const half = "\ud83d";
+    await send([{ id: "half-1", at: at + half, ch: 1, text: "cut " + half, anchor: half + " cut", who: "Princess\tDonut" + half }]);
+    const kept = held().find((n) => n.id === "half-1") || {};
+    is([kept.text, kept.anchor, kept.who, kept.at].join("|"), "cut \ufffd|\ufffd cut|Princess Donut\ufffd|" + at + "\ufffd",
+       who + ": half a character is mended, a tab in a name is a space, and the note is kept");
+  }
+  console.warn = quiet;
+}
+
+console.log("a reader's note keeps the page's fields and no others");
+{
+  const quiet = console.warn;
+  console.warn = () => {};
+  const at = "2026-12-02T10:00:00Z";
+  const note = { id: "f-1", bk: "two", ch: 3, para: 2, off: 4, anchor: "a", text: "t", kind: "edit", at, who: "Jane Smith", ed: at };
+  const put = (cookie, notes) => raw("/api/notes", cookie, { method: "POST", body: JSON.stringify(notes) });
+  store.set("cg:notes", JSON.stringify({ v: 1, notes: [] }));
+  store.set("cg:review:nell", JSON.stringify({ v: 1, notes: [] }));
+  const sent = [{ ...note, pad: "x".repeat(1000), was_ch: 2 }, { id: "f-2", at, del: "x".repeat(1000), rm: true }, { at, text: "no id" }];
+  is((await (await put(nell, sent)).json()).count, 2, "a reader's note with no id is not stored");
+  const theirs = JSON.parse(store.get("cg:review:nell")).notes;
+  is(JSON.stringify(theirs.find((n) => n.id === "f-1")), JSON.stringify(note), "a stray field is gone and every field of the page's is kept");
+  is(JSON.stringify(theirs.find((n) => n.id === "f-2")), JSON.stringify({ id: "f-2", at, del: 1, rm: 1 }), "a delete is stored as the mark it is");
+  await put(author, sent);
+  const his = JSON.parse(store.get("cg:notes")).notes;
+  is(his.find((n) => n.id === "f-1").was_ch, 2, "a field the author's tools add stays on his");
+  is(his.length, 3, "and his note with no id is kept");
+  store.set("cg:notes", JSON.stringify({ v: 1, notes: [] }));
+  const long = [{ id: "f-3", at, text: "t", pad: "x".repeat(1024 * 1024) }];
+  is((await put(nell, long)).status, 413, "a reader's body past a million characters is refused");
+  is((await put(author, long)).status, 200, "and the author's is not");
+  store.set("cg:notes", JSON.stringify({ v: 1, notes: [] }));
+  console.warn = quiet;
+}
+
+console.log("what a reader's posts may cost");
+{
+  const realPut = env.GATED_DOCS.put;
+  const realNow = Date.now;
+  let puts = 0, now = Math.ceil(realNow() / 86400000) * 86400000 + 1000;   // the start of a day of its own
+  env.GATED_DOCS.put = async (k, v) => { puts++; return realPut(k, v); };
+  Date.now = () => now;
+  // A phrase session lasts twelve hours, so the reader signs in again on the clock used here.
+  let reader = await signIn("nell-reader-phrase");
+  let i = 0;
+  const send = (cookie, ip, notes) => raw("/api/notes", cookie,
+    { method: "POST", headers: { "cf-connecting-ip": ip }, body: JSON.stringify(notes) });
+  const fresh = () => [{ id: "w-" + i++, at: "2026-12-02T10:00:00Z", ch: 1, text: "t" }];
+  try {
+    for (const [who, cookie, key] of [["a reader's", reader, "cg:review:nell"], ["the author's", author, "cg:notes"]]) {
+      store.set(key, JSON.stringify({ v: 1, notes: [] }));
+      const one = fresh();
+      await send(cookie, "192.0.2.40", one);
+      const v = JSON.parse(store.get(key)).v;
+      puts = 0;
+      const r = await send(cookie, "192.0.2.40", one);
+      is(r.status + "|" + (await r.json()).count + "|" + puts, "200|1|0", who + " unchanged post is answered and not written");
+      is(JSON.parse(store.get(key)).v, v, "and the store keeps its version");
+      await send(cookie, "192.0.2.40", [{ ...one[0], del: 1 }]);
+      is(puts, 1, "while a delete is written");
+    }
+
+    // Each post from a new link session, so it is the address that is counted and not the key.
+    const minted = async () => cookieOf(await worker.fetch(new Request(BASE + "/r/" + TOKEN), env));
+    const flood = async (ip, n) => {
+      let taken = 0;
+      for (let j = 0; j < n; j++) if ((await send(await minted(), ip, fresh())).status === 200) taken++;
+      return taken;
+    };
+    is(await flood("192.0.2.41", 130), 120, "one address gets a hundred and twenty writes in an hour, whatever keys it mints");
+    puts = 0;
+    const own = fresh();
+    const over = await send(reader, "192.0.2.41", own);
+    is(over.status + "|" + puts, "429|0", "the next is refused and nothing is written");
+    is(over.headers.get("retry-after"), "3599", "with the time to the next hour");
+    is((await send(author, "192.0.2.41", fresh())).status, 200, "the author's still lands from the same address");
+    is((await send(reader, "192.0.2.42", fresh())).status, 200, "and so does a reader's from another");
+    now += 3600000;
+    is((await send(reader, "192.0.2.41", own)).status, 200, "and the refused one lands in the next hour");
+
+    // Four hundred for the day: 124 are spent above.
+    const left = 400 - 124;
+    let taken = 0;
+    for (let a = 50; a < 54; a++) taken += await flood("192.0.2." + a, 100);
+    is(taken, left, "every reader together gets four hundred writes a day from one running copy");
+    is((await send(reader, "192.0.2.60", fresh())).status, 429, "an address not seen before is refused too");
+    is((await send(author, "192.0.2.60", fresh())).status, 200, "while the author's still lands");
+    now += 86400000;
+    reader = await signIn("nell-reader-phrase");
+    is((await send(reader, "192.0.2.60", fresh())).status, 200, "and the next day starts again");
+  } finally {
+    env.GATED_DOCS.put = realPut;
+    Date.now = realNow;
+  }
+}
 
 console.log("the store caps its size");
 const seeded = [];

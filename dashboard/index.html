@@ -1077,7 +1077,7 @@
     </div>
     <div class="band-nums" id="band-nums"></div>
     <div class="band-right">
-      <div class="band-title">do these first</div>
+      <div class="band-title" id="band-first">do these first</div>
       <div id="band-actions"></div>
     </div>
     <div class="band-risk" id="band-risk"></div>
@@ -1505,19 +1505,49 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
     var total = (f.critical || 0) + (f.high || 0) + (f.medium || 0) + (f.low || 0);
     return { critical: f.critical || 0, high: f.high || 0, medium: f.medium || 0, low: f.low || 0, total: total };
   }
+  /* Projects that publish a status card and have none here: the collector leaves out a card it could
+     not read. Their figures are unknown, so a count over every project says who is not in it. */
+  function missingCards() {
+    var st = (LAST && LAST.statuses) || {};
+    return PROJECTS.filter(function (p) { return !p.usageOnly && !st[p.id]; });
+  }
+  // With no card at all the counts say so themselves, and a list of every project would add nothing.
+  function uncounted(scope) {
+    var gone = missingCards();
+    if (scope !== "ALL" || !gone.length || !Object.keys((LAST && LAST.statuses) || {}).length) return "";
+    return "; not counting " + gone.map(function (p) { return p.tag; }).join(", ");
+  }
+  // Why a view has no card to draw, or nothing when it has one.
+  function cardGap(scope) {
+    if (scope !== "ALL") return missingCards().some(function (p) { return p.id === scope; }) ? "its status card did not arrive" : "";
+    return Object.keys((LAST && LAST.statuses) || {}).length ? "" : "the project cards did not load. The next refresh asks for them again.";
+  }
   // The nightly audit no longer reads a paused or retired project, so its last count can never fall.
   // All projects together leave it out, and its own view and its row in the lists keep it.
   function auditFor(scope) {
     var st = LAST && LAST.statuses; if (!st) return null;
-    var acc = { critical: 0, high: 0, medium: 0, low: 0, total: 0 }, seen = false;
+    var acc = { critical: 0, high: 0, medium: 0, low: 0, total: 0, at: null, undated: 0, late: "" }, seen = false, lag = 0;
     Object.keys(st).forEach(function (k) {
       if (scope !== "ALL" && k !== scope) return;
       if (scope === "ALL" && stoppedWords(k)) return;
       var a = auditOf(st[k]); if (!a) return;
       seen = true;
       acc.critical += a.critical; acc.high += a.high; acc.medium += a.medium; acc.low += a.low; acc.total += a.total;
+      var at = st[k].audit.latestReportAt, age = ageDays(at);
+      if (age == null) acc.undated++;
+      else if (acc.at == null || age > ageDays(acc.at)) acc.at = at;
+      if (stoppedWords(k)) return;
+      if (age == null) acc.late = "undated"; else lag = Math.max(lag, age);
     });
+    // The audit runs each night and can miss one, so a count is late from the third calendar day on.
+    if (lag > 2) acc.late = lag + "d old";
     return seen ? acc : null;
+  }
+  // The day an audit count is from, for its title: the oldest one where it takes in several projects.
+  function auditDated(aud, scope) {
+    var on = centralDay(aud.at), all = scope === "ALL";
+    return (on ? (all ? ", oldest audit " : ", audited ") + on : "") +
+      (aud.undated ? (all ? ", " + aud.undated + " with no audit date" : ", no audit date") : "");
   }
   // Each review runs its own number of lenses, so a card's health says how many it averages.
   function healthTip(br) {
@@ -2181,13 +2211,13 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
       var c = st && st.completion ? st.completion.pct : null;
       if (c != null) haveCompletion = true;
       else if (st && st.barRaise && st.barRaise.verdict) c = VERDICT_APPROX[st.barRaise.verdict];
-      vals.push(c == null ? 0 : c);
+      vals.push(c == null ? null : c); // null is unknown, and is never drawn as a score of 0
       // Second ring: review health. Completion answers "how much is built", health answers
       // "how well". Three projects currently read 100 percent complete against health in
       // the sixties, and with one ring that gap was invisible.
       var h = st && st.barRaise && st.barRaise.health;
       if (h != null) haveHealth = true;
-      health.push(h == null ? 0 : h);
+      health.push(h == null ? null : h);
     });
     return { axes: axes, vals: vals, health: health, haveCompletion: haveCompletion, haveHealth: haveHealth };
   }
@@ -2203,6 +2233,7 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
     marks.forEach(function (m) {
       var on = inFilter(m.id);
       m.swatch.setAttribute("opacity", on ? 1 : 0.3);
+      if (!m.dot) return; // no value, so no point
       m.dot.setAttribute("opacity", on ? 1 : 0.3);
       m.dot.setAttribute("r", (on && FILTER !== "ALL" ? 4 : 2.6) * scale);
     });
@@ -2214,6 +2245,15 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
     var MX = size * 0.16, MY = size * 0.08;
     var svg = svgEl("svg", { viewBox: (-MX).toFixed(1) + " " + (-MY).toFixed(1) + " " + (size + 2 * MX).toFixed(1) + " " + (size + 2 * MY).toFixed(1), "aria-label": "project completion radar", class: "radar-svg" });
     var CX = size / 2, CY = size / 2, R = size * 0.36;
+    // the points of one shape; an axis whose value is unknown is left out of it
+    function outline(list) {
+      return axes.map(function (_, i) {
+        if (list[i] == null) return "";
+        var a = (Math.PI * 2 * i / axes.length) - Math.PI / 2;
+        var f = Math.max(0.04, Math.min(1, list[i] / 100));
+        return (CX + Math.cos(a) * R * f).toFixed(1) + "," + (CY + Math.sin(a) * R * f).toFixed(1);
+      }).filter(Boolean).join(" ");
+    }
     [0.25, 0.5, 0.75, 1].forEach(function (f) {
       var pts = axes.map(function (_, i) {
         var a = (Math.PI * 2 * i / axes.length) - Math.PI / 2;
@@ -2229,19 +2269,14 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
       var lt = svgEl("text", {
         x: ltX, y: ltY, "text-anchor": "middle", "font-size": ltSize, "font-family": "inherit", fill: "#a4aeba", class: "blabel-svg"
       });
-      lt.textContent = labelMode === "big" ? (p.tag + " · " + (vals[i] || "?") + "%") : p.tag;
+      lt.textContent = labelMode === "big" ? (p.tag + " · " + (vals[i] == null ? "--" : vals[i] + "%")) : p.tag;
       marks.push({ id: p.id, swatch: nameSwatch(p.hue, ltX, ltY, lt.textContent, ltSize) });
       svg.appendChild(marks[i].swatch);
       svg.appendChild(lt);
     });
     if (rv.haveHealth) {
-      var hpoly = axes.map(function (_, i) {
-        var a = (Math.PI * 2 * i / axes.length) - Math.PI / 2;
-        var f = Math.max(0.04, Math.min(1, rv.health[i] / 100));
-        return (CX + Math.cos(a) * R * f).toFixed(1) + "," + (CY + Math.sin(a) * R * f).toFixed(1);
-      }).join(" ");
       var hshape = svgEl("polygon", {
-        points: hpoly, fill: "rgba(2,164,211,0.10)", stroke: "#02a4d3", "stroke-width": 1.3
+        points: outline(rv.health), fill: "rgba(2,164,211,0.10)", stroke: "#02a4d3", "stroke-width": 1.3
       });
       hshape.setAttribute("stroke-dasharray", "4 3");
       hshape.style.filter = "drop-shadow(0 0 5px rgba(2,164,211,0.30))";
@@ -2260,13 +2295,8 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
         });
       }
     }
-    var poly = axes.map(function (_, i) {
-      var a = (Math.PI * 2 * i / axes.length) - Math.PI / 2;
-      var f = Math.max(0.04, Math.min(1, vals[i] / 100));
-      return (CX + Math.cos(a) * R * f).toFixed(1) + "," + (CY + Math.sin(a) * R * f).toFixed(1);
-    }).join(" ");
     var shape = svgEl("polygon", {
-      points: poly,
+      points: outline(vals),
       fill: "rgba(255,0,255,0.13)",
       stroke: rv.haveCompletion ? "#ff66ff" : "rgba(255,102,255,0.7)",
       "stroke-width": 1.6
@@ -2279,25 +2309,30 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
     var mean = 0, nvals = 0, hollow = false;
     axes.forEach(function (p, i) {
       var a = (Math.PI * 2 * i / axes.length) - Math.PI / 2;
-      var f = Math.max(0.04, Math.min(1, vals[i] / 100));
-      if (vals[i]) { mean += vals[i]; nvals++; }
-      var dot = svgEl("circle", {
-        cx: CX + Math.cos(a) * R * f, cy: CY + Math.sin(a) * R * f,
-        fill: p.hue
-      });
-      // hollow, and filled with the panel's own colour so the middle still answers the pointer
-      if (stoppedWords(p.id)) {
-        dot.setAttribute("fill", "var(--ink-1)"); dot.setAttribute("stroke", p.hue); dot.setAttribute("stroke-width", 1.4);
-        hollow = true;
+      var known = vals[i] != null, f = known ? Math.max(0.04, Math.min(1, vals[i] / 100)) : 1;
+      var words = p.tag + (known ? " " + vals[i] + "% complete" : cardGap(p.id) ? ": no status card" : ": no completion published") +
+        (rv.health[i] != null ? ", health " + rv.health[i] : "") + reviewWords(p.id);
+      if (known) {
+        mean += vals[i]; nvals++;
+        var dot = svgEl("circle", {
+          cx: CX + Math.cos(a) * R * f, cy: CY + Math.sin(a) * R * f,
+          fill: p.hue
+        });
+        // hollow, and filled with the panel's own colour so the middle still answers the pointer
+        if (stoppedWords(p.id)) {
+          dot.setAttribute("fill", "var(--ink-1)"); dot.setAttribute("stroke", p.hue); dot.setAttribute("stroke-width", 1.4);
+          hollow = true;
+        }
+        marks[i].dot = dot;
+        dot.appendChild(svgEl("title"));
+        dot.lastChild.textContent = words;
+        svg.appendChild(dot);
       }
-      marks[i].dot = dot;
-      dot.appendChild(svgEl("title"));
-      dot.lastChild.textContent = p.tag + " " + (vals[i] || "?") + "% complete" + (rv.health[i] ? ", health " + rv.health[i] : "") + reviewWords(p.id);
-      svg.appendChild(dot);
       if (labelMode !== "big") {
-        // Past its point, or inside it where a high score would land on the project's name.
-        var at = R * f + 12, onName = function () {
-          return valueOnName(vals[i], CX + Math.cos(a) * at, CY + Math.sin(a) * at, p.tag, CX + Math.cos(a) * (R + 16), CY + Math.sin(a) * (R + 16));
+        // Past its point, or inside it where a high score would land on the project's name. An
+        // unknown one has no point, and its two hyphens stand at the outer end of the axis.
+        var value = known ? String(vals[i]) : "--", at = R * f + 12, onName = function () {
+          return valueOnName(value, CX + Math.cos(a) * at, CY + Math.sin(a) * at, p.tag, CX + Math.cos(a) * (R + 16), CY + Math.sin(a) * (R + 16));
         };
         if (onName()) for (at = R * f - 12; at > 12 && onName();) at -= 2;
         var vt = svgEl("text", {
@@ -2305,7 +2340,11 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
           "text-anchor": "middle", "font-size": 9, "font-family": "inherit",
           fill: "#a4aeba", opacity: 0.9
         });
-        vt.textContent = vals[i] || "";
+        vt.textContent = value;
+        if (!known) {
+          vt.appendChild(svgEl("title"));
+          vt.lastChild.textContent = words;
+        }
         svg.appendChild(vt);
       }
     });
@@ -2327,6 +2366,7 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
     var r = radarSvg(statuses, 300, "small");
     box.appendChild(r.svg);
     RADAR_MARKS = r.marks;
+    if (cardGap("ALL")) { legend.appendChild(el("span", { text: cardGap("ALL") })); return; } // nothing was drawn
     var l1 = el("span", { title: "owner-anchored percent to done, conditions in each repo's .project-context.json" });
     var sw1 = el("span", { className: "sw" }); sw1.style.background = "#ff66ff";
     l1.appendChild(sw1); l1.appendChild(txt(r.haveCompletion ? "complete" : "complete (approximated)"));
@@ -2338,6 +2378,8 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
       legend.appendChild(l2);
     }
     if (r.hollow) legend.appendChild(hollowKey("span", ""));
+    var gone = missingCards().map(function (p) { return p.tag; }).join(", ");
+    if (gone) legend.appendChild(el("span", { text: "no status card for " + gone, title: "the collector sent no card for it, so its figures are unknown and are in no count over every project" }));
   }
 
   // The key to the hollow dots, under the small radar and under the enlarged one.
@@ -2382,7 +2424,7 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
     var box = $("lensgrid"), key = $("lens-key");
     box.innerHTML = ""; key.innerHTML = "";
     var rows = lensProjects();
-    if (!rows.length) { box.appendChild(el("div", { className: "list-meta", text: "no lens scores collected yet" })); return; }
+    if (!rows.length) { box.appendChild(el("div", { className: "list-meta", text: cardGap("ALL") || "no lens scores collected yet" })); return; }
     box.className = "lensgrid" + (FILTER === "ALL" ? "" : " dimrow");
     box.style.gridTemplateColumns = "74px repeat(" + CORE_LENSES.length + ", 1fr)";
     rows.forEach(function (p) {
@@ -2494,7 +2536,9 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
   // in the four-hourly dashboard data sync. Open findings ride above the midline, review health below it, on
   // the same geometry as the token wave so the two views read the same way.
   // Today's point, from the same cards the chips read. The file's own row for today is hours behind them.
+  // None for all projects while a card is missing: a sum short of one would draw as a fall.
   function livePoint(projId) {
+    if (projId === "ALL" && missingCards().length) return null;
     var st = (LAST && LAST.statuses) || {}, open = 0, closed = 0, health = 0, nH = 0, any = false;
     Object.keys(st).forEach(function (pid) {
       if (projId !== "ALL" && pid !== projId) return;
@@ -2506,12 +2550,16 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
       if (br.health != null) { health += br.health; nH++; }
     });
     if (!any) return null;
-    return { d: dayKey(0), open: open, closed: closed, audit: (auditFor(projId) || {}).total || 0, oldest: oldestOpenFor(projId) || 0, health: nH ? health / nH : null, any: true, live: true };
+    return { d: dayKey(0), open: open, closed: closed, audit: (auditFor(projId) || {}).total || 0, oldest: oldestOpenFor(projId) || 0, health: nH ? health / nH : null, live: true };
   }
   function trendSeries(projId) {
     var t = LAST && LAST.trend;
     if (!t || !Array.isArray(t.rows) || !t.rows.length) return null;
-    var rows = t.rows.slice(-DAYS).map(function (r) {
+    // One slot for each Central day of the last thirty, so a day with no row leaves a gap as wide as
+    // it was. The slots start at the first day the file holds for this scope and end at the last one
+    // held, or at yesterday: today is not missing until it is over.
+    var from = dayKey(DAYS - 1), today = dayKey(0), first = null, held = {};
+    t.rows.forEach(function (r) {
       var open = 0, health = 0, nH = 0, closed = 0, oldest = 0, audit = 0, any = false;
       Object.keys(r.projects || {}).forEach(function (pid) {
         if (projId !== "ALL" && pid !== projId) return;
@@ -2523,10 +2571,20 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
         if (v.oldestOpen != null && v.oldestOpen > oldest) oldest = v.oldestOpen;
         if (v.health != null) { health += v.health; nH++; }
       });
-      return { d: r.d, open: open, closed: closed, audit: audit, oldest: oldest, health: nH ? health / nH : null, any: any };
-    }).filter(function (r) { return r.any; });
-    var now = rows.length ? livePoint(projId) : null;
-    return now ? rows.filter(function (r) { return r.d < now.d; }).concat([now]).slice(-DAYS) : rows;
+      if (!any || r.d > today) return;
+      if (!first || r.d < first) first = r.d;
+      held[r.d] = { d: r.d, open: open, closed: closed, audit: audit, oldest: oldest, health: nH ? health / nH : null };
+    });
+    if (!first) return [];
+    var now = livePoint(projId), slots = [];
+    if (now) held[now.d] = now;
+    for (var i = DAYS - 1; i >= 0; i--) {
+      var d = dayKey(i);
+      if (d < first || d < from) continue;
+      if (held[d]) slots.push(held[d]);
+      else if (i) slots.push({ d: d, missing: true });
+    }
+    return slots;
   }
   /* ---------- The charts in words (chart-words:start) ----------
      A curve gives nothing to a screen reader and its day figures need a pointer, so each chart
@@ -2560,31 +2618,34 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
   /* (chart-words:end) */
   function buildHealth(projId) {
     var wrap = el("div", { className: "flow" });
-    var rows = trendSeries(projId);
-    if (!rows || !rows.length) {
+    var rows = trendSeries(projId), held = (rows || []).filter(function (r) { return !r.missing; });
+    if (!held.length) {
       var empty = el("div", { className: "list-meta" });
       empty.style.padding = "34px 4px";
       empty.style.textAlign = "center";
-      empty.textContent = !(LAST && LAST.trend) ? "the health history did not load. The next refresh asks for it again." : "no health history yet for this scope. The data sync writes one row per day.";
+      empty.textContent = !(LAST && LAST.trend) ? "the health history did not load. The next refresh asks for it again." :
+        rows && rows.length ? "no health history for this scope in the last " + DAYS + " days." : "no health history yet for this scope. The data sync writes one row per day.";
       wrap.appendChild(empty);
       return wrap;
     }
     var peakOpen = 0;
-    rows.forEach(function (r) { peakOpen = Math.max(peakOpen, r.open); });
+    held.forEach(function (r) { peakOpen = Math.max(peakOpen, r.open); });
     var maxOpen = Math.max(1, peakOpen); // the scale's floor, never printed
     var n = rows.length;
     var step = n > 1 ? W / (n - 1) : 0;
     var svg = svgEl("svg", { viewBox: "0 0 " + W + " " + H, preserveAspectRatio: "none", role: "img" });
     svg.appendChild(svgEl("line", { x1: 0, y1: MID, x2: W, y2: MID, stroke: "rgba(44,53,67,0.9)", "stroke-width": 1 }));
-    function pts(get, top) {
-      return rows.map(function (r, i) {
+    // one list of points for each run of days with no gap in it, so no line crosses a missing day
+    function runs(get, top) {
+      var out = [], run = null;
+      rows.forEach(function (r, i) {
+        if (r.missing) { run = null; return; }
         var f = get(r);
-        var y = top ? MID - f * AMP : MID + f * AMP;
-        return [n > 1 ? i * step : W / 2, y];
+        if (!run) out.push(run = []);
+        run.push([n > 1 ? i * step : W / 2, top ? MID - f * AMP : MID + f * AMP]);
       });
+      return out;
     }
-    var openPts = pts(function (r) { return r.open / maxOpen; }, true);
-    var healthPts = pts(function (r) { return r.health == null ? 0 : r.health / 100; }, false);
     function draw(points, color, dash, fillOpacity, baseY) {
       if (points.length === 1) {
         svg.appendChild(svgEl("circle", { cx: points[0][0], cy: points[0][1], r: 3, fill: color }));
@@ -2597,8 +2658,8 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
       if (dash) line.setAttribute("stroke-dasharray", dash);
       svg.appendChild(line);
     }
-    draw(openPts, "#ff5b6e", null, 0.13, MID);
-    draw(healthPts, "#00d68f", "5 3", 0.10, MID);
+    runs(function (r) { return r.open / maxOpen; }, true).forEach(function (run) { draw(run, "#ff5b6e", null, 0.13, MID); });
+    runs(function (r) { return r.health == null ? 0 : r.health / 100; }, false).forEach(function (run) { draw(run, "#00d68f", "5 3", 0.10, MID); });
     var plot = el("div", { className: "plot" });
     var lblUp = el("span", { className: "side-label in", text: "open findings" });
     lblUp.style.color = "#ff5b6e";
@@ -2607,21 +2668,22 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
     plot.appendChild(lblDn);
     plot.appendChild(svg);
     wrap.appendChild(plot);
-    var last = rows[rows.length - 1];
+    var last = held[held.length - 1], lost = n - held.length;
+    var lostWords = lost ? lost + (lost === 1 ? " day" : " days") + " missing" : "";
     var bits = [last.open + " open"];
     if (last.closed) bits.push(last.closed + " closed");
     if (last.health != null) bits.push("health " + Math.round(last.health));
     if (last.oldest) bits.push("oldest " + last.oldest + "d");
     if (last.audit) bits.push(last.audit + " from the nightly audit");
-    svg.setAttribute("aria-label", "health history for " + metaFor(projId).displayName + ", " + rows.length + " days, latest " + last.d + ": " + bits.join(", ") + "; peak " + peakOpen + " open");
+    svg.setAttribute("aria-label", "health history for " + metaFor(projId).displayName + ", " + held.length + " days, " + (lost ? lostWords + ", " : "") + "latest " + last.d + ": " + bits.join(", ") + "; peak " + peakOpen + " open");
     var axis = el("div", { className: "axis-note" });
     axis.appendChild(el("span", { text: bits.join(" \u00b7 "), title: last.live ? "the figures now, from the project cards" : "the newest row in the health history" }));
     axis.appendChild(el("span", { text: "peak " + peakOpen + " open", title: "the open-findings curve is scaled to its own busiest day" }));
     var edge = el("span", { title: "one row per day, written by the data sync; the file keeps 90 days and the chart draws the last 30" });
     edge.appendChild(tableButton(projId, ["day", "open", "closed", "health"], function () {
-      return rows.slice().reverse().map(function (r) { return [r.d, String(r.open), String(r.closed), r.health == null ? "none" : String(Math.round(r.health))]; });
+      return rows.slice().reverse().map(function (r) { return r.missing ? [r.d, "--", "--", "--"] : [r.d, String(r.open), String(r.closed), r.health == null ? "none" : String(Math.round(r.health))]; });
     }));
-    edge.appendChild(txt(rows.length + "d of history"));
+    edge.appendChild(txt(held.length + "d of history" + (lost ? " \u00b7 " + lostWords : "")));
     axis.appendChild(edge);
     wrap.appendChild(axis);
     return wrap;
@@ -3184,6 +3246,7 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
     var rate = burnRate(tToday);
     dayCell(5, rate == null ? "--" : rate, fmtBurn, rate == null ? "" : "/1M", "burn rate today");
     setCell(6, actionsOpen == null ? "--" : actionsOpen, function (n) { return String(Math.round(n)); }, actionsOpen == null ? "" : "open", "review actions" + scopeTag);
+    TOT[6].n.parentNode.title = TIPS.reviewActions + uncounted(FILTER) + " \u00b7 click for the detail behind it";
     setCell(7, usage && usage.generatedAt ? fmtAgo(usage.generatedAt) : usage ? "never" : "--", null, "", "last collected");
 
     document.title = "dashboard · " + (FILTER === "ALL" ? "" : metaFor(FILTER).tag + " · ") + (word === "--" ? (noUsage() ? "usage did not load" : "today not collected yet") : (word || fmtUSD(tToday.cost)) + " today");
@@ -3196,7 +3259,7 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
   /* (band:start) */
   function bandNums() {
     var wrap = el("div");
-    var scopeTag = FILTER === "ALL" ? "" : " (" + metaFor(FILTER).tag + ")";
+    var scopeTag = FILTER === "ALL" ? uncounted("ALL") : " (" + metaFor(FILTER).tag + ")";
     function num(label, value, color, tip, go) {
       var n = el("div", { className: "band-num", title: tip + " · click for the detail behind it" });
       var v = el("span", { className: "bn-v", text: value });
@@ -3213,8 +3276,9 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
     if (oldest != null) num("oldest open", oldest + "d", oldest >= 30 ? "#ff5b6e" : oldest >= 14 ? "#cc8400" : "#00d68f", TIPS.oldest + scopeTag, function () { openLists("found"); });
     var aud = auditFor(FILTER);
     if (aud) {
-      num("audit", String(aud.total), aud.critical > 0 ? "#ff5b6e" : aud.high > 0 ? "#cc5500" : aud.medium > 0 ? "#cc8400" : "#00d68f",
-        aud.critical + " critical, " + aud.high + " high, " + aud.medium + " medium, " + aud.low + " low, from the nightly canonical audit" + (FILTER === "ALL" ? "; paused and retired projects are not counted" : ""),
+      // a count nothing has renewed is grey, whatever it says, and its label gives its age
+      num("audit" + (aud.late ? ", " + aud.late : ""), String(aud.total), aud.late ? "var(--fg-3)" : aud.critical > 0 ? "#ff5b6e" : aud.high > 0 ? "#cc5500" : aud.medium > 0 ? "#cc8400" : "#00d68f",
+        aud.critical + " critical, " + aud.high + " high, " + aud.medium + " medium, " + aud.low + " low, from the nightly canonical audit" + auditDated(aud, FILTER) + (FILTER === "ALL" ? "; paused and retired projects are not counted" + uncounted("ALL") : ""),
         function () { openLists("found"); });
     }
     var st = LAST && LAST.statuses ? staleFor(FILTER) : null;
@@ -3317,8 +3381,21 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
     var c = LAST && LAST.constellation;
     var box = $("band");
     bandNums();
-    if (!c || (c.portfolioHealth == null && !(c.topActions || []).length)) { box.style.display = "none"; return; }
+    if (c && c.portfolioHealth == null && !(c.topActions || []).length) { box.style.display = "none"; return; }
     box.style.display = "";
+    // The rollup is one file. While it has not come the counts beside it are still live, so they
+    // stay, and the band says what is missing.
+    $("band-first").style.display = c ? "" : "none";
+    $("band-sub").style.whiteSpace = c ? "" : "normal"; // the sentence is longer than the counts it stands for
+    if (!c) {
+      ["band-health", "band-age", "band-verdict-word", "band-sub"].forEach(function (id) { $(id).textContent = ""; $(id).title = ""; });
+      $("band-health").textContent = "--";
+      $("band-health").style.color = $("band-health").style.textShadow = "";
+      $("band-sub").textContent = "the weekly rollup did not load. The next refresh asks for it again.";
+      drawBox($("band-actions"), el("div"));
+      drawBox($("band-risk"), el("div"));
+      return;
+    }
     var col = verdictColor(c.portfolioVerdict);
     var hEl = $("band-health");
     hEl.innerHTML = "";
@@ -3697,7 +3774,8 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
   // the same story from two sources; waiting was collected and never shown at all.
   function renderQueueTab(bodyEl, scope, statuses) {
     var q = LAST && LAST.queue;
-    if (queuePrivate()) {
+    if (!q) bodyEl.appendChild(el("div", { className: "list-meta", text: "the work-queue feed did not answer" }));
+    else if (queuePrivate()) {
       var note = el("div", { className: "list-meta" });
       note.appendChild(txt("Work-queue detail is private. The feed has answered \u201cprivate\u201d since 2026-08-19, when the queue moved off every public surface, so the counts and rows below come only from what each project publishes in its own status file. Republishing the feed counts-only would bring the queued, waiting and parked numbers back without exposing any row text."));
       bodyEl.appendChild(note);
@@ -3759,7 +3837,7 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
         });
         if (quiet.length) bodyEl.appendChild(el("div", { className: "list-meta", text: "nothing open in " + quiet.join(", ") }));
       }
-      if (!bodyEl.firstChild) bodyEl.appendChild(el("div", { className: "list-empty", text: "nothing here" + (scope !== "ALL" ? " for " + metaFor(scope).tag : "") }));
+      if (!bodyEl.firstChild) bodyEl.appendChild(el("div", { className: "list-empty", text: cardGap(scope) || "nothing here" + (scope !== "ALL" ? " for " + metaFor(scope).tag : "") }));
     }
     METRICS.forEach(function (mt) {
       var t = el("button", { className: "list-tab", text: mt[1] }); t.setAttribute("data-k", mt[0]);
@@ -3866,7 +3944,7 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
     wrap2.appendChild(keys);
     openOverlay($("core-title").textContent, wrap2);
   }
-  function meanTip(what, n) { return "average " + what + " of all " + n + " projects with a score, paused and retired included"; }
+  function meanTip(what, n) { return "average " + what + " of all " + n + " projects with a score, paused and retired included" + uncounted("ALL"); }
   function openRadarBig() {
     if (!LAST) return;
     var todayK = dayKey(0);
@@ -3889,14 +3967,14 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
     if (nC) sum.appendChild(el("span", { className: "chip", text: "mean " + Math.round(meanC / nC) + "% complete", title: meanTip("completion", nC) }));
     if (nH2) sum.appendChild(el("span", { className: "chip", text: "mean health " + Math.round(meanH2 / nH2), title: meanTip("health", nH2) }));
     Object.keys(counts).forEach(function (v) {
-      sum.appendChild(el("span", { className: "chip " + v, text: counts[v] + " " + v, title: TIPS.verdict }));
+      sum.appendChild(el("span", { className: "chip " + v, text: counts[v] + " " + v, title: TIPS.verdict + uncounted("ALL") }));
     });
     if (over) sum.appendChild(el("span", { className: "chip", text: over + " paused or retired", title: TIPS.leftOut }));
-    sum.appendChild(el("span", { className: "chip", text: acts + " actions open", title: TIPS.reviewActions }));
+    sum.appendChild(el("span", { className: "chip", text: (cardGap("ALL") ? "--" : acts) + " actions open", title: cardGap("ALL") || TIPS.reviewActions + uncounted("ALL") }));
     var qAll = queuedFor("ALL");
     if (qAll != null) sum.appendChild(el("span", { className: "chip", text: qAll + " queued", title: "work-queue items set for the next sweeps (live)" }));
     else if (queuePrivate()) sum.appendChild(el("span", { className: "chip", text: "queue private", title: "the work-queue feed has answered private since 2026-08-19" }));
-    if (leftSum) sum.appendChild(el("span", { className: "chip", text: leftSum + " conditions left", title: "the owner-anchored conditions standing between here and 100 percent complete" }));
+    if (leftSum) sum.appendChild(el("span", { className: "chip", text: leftSum + " conditions left", title: "the owner-anchored conditions standing between here and 100 percent complete" + uncounted("ALL") }));
     outer.appendChild(sum);
 
     var split = el("div", { className: "bigviz-split" });
@@ -3913,6 +3991,7 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
       var byDay = byDayFor(p.id);
       var tk = totalTok(byDay[todayK]);
       var bits = [];
+      if (!st) bits.push(cardGap(p.id));
       if (st && st.version) bits.push("v" + st.version);
       var msB = fmtMilestone(st && st.milestone, 26); if (msB) bits.push(msB);
       if (br.health != null) bits.push("health " + br.health);
@@ -3922,7 +4001,7 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
       var qb = queuedFor(p.id); if (qb != null) bits.push("queued " + qb);
       if (st && st.lastReleaseAt) bits.push("pushed " + fmtAgo(st.lastReleaseAt));
       bits.push("today " + (dayWord(p.id) || fmtTok(tk)));
-      var row = keyRow(p.hue, p.displayName, (pct || 0) / 100, (pct != null ? pct + "%" : "?"),
+      var row = keyRow(p.hue, p.displayName, (pct || 0) / 100, (pct != null ? pct + "%" : "--"),
         bits,
         pct != null ? completionColor(pct) : p.hue);
       row.style.animationDelay = (0.08 + i * 0.05) + "s";
@@ -4125,16 +4204,17 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
       brow.appendChild(d);
     }
     mini("transcripts logged", none ? "--" : sessions, fmtCount, "", "one for each session and one for each helper run a session started");
-    mini("review actions open", actionsOpen == null ? "--" : actionsOpen, fmtCount, "", TIPS.reviewActions);
+    mini("review actions open", actionsOpen == null ? "--" : actionsOpen, fmtCount, "", TIPS.reviewActions + uncounted(FILTER));
     var closedS = closedFor(FILTER);
-    if (closedS != null) mini("findings closed", closedS, fmtCount, "", TIPS.closed);
+    if (closedS != null) mini("findings closed", closedS, fmtCount, "", TIPS.closed + uncounted(FILTER));
     var oldS = oldestOpenFor(FILTER);
-    if (oldS != null) mini("oldest open finding", oldS, fmtCount, "d", TIPS.oldest);
+    if (oldS != null) mini("oldest open finding", oldS, fmtCount, "d", TIPS.oldest + uncounted(FILTER));
     var audS = auditFor(FILTER);
-    if (audS) mini("nightly audit findings", audS.total, fmtCount, "", TIPS.auditFindings);
+    if (audS) mini("nightly audit findings", audS.total, fmtCount, "", TIPS.auditFindings + auditDated(audS, FILTER) + uncounted(FILTER));
     var queuedS = queuedFor(FILTER);
     if (queuePrivate()) mini("queued", "private", null, "", "the work-queue feed has answered private since 2026-08-19");
-    else mini("queued", queuedS != null ? queuedS : 0, fmtCount, "", "work-queue items set for the next sweeps (live)");
+    else if (queuedS == null) mini("queued", "--", null, "", "the work-queue feed did not answer");
+    else mini("queued", queuedS, fmtCount, "", "work-queue items set for the next sweeps (live)");
     var waitS = waitingFor(FILTER);
     if (waitS) mini("waiting on Kane", waitS, fmtCount, "", TIPS.waiting);
     mini("last collected", usage && usage.generatedAt ? fmtAgo(usage.generatedAt) : usage ? "never" : "--", null, "", TIPS.lastCollected);
@@ -4342,6 +4422,7 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
     if (isAll) {
       var meanC = 0, nC = 0, acts = 0, counts = {}, over = 0, meanH = 0, nH = 0, closedAll = 0;
       var noCards = !Object.keys(LAST.statuses).length; // no status arrived, so the open count is unknown
+      var notIn = uncounted("ALL"); // who is not in the counts, when only some arrived
       PROJECTS.forEach(function (p) {
         var s = LAST.statuses[p.id];
         if (s && s.completion && s.completion.pct != null) { meanC += s.completion.pct; nC++; }
@@ -4355,10 +4436,10 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
       });
       if (nC) gauges.appendChild(arcGauge(meanC / nC, 100, completionColor(meanC / nC), "mean complete", Math.round(meanC / nC) + "%", meanTip("completion", nC)));
       if (nH) gauges.appendChild(arcGauge(meanH / nH, 100, completionColor(meanH / nH), "mean health", String(Math.round(meanH / nH)), meanTip("health", nH)));
-      gauges.appendChild(arcGauge(Math.min(acts, 60), 60, acts > 30 ? "#cc8400" : "#5fd6ff", "actions open", noCards ? "--" : String(acts), noCards ? "project statuses did not load" : TIPS.reviewActions));
+      gauges.appendChild(arcGauge(Math.min(acts, 60), 60, acts > 30 ? "#cc8400" : "#5fd6ff", "actions open", noCards ? "--" : String(acts), noCards ? "project statuses did not load" : TIPS.reviewActions + notIn));
       var oldestAll = oldestOpenFor("ALL");
       if (oldestAll != null) {
-        gauges.appendChild(arcGauge(Math.min(oldestAll, 60), 60, oldestAll >= 30 ? "#ff5b6e" : oldestAll >= 14 ? "#cc8400" : "#00d68f", "oldest finding", oldestAll + "d", TIPS.oldest));
+        gauges.appendChild(arcGauge(Math.min(oldestAll, 60), 60, oldestAll >= 30 ? "#ff5b6e" : oldestAll >= 14 ? "#cc8400" : "#00d68f", "oldest finding", oldestAll + "d", TIPS.oldest + notIn));
       }
       var ctxDenA = today.input + today.cr + today.cw;
       if (ctxDenA > 0) {
@@ -4368,7 +4449,7 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
       inner.appendChild(gauges);
       var chipsA = el("div", { className: "chips" });
       Object.keys(counts).forEach(function (v) {
-        chipsA.appendChild(el("span", { className: "chip " + v, text: counts[v] + " " + v, title: TIPS.verdict }));
+        chipsA.appendChild(el("span", { className: "chip " + v, text: counts[v] + " " + v, title: TIPS.verdict + notIn }));
       });
       if (over) chipsA.appendChild(el("span", { className: "chip", text: over + " paused or retired", title: TIPS.leftOut }));
       var gatesSum = 0, haveGates = false;
@@ -4376,12 +4457,12 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
         var gv2 = gatesOf(LAST.statuses[p.id]);
         if (gv2 != null) { gatesSum += gv2; haveGates = true; }
       });
-      if (haveGates) bucketChip(chipsA, "to done", null, gatesSum + " left", "the owner-anchored conditions standing between here and 100 percent complete", "done", "ALL");
+      if (haveGates) bucketChip(chipsA, "to done", null, gatesSum + " left", "the owner-anchored conditions standing between here and 100 percent complete" + notIn, "done", "ALL");
       var foundTxt = (noCards ? "--" : acts) + " open";
       if (closedAll) foundTxt += " / " + closedAll + " closed";
       var audA = auditFor("ALL");
       if (audA && audA.total) foundTxt += " + " + audA.total + " audit";
-      bucketChip(chipsA, "found", null, foundTxt, "review findings open against closed, plus the nightly canonical audit", "found", "ALL");
+      bucketChip(chipsA, "found", null, foundTxt, "review findings open against closed, plus the nightly canonical audit" + (audA ? auditDated(audA, "ALL") : "") + notIn, "found", "ALL");
       var qLive = queuedFor("ALL");
       var backlogSum = 0, haveBacklog = false;
       PROJECTS.forEach(function (p) { var bv = backlogTotalOf(LAST.statuses[p.id]); if (bv != null) { backlogSum += bv; haveBacklog = true; } });
@@ -4389,17 +4470,19 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
       if (queuePrivate()) qTxt = "private" + (haveBacklog ? " + " + backlogSum + " backlog" : "");
       else if (qLive != null) qTxt = qLive + " queued" + (haveBacklog ? " + " + backlogSum + " backlog" : "");
       else if (haveBacklog) qTxt = backlogSum + " backlog";
-      if (qTxt) bucketChip(chipsA, "queued", null, qTxt, queuePrivate() ? "the work-queue feed has been private since 2026-08-19; only the published backlog is counted here" : "work-queue items set for the next sweeps, plus each project backlog", "queue", "ALL");
+      if (qTxt) bucketChip(chipsA, "queued", null, qTxt, (queuePrivate() ? "the work-queue feed has been private since 2026-08-19; only the published backlog is counted here" : "work-queue items set for the next sweeps, plus each project backlog") + notIn, "queue", "ALL");
       var waitAll = waitingFor("ALL");
       if (waitAll) bucketChip(chipsA, "waiting", null, String(waitAll), TIPS.waiting, "queue", "ALL", "needs-attention");
       var parkedAll = deferredCountFor("ALL");
-      if (parkedAll > 0) chipsA.appendChild(el("span", { className: "chip", text: parkedAll + " parked", title: "findings and queue rows deliberately not actionable yet; listed inside the bucket that owns them, never counted as open" }));
+      if (parkedAll > 0) chipsA.appendChild(el("span", { className: "chip", text: parkedAll + " parked", title: "findings and queue rows deliberately not actionable yet; listed inside the bucket that owns them, never counted as open" + notIn }));
       var staleAll = staleFor("ALL");
-      if (staleAll) chipsA.appendChild(el("span", { className: "chip needs-attention", text: staleAll + " stale", title: "projects publishing no fresh status" }));
+      if (staleAll) chipsA.appendChild(el("span", { className: "chip needs-attention", text: staleAll + " stale", title: "projects publishing no fresh status" + notIn }));
       inner.appendChild(chipsA);
       return inner;
     }
 
+    // no gauges and no chips below, so the card says why
+    if (cardGap(id)) inner.appendChild(el("div", { className: "list-sub", text: cardGap(id) }));
     var br = status ? (status.barRaise || {}) : {};
     function gWire(gEl, fn, hint) { gEl.classList.add("gauge-link"); if (hint) gEl.title = (gEl.title ? gEl.title + " \u00b7 " : "") + hint; activatable(gEl, fn); return gEl; }
     // the review reports are not published, so the review opens as its findings
@@ -4470,7 +4553,7 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
         if (br.actionsClosed != null) ft += " / " + br.actionsClosed + " closed";
         var audP = auditOf(status);
         if (audP && audP.total) ft += " + " + audP.total + " audit";
-        bucketChip(chips, "found", null, ft, "review findings open against closed, plus the nightly canonical audit", "found", id);
+        bucketChip(chips, "found", null, ft, "review findings open against closed, plus the nightly canonical audit" + (audP ? auditDated(auditFor(id), id) : ""), "found", id);
       }
       var qP = queuedFor(id);
       var bP = backlogWords(status);

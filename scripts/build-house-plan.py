@@ -516,7 +516,8 @@ PLAN_SCRIPT = r"""
     const known = log.filter(e => byId[e.job]);
     (known.length ? known : [null]).forEach(e => {
       const li = document.createElement('li');
-      li.textContent = e ? sentence(e) : 'Nothing has been changed yet.';
+      li.textContent = e ? sentence(e)
+        : log.length ? 'The latest changes were to jobs no longer on this page.' : 'Nothing has been changed yet.';
       logEl.appendChild(li);
     });
   }

@@ -6,7 +6,7 @@
 <meta name="robots" content="noindex, nofollow">
 <meta name="color-scheme" content="dark">
 <meta name="theme-color" content="#070b17">
-<meta name="gg-build" content="2026-12-31-0030">
+<meta name="gg-build" content="2026-12-31-0325">
 <meta name="description" content="Golden&rsquo;s Guzzlers, the family's annual blind beer tasting: thumbs votes, reveals, standings and awards.">
 <title>Golden&rsquo;s Guzzlers · Beer Tasting Night</title>
 <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
@@ -1183,6 +1183,8 @@ Not quite beer|Hard Kombucha|kombucha
   const ANSWER_MS = 20000;
   // A photo is far larger than a change, so a slow upload that is still moving gets longer.
   const PHOTO_MS = 60000;
+  // The label reader is slower than the board, so it gets longer than a change. An estimate, not a measured time.
+  const LABEL_MS = 45000;
   let photosUp = 0;
   // Waiting changes this copy did not make, and when a poll first saw exactly that list. The wait is
   // longer than the longest gap between two tries by a copy that was not connected, 15 seconds.
@@ -1419,9 +1421,11 @@ Not quite beer|Hard Kombucha|kombucha
   }
   // One request to the board, given up on after ANSWER_MS so it cannot hold every later change. The limit
   // covers reading the answer too. Sending again is safe, because the board knows each change by its id.
-  async function askBoard(init, params) {
+  // A signal in init ends the request early.
+  async function askBoard(init, params, limit = ANSWER_MS) {
     const stop = new AbortController();
-    const timer = setTimeout(() => stop.abort(), ANSWER_MS);
+    if (init.signal) init.signal.addEventListener('abort', () => stop.abort());
+    const timer = setTimeout(() => stop.abort(), limit);
     try {
       const res = await fetch(api(params), { ...init, cache: 'no-store', signal: stop.signal });
       return { res, body: await res.json().catch(() => null) };
@@ -3117,7 +3121,8 @@ Not quite beer|Hard Kombucha|kombucha
     renderAdmin();
     renderAll();
   }
-  // A small dialog asking for one line. check(value) answers the problem to show, or nothing to close.
+  // A small dialog asking for one line. check(value, signal) answers the problem to show, or nothing to
+  // close. Closing the dialog without an answer aborts the signal.
   function askText(o) {
     return new Promise(resolve => {
       const back = holdFocus();
@@ -3137,12 +3142,19 @@ Not quite beer|Hard Kombucha|kombucha
       document.body.appendChild(el);
       main.inert = true;
       const form = el.querySelector('form'), input = form.querySelector('input'), err = form.querySelector('.dlg-err'), okBtn = form.querySelector('[type="submit"]');
-      const close = ok => { input.value = ''; el.remove(); main.inert = wasInert; back(); resolve(ok); };
+      const left = new AbortController();
+      let closed = false;
+      const close = ok => {
+        if (closed) return;
+        closed = true;
+        if (!ok) left.abort();
+        input.value = ''; el.remove(); main.inert = wasInert; back(); resolve(ok);
+      };
       form.addEventListener('submit', async e => {
         e.preventDefault();
         e.stopPropagation();
         okBtn.disabled = true;
-        const problem = o.check ? await o.check(input.value) : '';
+        const problem = o.check ? await o.check(input.value, left.signal) : '';
         okBtn.disabled = false;
         if (problem) { err.textContent = problem; input.focus(); input.select(); return; }
         close(true);
@@ -3156,17 +3168,20 @@ Not quite beer|Hard Kombucha|kombucha
     const ok = await askText({
       title: 'Admin', label: 'Admin password', type: 'password', autocomplete: 'current-password', ok: 'Unlock',
       text: 'Deleting is for the admin only. This phone keeps a key for a year, never the password.',
-      check: async v => {
+      check: async (v, signal) => {
         if (!v) return 'Type the password.';
+        const silent = 'No answer came from the board. Try again once it is live.';
         try {
-          const res = await fetch(api(), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ op: 'admin-login', password: v }), cache: 'no-store' });
-          const body = await res.json().catch(() => null);
-          if (!res.ok || !body || typeof body.admin !== 'string') return (body && body.error) || 'That did not work. Try again.';
+          const { res, body } = await askBoard({ method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ op: 'admin-login', password: v }), signal });
+          // Cancelled while the answer was on its way: the phone stays locked.
+          if (signal.aborted) return '';
+          if (!body) return silent;
+          if (!res.ok || typeof body.admin !== 'string') return body.error || 'That did not work. Try again.';
           ADMIN = body.admin;
           adminKept = false;
           try { localStorage.setItem(ADMIN_KEY, ADMIN); adminKept = true; } catch (e) { /* kept for this visit only */ }
           return '';
-        } catch (e) { return 'Not connected. Try again once the board is live.'; }
+        } catch (e) { return silent; }
       }
     });
     if (!ok) return;
@@ -3379,8 +3394,12 @@ Not quite beer|Hard Kombucha|kombucha
   // the stash or the beer log, then what the reader recognizes from the can's look, marked a guess.
   async function readLabel(form, file, front) {
     if (!form || !file) return;
-    const note = form.querySelector('.snap-note');
+    const note = form.querySelector('.snap-note'), more = form.querySelector('.snap-more');
     if (front) {
+      // A new can: the last one's picture is no longer the one to search by, and an answer still on its
+      // way for that can is ignored.
+      form._can = (form._can || 0) + 1;
+      form._snap = '';
       const shot = form.querySelector('.snap-preview');
       if (shot) {
         if (shot.src) URL.revokeObjectURL(shot.src);
@@ -3388,22 +3407,29 @@ Not quite beer|Hard Kombucha|kombucha
         shot.hidden = false;
       }
     }
+    const can = form._can;
+    // The web search is there from the start. The back and the picture search wait for the can's answer.
+    const offer = ready => {
+      if (!more) return;
+      more.hidden = false;
+      more.querySelector('.photo-btn').hidden = !ready;
+      more.querySelector('[data-act="lens"]').hidden = !ready || !form._snap;
+    };
+    if (front) offer(false);
     note.textContent = front ? 'Reading the can…' : 'Reading the back…';
-    let body = null;
+    let res, body = null;
     try {
       const blob = await shrinkPhoto(file, 1024, 0.82);
-      const res = await fetch(api({ read: 'label' }), { method: 'POST', headers: { 'content-type': 'image/jpeg' }, body: blob, cache: 'no-store' });
-      body = await res.json().catch(() => null);
+      ({ res, body } = await askBoard({ method: 'POST', headers: { 'content-type': 'image/jpeg' }, body: blob }, { read: 'label' }, LABEL_MS));
       if (body && !res.ok && !body.error) body.error = 'The label could not be read.';
     } catch (e) {
       body = null;
     }
-    if (!form.isConnected) return;
+    if (!form.isConnected || form._can !== can) return;
     body = body || { error: 'The label could not be read.' };
     // The picture search looks at the front of the can when there is one.
     if (body.snap && (front || !form._snap)) form._snap = body.snap;
-    const more = form.querySelector('.snap-more');
-    if (more) more.hidden = false;
+    offer(true);
     const field = n => form.querySelector(`input[name="${n}"]`);
     const blank = n => { const el = field(n); return !!el && !el.value.trim(); };
     const fill = (n, v, guess) => {
@@ -3427,8 +3453,11 @@ Not quite beer|Hard Kombucha|kombucha
     if (!rec && guessed.includes('name')) fromRecord();
     const words = { name: 'the name', brewery: 'the brewery', style: 'the style' };
     const parts = [];
-    if (!read && !from && !guessed.length) parts.push((body.error || 'Nothing new on that side.') + ' Snap the back, or search by picture.');
-    else {
+    if (!read && !from && !guessed.length) {
+      const why = body.error || 'Nothing new on that side.';
+      // With no picture on the board there is nothing to search by. Some answers already say to type it in.
+      parts.push(form._snap ? why + ' Snap the back, or search by picture.' : /type/i.test(why) ? why : why + ' Snap the can again, or type it in.');
+    } else {
       if (read) parts.push(front ? 'Read from the can.' : 'Read from the back.');
       if (from) parts.push('Filled from ' + from + '.');
       if (guessed.length) parts.push('A guess from the can’s look: ' + joinNames(guessed.map(n => words[n])) + '. Check it.');
