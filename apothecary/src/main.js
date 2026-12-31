@@ -28,6 +28,7 @@ const [
   suggestMod,
   resolveIllustrationMod,
   swatchesMod,
+  parchmentMeansMod,
   sheetLayoutMod,
   failureNoticeMod,
 ] = await Promise.all([
@@ -68,6 +69,8 @@ const [
   import("./util/resolve-illustration.js" + V),
   // The editor's preset colours, kept in data so the contrast check reads them.
   import("../data/swatches.js" + V),
+  // Each parchment's mean colour, which the renderer's ink floor reads.
+  import("../data/parchment-means.js" + V),
   // Paper sizes, label-stock presets, and the copy cap, for the saved-state
   // check below. render.js and editor.js load the same versioned address, so all
   // three share one instance.
@@ -89,7 +92,10 @@ const { exportPng } = exportPngMod;
 const { normalizeState } = migrateMod;
 const { SYMBOL_LABELS, SYMBOL_ALIASES } = symbolsMod;
 const { THEMES } = themesMod;
-const { PARCHMENT_TEXTURES } = texturesMod;
+// Each slot carries its mean colour, so render.js can find the colour behind
+// the label text without a second lookup (src/util/ink.js).
+const PARCHMENT_TEXTURES = texturesMod.PARCHMENT_TEXTURES.map(
+  t => ({ ...t, mean: parchmentMeansMod.PARCHMENT_MEANS[t.id] ?? null }));
 const { TEMPLATES, DEFAULT_TEMPLATE_ID, resolveSize } = templatesMod;
 const { autofitText } = autofitMod;
 const { printLabel } = printMod;

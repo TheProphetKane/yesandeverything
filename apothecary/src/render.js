@@ -36,6 +36,9 @@ const { escapeHtml: esc } = await import('./util/escape-html.js' + ESC_V);
 const {
   sheetLayout, pageForTemplate, pageRuleCss, inches,
 } = await import('./util/sheet-layout.js' + ESC_V);
+// The ink floor: a text colour that reads under 4.5 to 1 on the chosen
+// parchment is darkened in its own hue until it clears the bar.
+const { readableInk, labelBackground } = await import('./util/ink.js' + ESC_V);
 // The print-sheet builders (the print page preview and the hidden print
 // stage) live in their own module. render() passes it printCardHtml, so the
 // module never imports this file back. flushPrintStage is re-exported here,
@@ -244,6 +247,15 @@ function imageGlow(color) {
 function instanceColor(state, instance) {
   return (instance && instance.color) || state.accent;
 }
+// A text colour as drawn: darkened to the ink floor against the colour behind
+// the label (ctx.inkBg, set once per render). Dividers and the border keep the
+// colour as chosen, since they are not text.
+function ink(ctx, color) {
+  return ctx && ctx.inkBg ? readableInk(color, ctx.inkBg) : color;
+}
+function textColor(state, instance, ctx) {
+  return ink(ctx, instanceColor(state, instance));
+}
 function instanceGlow(instance) {
   return (instance && instance.glow) || null;
 }
@@ -311,7 +323,7 @@ export const ITEM_RENDERERS = {
     // a dark editor and gave 1.17 to 1 on parchment (measured 2026-09-23).
     // The label takes the theme's ink unless the shop chip in the layout
     // designer carries its own colour.
-    const color = (inst && inst.color) || ctx.theme.shopColor;
+    const color = ink(ctx, (inst && inst.color) || ctx.theme.shopColor);
     const glow  = instanceGlow(inst);
     const shadow = glow ? textGlow(glow) : ctx.theme.shopShadow;
     return `<div class="lbl-shop" data-autofit="shrink" style="color:${color}; text-shadow:${shadow}">${esc(s.shopName)}</div>`;
@@ -319,53 +331,53 @@ export const ITEM_RENDERERS = {
   'divider-top': (s, ctx, inst) => wavyDivider(instanceColor(s, inst)),
   'divider-bot': (s, ctx, inst) => wavyDivider(instanceColor(s, inst)),
   'herb-name':   (s, ctx, inst) => {
-    const color = instanceColor(s, inst);
+    const color = textColor(s, inst, ctx);
     const glow  = instanceGlow(inst);
     return `<div class="lbl-herb" data-autofit style="color:${color}${glow ? `;text-shadow:${textGlow(glow)}` : ''}">${esc(s.herbName)}</div>`;
   },
   latin: (s, ctx, inst) => {
-    const color = (inst && inst.color) || ctx.theme.latinColor;
+    const color = ink(ctx, (inst && inst.color) || ctx.theme.latinColor);
     const glow  = instanceGlow(inst);
     return `<div class="lbl-latin" style="color:${color}${glow ? `;text-shadow:${textGlow(glow)}` : ''}">${esc(s.latin)}</div>`;
   },
   props: (s, ctx, inst) => {
-    const color = instanceColor(s, inst);
+    const color = textColor(s, inst, ctx);
     const glow  = instanceGlow(inst);
     return `<div class="lbl-props" style="color:${color}${glow ? `;text-shadow:${textGlow(glow)}` : ''}">${esc(s.props)}</div>`;
   },
   description: (s, ctx, inst) => {
-    const color = (inst && inst.color) || ctx.theme.descColor;
+    const color = ink(ctx, (inst && inst.color) || ctx.theme.descColor);
     const glow  = instanceGlow(inst);
     return `<div class="lbl-desc" data-autofit="lines" data-lines="2" style="color:${color}${glow ? `;text-shadow:${textGlow(glow)}` : ''}">${esc(s.description)}</div>`;
   },
-  'rune-1': (s, ctx, inst) => runeItem(s.runes[0], instanceColor(s, inst), instanceGlow(inst)),
-  'rune-2': (s, ctx, inst) => runeItem(s.runes[1], instanceColor(s, inst), instanceGlow(inst)),
-  'rune-3': (s, ctx, inst) => runeItem(s.runes[2], instanceColor(s, inst), instanceGlow(inst)),
+  'rune-1': (s, ctx, inst) => runeItem(s.runes[0], textColor(s, inst, ctx), instanceGlow(inst)),
+  'rune-2': (s, ctx, inst) => runeItem(s.runes[1], textColor(s, inst, ctx), instanceGlow(inst)),
+  'rune-3': (s, ctx, inst) => runeItem(s.runes[2], textColor(s, inst, ctx), instanceGlow(inst)),
 
   // --- Back primitives (full-card styling with title + body) ---
   'back-name': (s, ctx, inst) => {
-    const color = instanceColor(s, inst);
+    const color = textColor(s, inst, ctx);
     const glow  = instanceGlow(inst);
     return `<div class="back-name" style="color:${color}${glow ? `;text-shadow:${textGlow(glow)}` : ''}">${esc(s.herbName)}</div>`;
   },
   'back-latin': (s, ctx, inst) => {
-    const color = (inst && inst.color) || ctx.theme.latinColor;
+    const color = ink(ctx, (inst && inst.color) || ctx.theme.latinColor);
     const glow  = instanceGlow(inst);
     return `<div class="back-latin" style="color:${color}${glow ? `;text-shadow:${textGlow(glow)}` : ''}">${esc(s.latin)}</div>`;
   },
   'back-divider': (s, ctx, inst) => backDividerSvg(instanceColor(s, inst)),
   'back-desc-full': (s, ctx, inst) => {
     const t = titleFor(s, 'back-desc-full');
-    const color = (inst && inst.color) || ctx.theme.descColor;
+    const color = ink(ctx, (inst && inst.color) || ctx.theme.descColor);
     const glow  = instanceGlow(inst);
-    if (t) return sectionCard(t, s.descFull, instanceColor(s, inst), color, glow, true);
+    if (t) return sectionCard(t, s.descFull, textColor(s, inst, ctx), color, glow, true);
     return `<div class="back-desc-full" data-give style="color:${color}${glow ? `;text-shadow:${textGlow(glow)}` : ''}">${esc(s.descFull)}</div>`;
   },
-  historic:  (s, ctx, inst) => sectionCard(titleFor(s, 'historic'),  s.historicUses, instanceColor(s, inst), ctx.theme.descColor, instanceGlow(inst), true),
-  notes:     (s, ctx, inst) => sectionCard(titleFor(s, 'notes'),     [s.compounds, s.cautions].filter(Boolean).join(' '), instanceColor(s, inst), ctx.theme.descColor, instanceGlow(inst)),
-  compounds: (s, ctx, inst) => sectionCard(titleFor(s, 'compounds'), s.compounds, instanceColor(s, inst), ctx.theme.descColor, instanceGlow(inst)),
-  cautions:  (s, ctx, inst) => sectionCard(titleFor(s, 'cautions'),  s.cautions,  instanceColor(s, inst), ctx.theme.descColor, instanceGlow(inst)),
-  pairings:  (s, ctx, inst) => sectionCard(titleFor(s, 'pairings'),  s.pairings,  instanceColor(s, inst), ctx.theme.descColor, instanceGlow(inst), true),
+  historic:  (s, ctx, inst) => sectionCard(titleFor(s, 'historic'),  s.historicUses, textColor(s, inst, ctx), ink(ctx, ctx.theme.descColor), instanceGlow(inst), true),
+  notes:     (s, ctx, inst) => sectionCard(titleFor(s, 'notes'),     [s.compounds, s.cautions].filter(Boolean).join(' '), textColor(s, inst, ctx), ink(ctx, ctx.theme.descColor), instanceGlow(inst)),
+  compounds: (s, ctx, inst) => sectionCard(titleFor(s, 'compounds'), s.compounds, textColor(s, inst, ctx), ink(ctx, ctx.theme.descColor), instanceGlow(inst)),
+  cautions:  (s, ctx, inst) => sectionCard(titleFor(s, 'cautions'),  s.cautions,  textColor(s, inst, ctx), ink(ctx, ctx.theme.descColor), instanceGlow(inst)),
+  pairings:  (s, ctx, inst) => sectionCard(titleFor(s, 'pairings'),  s.pairings,  textColor(s, inst, ctx), ink(ctx, ctx.theme.descColor), instanceGlow(inst), true),
 };
 
 // Migration aliases: old item keys still in saved state map to new ones at
@@ -389,8 +401,8 @@ function renderCustomItem(key, state, ctx, inst) {
   return sectionCard(
     item.title || '',
     item.body  || '',
-    instanceColor(state, inst),
-    ctx.theme.descColor,
+    textColor(state, inst, ctx),
+    ink(ctx, ctx.theme.descColor),
     instanceGlow(inst)
   );
 }
@@ -728,7 +740,8 @@ export function render(state, mounts, ctx) {
     return;
   }
   const theme = ctx.themes[tmpl.theme];
-  const fullCtx = { ...ctx, theme };
+  const slot = (ctx.parchmentTextures || []).find(t => t.id === state.parchmentTexture);
+  const fullCtx = { ...ctx, theme, inkBg: theme ? labelBackground(slot, theme.paperGradEnd) : null };
 
   const phys = ctx.resolveSize(tmpl, state.sizeId);
   const previewScale = previewScaleFor(phys.wIn, previewColumnWidth(mounts.preview));
