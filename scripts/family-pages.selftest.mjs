@@ -28,7 +28,7 @@ const start = html.lastIndexOf("<script>") + "<script>".length;
 const script = html.slice(start, html.indexOf("</script>", start)).trimEnd();
 if (!script.endsWith("})();")) throw new Error("the board's script no longer ends the way this test expects");
 const SCRIPT = script.slice(0, -"})();".length) + `
-  globalThis.gg = { UI, LOG, ROSTER, adopt, doVote, newPour, startEdit, saveEdit, saveLogEdit, loadLibrary, poll, renderLog, toggleBringBack, send, setFocus, checkBuild, dropAdmin, isAdmin, removeFromStash,
+  globalThis.gg = { UI, LOG, ROSTER, adopt, doVote, newPour, startEdit, saveEdit, saveLogEdit, loadLibrary, poll, renderLog, toggleBringBack, send, setFocus, checkBuild, dropAdmin, isAdmin, removeFromStash, addToStash, uploadPhoto,
     get S() { return S; }, get outbox() { return outbox; } };
 })();`;
 
@@ -1078,6 +1078,12 @@ const pick = async (page, name, value) => {
   check((await open(PAGE)).shown === "200 KEPT PAGE", "offline: no network did not open the kept page");
   net = async () => new Response("unavailable", { status: 503 });
   check((await open(PAGE)).shown === "200 KEPT PAGE", "offline: a 503 was shown in place of the kept page");
+  for (const status of [429, 408]) {
+    let asks = 0;
+    net = async () => { asks++; return new Response("too busy", { status }); };
+    const busy = await open(PAGE);
+    check(busy.shown === "200 KEPT PAGE" && asks === 1, `offline: a ${status} showed ${busy.shown} after ${asks} requests`);
+  }
   net = async () => new Response("gone", { status: 404 });
   check((await open(PAGE)).shown === "404 gone", "offline: a page that is gone was hidden by the kept one");
   let answer;
@@ -1088,6 +1094,20 @@ const pick = async (page, name, value) => {
   answer(new Response("LATE PAGE"));
   await slow.keep;
   check(cacheStore.get("./") === "LATE PAGE", "offline: a slow answer was not kept for the next opening");
+  // The button for a newer page waits for the network, and opens the kept page only when it fails.
+  net = () => new Promise(r => { answer = r; });
+  let newer = "nothing";
+  timers.length = 0;
+  handler({ request: { method: "GET", mode: "navigate", url: PAGE + "?fresh=1" }, respondWith: p => p.then(async r => { newer = await r.text(); }), waitUntil() {} });
+  await settle();
+  timers.forEach(t => t.fn());
+  await settle();
+  check(newer === "nothing", "offline: the button for a newer page opened the kept one after four seconds");
+  answer(new Response("LATE PAGE"));
+  await settle();
+  check(newer === "LATE PAGE", "offline: the button for a newer page showed " + newer);
+  net = async () => { throw new TypeError("offline"); };
+  check((await open(PAGE + "?fresh=1")).shown === "200 LATE PAGE", "offline: the button for a newer page opened nothing with no network");
   net = async () => new Response("PNG BYTES");
   check((await open(PAGE + "icon-512.png")).shown === "200 PNG BYTES", "offline: an icon did not open by its address");
   check(cacheStore.get("./") === "LATE PAGE", "offline: an icon opened by its address replaced the kept page");
@@ -1427,6 +1447,280 @@ for (const stalls of ["the post", "its answer", "the read before a late vote"]) 
     await done;
     check(!page.logBody.innerHTML.includes("Hop Goblin") && page.logBody.innerHTML.includes("Lake Fog Pils") && !asked.includes('#log-body [data-act="stash-remove"]'), "stash: with no form open, the log was not drawn again without the deleted entry");
   }
+}
+
+// The pour view covers the header, so its own card says when the phone is not connected.
+{
+  const server = makeBoard(night([pour("aaaa", 1)]));
+  const storage = new Map();
+  const page = await openPage(server, { storage });
+  const line = () => page.el("#now-sync").textContent;
+  page.gg.setFocus(true);
+  check(line() === "", "pour line: a connected board shows a line on the card: " + line());
+  page.online = false;
+  await page.vote("aaaa", "Nick", "up");
+  check(page.gg.outbox.length === 1 && line().startsWith("Not connected. Changes stay on this phone"), "pour line: a vote that never left this phone shows no word of it on the card: " + line());
+  await page.reconnect();
+  check(page.gg.outbox.length === 0 && line() === "", "pour line: the card still says it is not connected after it reconnects: " + line());
+  storage.set = () => { throw new Error("full"); };
+  page.online = false;
+  await page.vote("aaaa", "AJ", "up");
+  check(/Keep this page open/.test(line()), "pour line: with storage full the card does not say to keep the page open: " + line());
+  const card = html.slice(html.indexOf('id="now"'), html.indexOf('id="now-body"'));
+  check(card.includes('id="now-sync"') && /^\.now-sync \{ display: none; \}$/m.test(html) && /^#now\.focus \.now-sync \{ display: block;/m.test(html), "pour line: the line is not on the card, or does not show in the pour view alone");
+}
+
+// The television view hides the header, so it has a line of its own.
+{
+  const server = makeBoard(night([beer("aaaa", 1)]));
+  const page = await openPage(server, { search: "?tv" });
+  const line = () => page.el("#tv-sync").textContent;
+  check(line() === "", "television: a connected board shows a line: " + line());
+  page.online = false;
+  await page.gg.poll();
+  check(line() === "Not connected. These standings may be old.", "television: a lost connection is not shown: " + line());
+  page.online = true;
+  await page.gg.poll();
+  check(line() === "", "television: the line stays after the board answers: " + line());
+  const cold = await openPage(server, { search: "?tv", online: false });
+  const words = () => cold.el("#tv-now").innerHTML + cold.el("#tv-board").innerHTML;
+  check(/has not loaded/.test(words()) && !/starts soon|Pour 1 is next|first reveal lands/.test(words()), "television: a board never read is drawn as a night about to start: " + words());
+  check(cold.el("#tv-sync").textContent === "Not connected.", "television: with no board read the line says " + cold.el("#tv-sync").textContent);
+  cold.online = true;
+  await cold.gg.poll();
+  check(/Beer 1/.test(words()), "television: the board was not drawn once it was read");
+}
+
+// A phone that kept no board says so, and starts nothing on the empty one made up in its place.
+for (const kind of ["an empty board", "a beer in its coozie"]) {
+  const server = makeBoard(night(kind === "an empty board" ? [] : [pour("aaaa", 1, { votes: { Bill: "up" } })]));
+  const storage = new Map();
+  const page = await openPage(server, { storage, online: false });
+  const now = () => page.el("#now-body").innerHTML;
+  const unread = (p, when) => {
+    const body = p.el("#now-body").innerHTML;
+    check(/has not loaded/.test(body) && !body.includes("data-act"), `not read: ${when} the card offers a pull on a board nobody has read`);
+    check(["pours", "up", "side", "down", "pct"].every(k => p.el("#st-" + k).textContent === "--"), `not read: ${when} the counts read as real ones`);
+    check(/has not loaded/.test(p.el("#board-list").innerHTML), `not read: ${when} the standings read as empty`);
+  };
+  unread(page, "at the start");
+  page.gg.newPour();
+  page.events.click.forEach(fn => ["cycle-puller", "random-puller"].forEach(act => {
+    const b = element();
+    b.dataset = { act };
+    b.closest = sel => (sel === "[data-act]" ? b : null);
+    fn({ target: b });
+  }));
+  await settle();
+  check(page.gg.S.pours.length === 0 && page.gg.outbox.length === 0 && page.gg.S.nextPuller === beerFresh().nextPuller && page.toasts.filter(t => /has not loaded/.test(t)).length === 3, "not read: a pull or a puller was taken: " + JSON.stringify(page.gg.outbox));
+  // A list change still goes in the outbox, and never stores the made-up board.
+  page.gg.send({ op: "bringback", name: "Beer 1", brewery: "Maker", style: "", on: true });
+  await settle();
+  check(page.gg.outbox.length === 1 && !storage.has("goldens-guzzlers-board"), "not read: the made-up board was kept on the phone");
+  unread(await openPage(server, { storage, online: false }), "opened again");
+  await page.reconnect();
+  check(page.gg.outbox.length === 0 && storage.has("goldens-guzzlers-board"), "not read: the board was not kept once it was read");
+  check(kind === "an empty board" ? now().includes('data-act="new-pour"') && String(page.el("#st-pours").textContent) === "0" : now().includes('data-act="vote"') && page.gg.S.pours[0].votes.Bill === "up", `not read: ${kind} was not drawn once it was read`);
+}
+
+// A page with a clock that moves, and requests that can be left with no answer.
+const clockPage = async (server, opts = {}) => {
+  const timers = new Map(), beats = new Map();
+  let ids = 0;
+  const line = { stall: () => false };
+  const page = await openPage(server, { ...opts, tweak: ctx => {
+    if (opts.tweak) opts.tweak(ctx);
+    const real = ctx.fetch;
+    ctx.setTimeout = (fn, ms) => { timers.set(++ids, { fn, at: server.now + (ms || 0) }); return ids; };
+    ctx.clearTimeout = id => { timers.delete(id); };
+    ctx.setInterval = (fn, ms) => { beats.set(++ids, { fn, ms }); return ids; };
+    ctx.clearInterval = id => { beats.delete(id); };
+    ctx.fetch = (url, init = {}) => (line.stall(String(url), init)
+      ? new Promise((_, no) => { if (init.signal) init.signal.addEventListener("abort", () => no(new Error("aborted"))); })
+      : real(url, init));
+  } });
+  page.line = line;
+  page.beat = ms => { [...beats.values()].filter(b => b.ms === ms).forEach(b => b.fn()); };
+  page.pass = async ms => {
+    server.now += ms;
+    for (const [id, t] of [...timers]) if (t.at <= server.now) { timers.delete(id); t.fn(); }
+    await settle();
+  };
+  return page;
+};
+
+// The regular read is given up on too, and an old one that fails late says nothing about a board that
+// has answered since.
+{
+  const server = makeBoard(night([pour("aaaa", 1)]));
+  const page = await clockPage(server);
+  const state = () => page.el("#sync").dataset.state;
+  page.line.stall = () => true;
+  page.gg.poll();
+  await page.pass(19000);
+  check(state() === "live", "silent read: it was given up on too soon, and the line reads " + state());
+  await page.pass(2000);
+  check(state() === "offline", "silent read: it was never given up on, and the line reads " + state());
+  page.line.stall = () => false;
+  await page.gg.poll();
+  check(state() === "live", "silent read: the next answer left the line at " + state());
+  page.line.stall = () => true;
+  page.gg.poll();
+  await page.pass(5000);
+  page.line.stall = () => false;
+  await page.gg.poll();
+  await page.pass(16000);
+  check(state() === "live", "silent read: an old read that failed after a newer answer turned the line to " + state());
+}
+
+// A live connection that sends nothing back for two pings is let go and opened again.
+{
+  const server = makeBoard(night([pour("aaaa", 1)]));
+  const socks = [];
+  const page = await clockPage(server, { tweak: ctx => {
+    ctx.WebSocket = ctx.window.WebSocket = class {
+      constructor() { this.readyState = 0; this.sent = 0; this.closed = false; socks.push(this); }
+      send() { this.sent++; }
+      close() { this.closed = true; }
+    };
+  } });
+  const [first] = socks;
+  first.readyState = 1;
+  first.onopen();
+  await settle();
+  for (let i = 0; i < 4; i++) { page.beat(25000); first.onmessage({ data: "pong" }); }
+  check(first.sent === 4 && !first.closed, "live line: a connection that answers its pings was let go");
+  page.beat(25000);
+  page.beat(25000);
+  check(first.sent === 6 && !first.closed, "live line: a connection was let go before two pings went by");
+  page.beat(25000);
+  check(first.closed && socks.length === 1, "live line: a connection that stopped answering was kept");
+  await page.pass(31000);
+  check(socks.length === 2, "live line: no new connection was opened in its place");
+}
+
+// The beer log says when its lists have never loaded, and asks before a beer goes in the stash unseen.
+{
+  const stash = [{ id: "stash001", name: "Lake Fog Pils", brewery: "", style: "", who: "", at: 1 }];
+  const server = makeBoard(night([beer("aaaa", 1)]), { boards: {}, marks: { bringBack: {} }, stash, years: [2026], libRev: 0 });
+  const storage = new Map(), asked = [];
+  let down = true, say = false;
+  const tweak = ctx => {
+    const real = ctx.fetch;
+    ctx.window.confirm = q => { asked.push(q); return say; };
+    ctx.fetch = async (url, init) => (down && String(url).includes("view=library") ? { ok: false, status: 500, json: async () => ({ error: "down" }), text: async () => "" } : real(url, init));
+  };
+  const page = await openPage(server, { storage, tweak });
+  await page.gg.loadLibrary();
+  const log = p => p.logBody.innerHTML;
+  const show = (p, tab, q = "") => { p.gg.LOG.tab = tab; p.gg.LOG.q = q; p.gg.renderLog(); return log(p); };
+  const unread = p => {
+    for (const tab of ["stash", "banned", "back", "repeat"]) {
+      const text = show(p, tab);
+      check(/have not loaded yet/.test(text) && /<b>--<\/b>/.test(text) && !/No beers waiting|No beer is banned|<b>0<\/b>/.test(text), `lists: with nothing loaded the ${tab} list reads as empty`);
+    }
+    const text = show(p, "all", "Hop Goblin");
+    check(/have not loaded yet/.test(text) && !/Nobody has poured/.test(text) && text.includes('data-act="stash-open"'), "lists: with nothing loaded a search says nobody has poured it");
+  };
+  unread(page);
+  const form = { fields: { name: "Lake Fog Pils", brewery: "", style: "", provider: "" } };
+  page.gg.addToStash(form);
+  check(asked.length === 1 && /has not loaded/.test(asked[0]) && page.gg.outbox.length === 0, "lists: a beer went in the stash with no word that the stash was never read: " + asked);
+  // Said yes on a phone that is offline, the beer waits, and the made-up lists stay marked when kept.
+  say = true;
+  page.online = false;
+  page.gg.addToStash(form);
+  await settle();
+  check(page.gg.outbox.length === 1 && storage.has("goldens-guzzlers-library"), "lists: a phone that is offline cannot add to the stash");
+  storage.delete("goldens-guzzlers-outbox");
+  const again = await openPage(server, { storage, tweak });
+  unread(again);
+  down = false;
+  await again.gg.loadLibrary();
+  asked.length = 0;
+  say = false;
+  check(show(again, "stash").includes("Lake Fog Pils") && !/have not loaded/.test(log(again)) && /No beer is banned/.test(show(again, "banned")), "lists: the real lists were not drawn once they loaded");
+  again.gg.addToStash(form);
+  check(asked.length === 1 && /already has/.test(asked[0]), "lists: a second copy of a stashed beer was not asked about: " + asked);
+}
+{
+  // Lists that never answer are asked for again.
+  const server = makeBoard(night([beer("aaaa", 1)]));
+  const page = await clockPage(server);
+  let tries = 0;
+  page.line.stall = url => url.includes("view=library") && ++tries === 1;
+  page.gg.loadLibrary();
+  await page.pass(21000);
+  await page.gg.poll();
+  check(tries === 2, `lists: a read that never answered was asked for ${tries} times, not twice`);
+}
+
+// A photo on its way says so until the board answers or the limit runs out.
+{
+  const server = makeBoard(night([beer("aaaa", 1)]));
+  const page = await clockPage(server, { tweak: ctx => {
+    ctx.URL = class extends URL { static createObjectURL() { return "blob:x"; } static revokeObjectURL() {} };
+    ctx.Image = class { constructor() { this.naturalWidth = this.naturalHeight = 10; } set src(v) { queueMicrotask(() => this.onload()); } };
+    const make = ctx.document.createElement, real = ctx.fetch;
+    ctx.document.createElement = tag => (tag === "canvas" ? { getContext: () => ({ drawImage() {} }), toBlob: done => done(new Blob(["x"])) } : make(tag));
+    ctx.fetch = async (url, init = {}) => (String(url).includes("photo=") ? { ok: true, status: 200, json: async () => server.state() } : real(url, init));
+  } });
+  const shown = new Set();
+  const line = Object.assign(element(), { classList: { add: c => shown.add(c), remove: c => shown.delete(c) } });
+  page.find = sel => (sel === "#photo-wait" ? line : undefined);
+  const up = () => shown.has("show") && line.textContent === "Saving the photo…";
+  page.line.stall = url => url.includes("photo=");
+  const sent = page.gg.uploadPhoto("aaaa", {});
+  await settle();
+  check(up(), "photo: nothing says the photo is being saved");
+  await page.vote("aaaa", "Nick", "up");
+  await page.pass(50000);
+  check(up() && !page.toasts.some(t => /photo/i.test(t)), "photo: the line went away while the photo was still on its way");
+  await page.pass(11000);
+  await Promise.race([sent, settle()]);
+  check(!up() && /may not be saved/.test(page.toasts.at(-1) || ""), "photo: an upload with no answer ended with: " + page.toasts.at(-1));
+  page.line.stall = () => false;
+  await page.gg.uploadPhoto("aaaa", {});
+  check(!up() && page.toasts.at(-1) === "Photo saved.", "photo: an upload that landed ended with: " + page.toasts.at(-1));
+}
+
+// A pour being fixed keeps what was typed through a tap that draws the whole page again.
+{
+  const KEY = "goldens-guzzlers-admin";
+  const page = await treePage(makeBoard(night([beer("aaaa", 1), beer("bbbb", 2)])), { storage: new Map([[KEY, "1900000000000." + "a".repeat(64)]]) });
+  const taken = [];
+  page.document.querySelectorAll = sel => (sel === '#board-list .editor [data-act="remove"]'
+    ? page.el("#board-list").controls().filter(c => c.dataset.act === "remove" && c.closest(".editor")).map(c => ({ remove() { taken.push(c.dataset.pid); } })) : []);
+  await page.press('#board-list [data-act="toggle-row"][data-pid="aaaa"]');
+  await page.press('#board-list [data-act="edit"]');
+  const form = page.find("#board-list .editor");
+  await page.press('#now [data-act="new-pour"]');
+  check(form.isConnected && page.gg.S.pours.length === 3, "fix: pulling the next beer emptied the open fix");
+  page.gg.dropAdmin();
+  check(form.isConnected && !page.gg.isAdmin(), "fix: locking the admin emptied the open fix");
+  check(same(taken, ["aaaa"]), "fix: locking the admin left the delete button in the open fix");
+  await page.press('#board-list [data-act="cancel-edit"]');
+  check(!form.isConnected && !page.find("#board-list .editor") && /still in the coozie/.test(page.el("#board-list").innerHTML), "fix: closing it did not draw the standings again");
+}
+
+// A thumb changed with all six in and the beer still blind moves the awards with the counts.
+{
+  const page = await openPage(makeBoard(night([pour("aaaa", 1, { votes: thumbs("uuuuuu") })])));
+  check(!award(page, "Toughest Critic").includes("AJ"), "blind: the test's own start is wrong");
+  await page.vote("aaaa", "AJ", "down");
+  check(award(page, "Toughest Critic").includes("AJ") && award(page, "Toughest Critic").includes("1 thumbs down out of 1 votes"), "blind: a changed thumb left the awards on the old vote: " + award(page, "Toughest Critic"));
+  // Before all six are in, a thumb gives nothing away.
+  const early = await openPage(makeBoard(night([pour("aaaa", 1, { votes: thumbs("uuu---") })])));
+  const was = early.el("#awards-body").innerHTML;
+  await early.vote("aaaa", "Mike", "down");
+  check(early.el("#awards-body").innerHTML === was, "blind: a thumb showed in the awards before all six were in");
+}
+
+// The page takes `fresh` out of its own address and leaves the rest.
+{
+  const at = [];
+  await openPage(makeBoard(night([])), { search: "?board=test&fresh=5", tweak: ctx => { ctx.location.hash = ""; ctx.window.history = { replaceState: (a, b, url) => at.push(url) }; } });
+  check(same(at, ["/goldens-guzzlers/?board=test"]), "fresh: the page's address became " + JSON.stringify(at));
 }
 
 if (failed) { console.log(`family pages: ${failed} of ${checks} checks failed`); process.exit(1); }

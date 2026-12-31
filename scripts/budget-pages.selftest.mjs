@@ -8,6 +8,7 @@
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { runInNewContext } from "node:vm";
 import { PROJECTS } from "./registry.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -109,6 +110,59 @@ if (!/ aria-label="[^"]+"/.test(tagOf(launcher, "pw")) && !/<label\b[^>]* for="p
   fail(LAUNCHER, "the passphrase field has no label");
 for (const id of ["gate-err", "api-status"])
   if (!/ aria-live="polite"/.test(tagOf(launcher, id))) fail(LAUNCHER, `#${id} is not a live region`);
+
+// A browser can refuse this page the way to the local program, or hold the request while it asks.
+// The page's own script runs here against a stand-in document, and the test answers its requests.
+const settle = () => new Promise((done) => setImmediate(done));
+const openLauncher = () => {
+  const els = {}, requests = [], timers = [], opened = [];
+  for (const [, id] of launcher.matchAll(/ id="([^"]+)"/g)) {
+    const classes = new Set((/ class="([^"]*)"/.exec(tagOf(launcher, id)) || ["", ""])[1].split(" "));
+    const on = {};
+    els[id] = {
+      textContent: "", value: "", classList: { add: (c) => classes.add(c), remove: (c) => classes.delete(c) },
+      hidden: () => classes.has("hidden"), addEventListener: (name, fn) => { on[name] = fn; }, click: () => on.click && on.click(),
+    };
+  }
+  runInNewContext(launcher.slice(launcher.lastIndexOf("<script>") + 8, launcher.lastIndexOf("</script>")), {
+    document: { getElementById: (id) => els[id] || null }, window: { open: (url) => opened.push(url) },
+    sessionStorage: { getItem: () => "1", setItem() {} }, AbortController, TextEncoder,
+    setTimeout: (fn, ms) => timers.push({ fn, ms }), clearTimeout() {},
+    fetch: (url, { signal }) => new Promise((answer, refused) => {
+      signal.addEventListener("abort", () => refused(new Error("aborted")));
+      requests.push({ url, answer, refused });
+    }),
+  });
+  return { els, requests, timers, opened };
+};
+const downPanel = (flat(launcher).match(/<div id="api-down".*?<\/div>/) || [""])[0];
+if (!downPanel.includes("the browser may have blocked this page from reaching your computer"))
+  fail(LAUNCHER, "the unreachable panel does not say the browser may have blocked the page");
+if (!downPanel.includes("works only if the app is already running"))
+  fail(LAUNCHER, "the unreachable panel does not say when its launch button works");
+if (!downPanel.includes(' id="launch-anyway"')) fail(LAUNCHER, "the unreachable panel has no launch button");
+else {
+  const { els, requests, timers, opened } = openLauncher();
+  if (!/may ask for permission/.test(els["api-status-text"].textContent))
+    fail(LAUNCHER, "the page does not say, while it waits, that the browser may ask for permission");
+  if (timers[0].ms < 15000) fail(LAUNCHER, `the check gives up after ${timers[0].ms} milliseconds, too soon to answer a permission prompt`);
+  requests[0].refused(new TypeError("Failed to fetch"));
+  await settle();
+  if (els["api-down"].hidden() || !els["api-up"].hidden()) fail(LAUNCHER, "a refused request does not show the unreachable panel");
+  els["launch-anyway"].click();
+  if (opened.join() !== "http://localhost:5173") fail(LAUNCHER, "the unreachable panel's launch button does not open the app");
+
+  // A second check replaces one still waiting, and the first one's end must not cover its answer.
+  const again = openLauncher();
+  again.els.recheck.click();
+  again.requests[1].answer({ ok: true, json: async () => ({ version: "1.2.3" }) });
+  await settle();
+  again.timers[0].fn();
+  again.requests[0].refused(new Error("aborted"));
+  await settle();
+  if (again.els["api-up"].hidden() || !again.els["api-down"].hidden() || again.els["api-status-text"].textContent !== "api up v1.2.3")
+    fail(LAUNCHER, "an older check that ends late covers the answer of the newer one");
+}
 
 // The decision log is private, so a code from it means nothing to a reader of these two pages.
 for (const page of [SECURITY, LAUNCHER]) {

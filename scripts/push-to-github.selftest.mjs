@@ -22,7 +22,8 @@
 //      run stopped after its own staging left the whole tree staged;
 //  13. an edit to a tracked file with secret in its name needed an override, and that override let
 //      a key inside any staged file through too;
-//  14. no run took a message, so a release's commit said only how many files moved.
+//  14. no run took a message, so a release's commit said only how many files moved;
+//  15. the staged gate passed a webhook address on the service's older host name.
 
 import { spawnSync } from "node:child_process";
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -145,6 +146,15 @@ try {
     r.write("page.txt", "key sk-" + kind + "-" + "A1b2C3d4E5".repeat(4) + "\n");
     const out = r.push();
     check(out.status === 1 && r.remote() === before, `a new file holding an sk-${kind} key is refused`, out);
+  }
+
+  // A webhook address on either host name. The number alone is staged, with no token after it, so
+  // the staged gate is the only check that reads it: the whole-file scan asks for the token too.
+  for (const host of ["discord", "discordapp"]) {
+    const r = makeRepo("hook-address-" + host), before = r.remote();
+    r.write("page.txt", "post to https://" + host + ".com/api" + "/webhooks/" + "1234567890\n");
+    const out = r.push();
+    check(out.status === 1 && r.remote() === before && /content: page\.txt has an added line/.test(out.stdout), `a webhook address on ${host}.com is refused by the staged gate`, out);
   }
 
   // The shapes only the whole-file scan reads. The made-up values are put together here, so this

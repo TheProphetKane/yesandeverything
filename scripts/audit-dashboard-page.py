@@ -830,7 +830,8 @@ def dashboard_rows(cap, usage, statuses, constellation, backfill, reg, trend):
     mg = re.search(r"to done(\d+) left", bucket_txt)
     row("dashboard", "to done gates", mg.group(1) if mg else "?", gates)
     mf = re.search(r"found(\d+ open / \d+ closed(?: \+ \d+ audit)?)", bucket_txt)
-    row("dashboard", "found line", mf.group(1) if mf else "?", "%d open / %d closed + %d audit" % (open_sum, closed_sum, audit_sum))
+    # the page leaves the audit part out when it counts none
+    row("dashboard", "found line", mf.group(1) if mf else "?", "%d open / %d closed" % (open_sum, closed_sum) + (" + %d audit" % audit_sum if audit_sum else ""))
     backlog = 0
     for s in statuses.values():
         b = s.get("backlog")
@@ -983,6 +984,29 @@ def report_place(site, now):
     return "docs/DASHBOARD_AUDIT-%s.md" % day, "# Dashboard audit, %s" % at, "the live dashboard, the public status page and the homepage"
 
 
+def site_file(site, path):
+    """One file from the address the pages were captured at, or from the live site when the capture
+    names none. The pages read these files by relative path, so a page of a local copy shows the
+    local ones, and the server of that copy has to stay up until the comparison ends."""
+    return fetch((site or SITE).rstrip("/") + path)
+
+
+def site_files(site, held_trend, ids):
+    """The files the captured pages read from their own site: the rollup, the one-day usage file,
+    the backfill, the health history unless the capture holds it, and each project's card."""
+    constellation = site_file(site, "/status/data/constellation.json")
+    lean = site_file(site, "/dashboard/data/usage-today.json")
+    backfill = site_file(site, "/dashboard/data/backfill.json")
+    trend = json.loads(held_trend) if held_trend else site_file(site, "/dashboard/data/health-trend.json")
+    pages = {}
+    for pid in ids:
+        try:
+            pages[pid] = site_file(site, "/status/data/%s.json" % pid)
+        except Exception:
+            pages[pid] = None
+    return constellation, lean, backfill, trend, pages
+
+
 def main():
     cap = load(sys.argv[1] if len(sys.argv) > 1 else "scripts/.audit-capture.json")
     captured = datetime.strptime(cap["capturedAt"][:19], "%Y-%m-%dT%H:%M:%S").replace(tzinfo=timezone.utc)
@@ -1002,16 +1026,7 @@ def main():
     statuses = json.loads(feeds["statuses"]) if feeds.get("statuses") else fetch(WORKER + "/statuses.json")
     row("feed", "worker feeds held still through the dashboard capture", "yes" if feeds.get("usage") and feeds.get("statuses") else "no", "yes",
         note="when they moved three reads running, the page is judged against a later fetch")
-    constellation = fetch(SITE + "/status/data/constellation.json")
-    lean = fetch(SITE + "/dashboard/data/usage-today.json")
-    backfill = fetch(SITE + "/dashboard/data/backfill.json")
-    trend = json.loads(feeds["trend"]) if feeds.get("trend") else fetch(SITE + "/dashboard/data/health-trend.json")
-    pages = {}
-    for pid in list(statuses.keys()):
-        try:
-            pages[pid] = fetch(SITE + "/status/data/%s.json" % pid)
-        except Exception:
-            pages[pid] = None
+    constellation, lean, backfill, trend, pages = site_files(cap.get("site"), feeds.get("trend"), list(statuses))
 
     unchecked = feed_rows(usage, statuses, constellation, pages, feeds.get("local_usage"))
     today, open_actions = dashboard_rows(cap, usage, statuses, constellation, backfill, reg, trend)
@@ -1026,7 +1041,7 @@ def main():
         "sync-dashboard-data.yml writes it from each data sync")
     full = None
     if lean.get("day") != today:
-        full = fetch(SITE + "/dashboard/data/usage.json")
+        full = site_file(cap.get("site"), "/dashboard/data/usage.json")
         full_gen = stamp(full.get("generatedAt") or "")
         row("status page", "full usage file current", full.get("generatedAt"), "generated under 12 hours before the capture",
             bool(full_gen) and timedelta(0) <= captured - full_gen < timedelta(hours=12),

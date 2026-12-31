@@ -54,6 +54,10 @@ const notesKeyFor = (role) => {
 const NOTE_TEXT_MAX = 20000;   // one margin comment or quoted anchor, generous for anything typed by hand
 const NOTE_FIELD_MAX = 300;    // id, who, at, ed, kind: identifiers and stamps, never prose
 const NOTES_STORE_MAX = 4000;  // notes per key; oldest by "at" are dropped first past this
+// A chapter page posts its whole array, so the body has to hold a full store of ordinary notes:
+// 4,000 at about 320 characters each is near 1.3 million. At 512 * 1024 the body would have been
+// refused long before the count above was reached, with every later note left on its one device.
+const NOTES_BODY_MAX = 4 * 1024 * 1024;  // characters
 
 function isValidNote(n) {
   if (!n || typeof n !== "object" || Array.isArray(n)) return false;
@@ -84,6 +88,17 @@ async function readStored(env, key) {
   if (text === null || text === undefined) return null;
   try { return JSON.parse(text); } catch {
     console.error(`[gate] coiled-guardian: stored value at ${key} does not parse; refusing to overwrite it`);
+    throw new StoreUnavailable(key);
+  }
+}
+
+// Every write of the notes and the verdicts. A put that throws (the day's write allowance spent,
+// or one key written twice within a second) is the same outage as a get that throws, so it logs
+// the key and answers 503 with a time to try again. The sender keeps its copy until a post is
+// answered ok.
+async function putStored(env, key, value) {
+  try { await env.GATED_DOCS.put(key, JSON.stringify(value)); } catch (err) {
+    console.error(`[gate] coiled-guardian: write of ${key} failed: ${err && err.message}`);
     throw new StoreUnavailable(key);
   }
 }
@@ -477,13 +492,13 @@ const handlers = {
           const folded = foldOnto(before.verdicts);
           const after = await readVerdicts(env);
           if (after.v !== before.v) continue;
-          await env.GATED_DOCS.put(VERDICTS_KEY, JSON.stringify({ v: after.v + 1, verdicts: folded }));
+          await putStored(env, VERDICTS_KEY, { v: after.v + 1, verdicts: folded });
           result = folded;
         }
         if (!result) {
           const before = await readVerdicts(env);
           result = foldOnto(before.verdicts);
-          await env.GATED_DOCS.put(VERDICTS_KEY, JSON.stringify({ v: before.v + 1, verdicts: result }));
+          await putStored(env, VERDICTS_KEY, { v: before.v + 1, verdicts: result });
         }
         return html(JSON.stringify({ ok: true, count: Object.keys(result).length }), 200, jsonHeaders);
       }
@@ -514,11 +529,19 @@ const handlers = {
       }
       if (request.method === "POST") {
         const text = await request.text();
-        if (text.length > 512 * 1024) return html('{"error":"too large"}', 413, jsonHeaders);
+        if (text.length > NOTES_BODY_MAX) return html('{"error":"too large"}', 413, jsonHeaders);
         let notes;
         try { notes = JSON.parse(text); } catch { notes = null; }
         if (!Array.isArray(notes)) return html('{"error":"expected an array"}', 400, jsonHeaders);
-        notes = notes.filter(notTheAuthors).filter(isValidNote);
+        notes = notes.filter(notTheAuthors);
+        // A note dropped for its shape or its length is named in the answer, so a page can tell
+        // that it was not saved. One dropped as the author's is not named. The log gets the count
+        // alone, and an id that is itself misshapen is counted there and not sent back.
+        const bad = notes.filter((n) => !isValidNote(n));
+        const refused = bad.map((n) => n && n.id)
+          .filter((id) => typeof id === "string" && id && id.length <= NOTE_FIELD_MAX);
+        if (bad.length) console.warn(`[gate] coiled-guardian: ${bad.length} misshapen or over-long note(s) refused`);
+        notes = notes.filter(isValidNote);
 
         // Merge, never overwrite (2026-08-29, the night a refresh appeared to eat
         // annotations). A client posts its whole array, but another device or the
@@ -586,7 +609,7 @@ const handlers = {
           const after = await readNotesStore(env, notesKey);
           if (after.v !== before.v) continue;   // something else wrote between our two reads; retry
           const nextV = after.v + 1;
-          await env.GATED_DOCS.put(notesKey, JSON.stringify({ v: nextV, notes: merged }));
+          await putStored(env, notesKey, { v: nextV, notes: merged });
           result = merged;
         }
         if (!result) {
@@ -595,9 +618,9 @@ const handlers = {
           // one case left where two truly simultaneous writes can still interleave.
           const before = await readNotesStore(env, notesKey);
           result = mergeOnto(before.notes);
-          await env.GATED_DOCS.put(notesKey, JSON.stringify({ v: before.v + 1, notes: result }));
+          await putStored(env, notesKey, { v: before.v + 1, notes: result });
         }
-        return html(JSON.stringify({ ok: true, count: result.length }), 200, jsonHeaders);
+        return html(JSON.stringify({ ok: true, count: result.length, refused }), 200, jsonHeaders);
       }
       return html("Method Not Allowed", 405, docHeaders());
     }

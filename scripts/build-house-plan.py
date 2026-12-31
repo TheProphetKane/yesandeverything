@@ -284,7 +284,10 @@ input.done-box { width: 1.15rem; height: 1.15rem; accent-color: var(--pass); cur
 .list-done { display: inline-flex; align-items: center; justify-content: center; min-width: 24px; min-height: 24px; vertical-align: middle; margin-right: 0.5rem; cursor: pointer; }
 .who-bar { color: var(--muted); font-size: 0.9rem; }
 button.linkish { font: inherit; background: none; border: 0; padding: 0; color: var(--sea); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
-.plan-note { position: fixed; left: 50%; bottom: 1rem; transform: translateX(-50%); width: min(92vw, 640px); background: var(--rose-soft); color: var(--ink); border: 1px solid var(--rose); border-radius: 10px; padding: 0.6rem 0.9rem; z-index: 5; max-width: none; }
+.plan-foot { position: fixed; left: 50%; bottom: 1rem; transform: translateX(-50%); width: min(92vw, 640px); z-index: 5; display: grid; gap: 0.5rem; }
+.plan-note, .plan-saving { color: var(--ink); border-radius: 10px; padding: 0.6rem 0.9rem; max-width: none; }
+.plan-note { background: var(--rose-soft); border: 1px solid var(--rose); white-space: pre-line; max-height: 40vh; overflow-y: auto; }
+.plan-saving { background: var(--raise); border: 1px solid var(--line); }
 details.changes { color: var(--muted); }
 details.changes summary { cursor: pointer; color: var(--ink); }
 details.changes ol { margin: 0.6rem 0 0; padding-left: 1.2rem; display: grid; gap: 0.25rem; font-size: 0.9rem; }
@@ -394,6 +397,7 @@ PLAN_SCRIPT = r"""
   const NAME = 'house-search-name';
   const LABEL = { need: 'Needed', want: 'Wanted', fail: 'When it fails' };
   const note = document.getElementById('plan-note');
+  const saving = document.getElementById('plan-saving');
   const whoBar = document.getElementById('who-bar');
   const logEl = document.getElementById('plan-log');
   const rows = [...document.querySelectorAll('tr[data-job]')];
@@ -421,13 +425,14 @@ PLAN_SCRIPT = r"""
     try { return n.length <= 40 && new RegExp("^\\p{L}[\\p{L} '.-]*$", 'u').test(n) ? n : ''; }
     catch (err) { return n.length <= 40 && /^[A-Za-z][A-Za-z '.-]*$/.test(n) ? n : ''; }
   }
-  // Each message has an owner, so one job's save cannot clear another's failure. The newest one
-  // shows, and the failed read shows only when nothing else is standing.
-  function warn(owner, msg) {
+  // Each message has an owner, so one job's save cannot clear another's failure. Every one shows on its
+  // own line, and the failed read shows only when nothing else is standing. A message about a change
+  // keeps that change, so take() can drop it once the shared plan holds the value it asked for.
+  function warn(owner, msg, about) {
     notes.delete(owner);
-    if (msg) notes.set(owner, msg);
+    if (msg) notes.set(owner, { msg, about });
     if (!note) return;
-    const text = [...notes].filter(([k]) => k !== 'load').map(([, m]) => m).pop() || notes.get('load') || '';
+    const text = [...notes].filter(([k]) => k !== 'load').map(([, n]) => n.msg).join('\n') || (notes.get('load') || {}).msg || '';
     if (note.textContent !== text) note.textContent = text;
     note.hidden = !text;
   }
@@ -542,6 +547,15 @@ PLAN_SCRIPT = r"""
     state = Object.assign({}, saved);
     waiting.forEach(w => { state[w.id] = Object.assign({}, state[w.id], { [w.field]: w.value }); });
     render();
+    // A change is drawn before it is stored, so the page says which ones are still on their way.
+    if (!saving) return;
+    const n = waiting.length;
+    saving.textContent = n ? 'Saving ' + n + (n === 1 ? ' change' : ' changes') + '. Keep this page open.' : '';
+    saving.hidden = !n;
+  }
+  function savedValue(id, field) {
+    const kept = saved[id] || {};
+    return field === 'done' ? !!kept.done : kept.mark || base[id];
   }
   function take(j) {
     if (!j || !j.jobs || typeof j.jobs !== 'object') throw new Error('The answer was not the saved plan.');
@@ -549,17 +563,18 @@ PLAN_SCRIPT = r"""
     if (Array.isArray(j.log)) log = j.log;
     showLog();
     warn('load', '');
+    clearTimeout(retry);
+    wait = RETRY;
+    [...notes].forEach(([k, { about }]) => { if (about && savedValue(about.id, about.field) === about.value) warn(k, ''); });
   }
-  // Each request gets twenty seconds for its whole answer, body included. A save cut off there may still
-  // have landed, so its message says so and the shared state is read again.
+  // Each request gets twenty seconds for its whole answer, body included. It fails when that runs out, when
+  // the line drops, or when the body cannot be read.
   const LIMIT = 20000;
-  const LATE = 'No answer came, so that change may not have saved. Check it, and tap again if it did not.';
   function ask(opts) {
     const cut = new AbortController();
     const limit = setTimeout(() => cut.abort(), LIMIT);
     return fetch(API, Object.assign({ signal: cut.signal }, opts))
-      .then(r => r.json().catch(err => { if (cut.signal.aborted) throw err; return {}; }).then(j => ({ ok: r.ok, j })))
-      .catch(err => { throw cut.signal.aborted ? Object.assign(new Error(LATE), { late: true }) : err; })
+      .then(r => r.json().then(j => ({ ok: r.ok, j })))
       .finally(() => clearTimeout(limit));
   }
   let unsure = false;
@@ -568,31 +583,47 @@ PLAN_SCRIPT = r"""
     if (!who) { render(); return; }
     const mine = { id, field, value }, owner = id + ' ' + field;
     const settle = () => { waiting = waiting.filter(w => w !== mine); draw(); };
+    const what = byId[id].dataset.name + (field === 'done' ? ' (Done)' : ' (Needed or Wanted)');
     newest = ++turns;
-    // No message names its job, so one left from an earlier tap would read as being about this one.
-    if (!waiting.length) [...notes.keys()].filter(k => k !== 'load').forEach(k => warn(k, ''));
+    warn(owner, '');
     waiting.push(mine);
     draw();
     const body = JSON.stringify({ job: id, field, value, name: who, set: Date.now() });
     queue = queue.then(() => ask({ method: 'POST', headers: { 'content-type': 'application/json' }, body })
       .then(({ ok, j }) => {
-        if (!ok) throw new Error(j.error || 'The save was refused.');
+        if (!ok && j && typeof j.error === 'string' && j.error) {
+          settle();
+          warn(owner, 'Not saved: ' + what + '. ' + j.error + ' Try it again.', mine);
+          return;
+        }
+        if (!ok) throw new Error('The save was refused without a reason.');
         take(j);
         settle();
         // A stale answer means the Worker kept a change stamped later than this one.
-        const kept = saved[id] || {};
-        const now = field === 'done' ? !!kept.done : kept.mark || base[id];
-        warn(owner, j.stale && now !== value ? 'Somebody changed that job more recently. Check it and tap again.' : '');
+        warn(owner, j.stale && savedValue(id, field) !== value ? 'Somebody changed ' + what + ' more recently. Check it and tap again.' : '', mine);
       })
-      .catch(err => {
-        if (err.late) unsure = true;
+      .catch(() => {
+        // Only a refusal in the Worker's own words says the change was not stored. After any other failure
+        // it may have been, so the message says so and the shared state is read again.
+        unsure = true;
         settle();
-        warn(owner, err.late ? err.message : 'Not saved: ' + err.message + ' Try it again.');
+        warn(owner, 'No answer came for ' + what + ', so that change may not have saved. Check it, and tap again if it did not.', mine);
       })
       .then(() => { if (unsure && !waiting.length) { unsure = false; load(); } }));
   }
+  // While a failed read's message stands and the page is in view, it reads again by itself: after thirty
+  // seconds, then after twice as long each time, up to five minutes. There is never more than one timer.
+  const RETRY = 30000, RETRY_MOST = 300000;
+  let retry = 0, wait = RETRY, loaded = false;
+  function again() {
+    clearTimeout(retry);
+    if (document.visibilityState !== 'visible') return;
+    retry = setTimeout(load, wait);
+  }
   function load() {
-    if (waiting.length) return;
+    clearTimeout(retry);
+    // The answer to the change on its way carries the whole plan and drops this timer.
+    if (waiting.length) { again(); return; }
     const turn = ++turns;
     // The Worker names who made each change only to a reader whose own name is already in the log.
     ask({ cache: 'no-store', headers: name ? { 'x-viewer-name': encodeURIComponent(name) } : {} })
@@ -601,6 +632,7 @@ PLAN_SCRIPT = r"""
         if (turn < newest) return;
         take(j);
         newest = turn;
+        loaded = true;
         draw();
         document.querySelectorAll('.controls, .list-done, #who-bar, #plan-progress, details.changes')
           .forEach(el => { el.hidden = false; });
@@ -609,8 +641,10 @@ PLAN_SCRIPT = r"""
         // With no shared state yet the page stays the plan as written, with no controls.
         if (turn < newest) return;
         newest = turn;
-        warn('load', 'The saved changes did not load, so finished jobs may show as open.');
-      });
+        warn('load', 'The saved changes did not load, so finished jobs may show as open.'
+          + (loaded ? '' : ' The Done boxes and switches will show when they do, and this page keeps trying.'));
+      })
+      .then(() => { if (notes.has('load')) { again(); wait = Math.min(wait * 2, RETRY_MOST); } });
   }
   // The jobs and prices are written into the page, so an open plan keeps the ones it loaded. It compares
   // its own build mark with the one the site serves now and offers the newer page, never reloading by
@@ -652,11 +686,17 @@ PLAN_SCRIPT = r"""
   if (typeof fetch === 'function') {
     load();
     document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState !== 'visible') return;
+      if (document.visibilityState !== 'visible') { clearTimeout(retry); return; }
       load();
       checkBuild();
     });
     window.addEventListener('online', () => load());
+    // A change not yet answered lives in this page alone, so leaving asks first.
+    window.addEventListener('beforeunload', e => {
+      if (!waiting.length) return;
+      e.preventDefault();
+      e.returnValue = '';
+    });
   }
 })();
 """
@@ -1095,7 +1135,8 @@ def glance(need, want, fails):
             f'<p class="glance-note" id="plan-progress" hidden></p>'
             f'<p class="who-bar" id="who-bar" hidden>Every job has a Done box and a switch between Needed and Wanted. '
             f'A change saves for everyone who opens the page.</p>'
-            f'<p class="plan-note" id="plan-note" role="status" hidden></p>')
+            f'<div class="plan-foot"><p class="plan-saving" id="plan-saving" role="status" hidden></p>'
+            f'<p class="plan-note" id="plan-note" role="status" hidden></p></div>')
 
 
 def summary(jobs, need, want):

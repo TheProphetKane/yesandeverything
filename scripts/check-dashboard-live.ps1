@@ -26,7 +26,9 @@
 #   4. statuses.json is reachable, parses, and holds exactly the cards data/projects.json calls
 #      public: every id without usageOnly, and no other name. A card whose lastReleaseAt is older
 #      than the one the site itself serves fails too, once that release is more than -MaxAgeHours
-#      old. The feed carries no stamp of its own, so one that froze with no release since is not seen
+#      old, or once the card also lacks the release origin/main already named -MaxAgeHours ago, so
+#      a project that releases again and again cannot hide a frozen feed. The feed carries no stamp
+#      of its own, so one that froze is not seen until a release it lacks is that old
 #   5. the weekly rollup (constellation.json, Pages-served) is reachable and younger
 #      than -MaxRollupAgeDays, because the band's health score and verdict come from
 #      it and nothing else; its open and closed counts the page recounts live from
@@ -148,6 +150,45 @@ if ($statuses) {
     catch { $fail += "the site's own status card for $($p.id) is unreachable: $($_.Exception.Message)" }
   }
 }
+# The release each public card named -MaxAgeHours ago, read from the last commit on origin/main that old.
+# The sync check below fetches again and reports a fetch that fails, so here one only leaves a note.
+$olderStamps = @{}
+if ($siteCards.Count -gt 0) {
+  $olderFetched = $false
+  try {
+    & git -C (Split-Path $PSScriptRoot -Parent) fetch --quiet origin | Out-Null
+    $olderFetched = ($LASTEXITCODE -eq 0)
+  } catch { }
+  if (-not $olderFetched) { $note += "git fetch origin failed, so the older status cards come from the last successful fetch" }
+}
+# scripts/check-dashboard-live.selftest.mjs runs the lines between the two markers alone.
+# block:older:begin
+if ($siteCards.Count -gt 0) {
+  $olderRepo = Split-Path $PSScriptRoot -Parent
+  $olderCut = [DateTimeOffset]::UtcNow.AddHours(-$MaxAgeHours).ToString("yyyy-MM-ddTHH:mm:ssZ", [Globalization.CultureInfo]::InvariantCulture)
+  $olderCommit = (& git -C $olderRepo rev-list -1 "--before=$olderCut" origin/main | Out-String).Trim()
+  if ($LASTEXITCODE -ne 0 -or -not $olderCommit) {
+    $fail += "no commit on origin/main from before $olderCut could be read, so a status feed that froze between releases may pass"
+  } else {
+    foreach ($id in @($siteCards.Keys | Sort-Object)) {
+      $olderPath = "status/data/$id.json"
+      $olderHas = (& git -C $olderRepo ls-tree --name-only $olderCommit -- $olderPath | Out-String).Trim()
+      if ($LASTEXITCODE -eq 0 -and -not $olderHas) {
+        $note += "the $id card is newer than $olderCut, so it has no older release to compare"
+        continue
+      }
+      $olderAt = [DateTimeOffset]::MinValue
+      $olderCard = $null
+      try { $olderCard = (& git -C $olderRepo show "${olderCommit}:$olderPath" | Out-String) | ConvertFrom-Json } catch { }
+      if ($olderCard -and [DateTimeOffset]::TryParse([string]$olderCard.lastReleaseAt, [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::None, [ref]$olderAt)) {
+        $olderStamps[$id] = $olderAt
+      } else {
+        $fail += "the $id card in commit $($olderCommit.Substring(0, 8)) has no readable lastReleaseAt, so a feed that froze between its releases may pass"
+      }
+    }
+  }
+}
+# block:older:end
 # Until 2026-12-27 this counted names, so a dropped card, a frozen feed, and a stray private card
 # all passed. scripts/check-dashboard-live.selftest.mjs runs the lines between the two markers alone.
 # block:statuses:begin
@@ -172,11 +213,17 @@ if ($statuses -and $registry) {
       $noStyle = [Globalization.DateTimeStyles]::None
       if (-not [DateTimeOffset]::TryParse([string]$siteCards[$id].lastReleaseAt, $inv, $noStyle, [ref]$siteAt)) { continue }
       $cardAgeH = ([DateTimeOffset]::UtcNow - $siteAt).TotalHours
-      if ($cardAgeH -le $MaxAgeHours) { continue }
+      # A release minutes old may still wait for the next upload. One the site named that long ago may not.
+      $olderAt = $olderStamps[$id]
+      if ($cardAgeH -le $MaxAgeHours -and -not $olderAt) { continue }
       if (-not [DateTimeOffset]::TryParse([string]$statuses.$id.lastReleaseAt, $inv, $noStyle, [ref]$liveAt)) {
         $fail += "the $id card in statuses.json has no readable lastReleaseAt, and the site's own copy has one"
-      } elseif ($liveAt -lt $siteAt) {
+      } elseif ($liveAt -ge $siteAt) {
+        continue
+      } elseif ($cardAgeH -gt $MaxAgeHours) {
         $fail += ("the {0} card in statuses.json is old: it names the release of {1:yyyy-MM-dd HH:mm}Z, and the site's own copy names one of {2:yyyy-MM-dd HH:mm}Z, {3:N1}h ago (limit {4}h)" -f $id, $liveAt.UtcDateTime, $siteAt.UtcDateTime, $cardAgeH, $MaxAgeHours)
+      } elseif ($liveAt -lt $olderAt) {
+        $fail += ("the {0} card in statuses.json is old: it names the release of {1:yyyy-MM-dd HH:mm}Z, and the site's own copy already named one of {2:yyyy-MM-dd HH:mm}Z more than {3}h ago" -f $id, $liveAt.UtcDateTime, $olderAt.UtcDateTime, $MaxAgeHours)
       }
     }
   }

@@ -770,7 +770,6 @@
   function refresh() {
     var turn = ++asked;
     var leanMissed = false;
-    $("error-banner").style.display = "none";
     var grid = $("grid");
 
     // The lean file first. The full usage.json is 590 KB and growing, sent
@@ -836,7 +835,8 @@
         $("error-banner").textContent = "Refresh failed: " + missed.join(", ") + " did not arrive. The last good answer stays up where there is one.";
         $("error-banner").style.display = "block";
       } else {
-        // an older refresh cut off while this one waited may have put its banner up
+        // The banner of an earlier miss stands until here, because the old cards it speaks for do
+        // too. An older refresh cut off while this one waited may also have put one up.
         $("error-banner").style.display = "none";
         $("last-refreshed").textContent = "refreshed " + new Date().toLocaleTimeString();
       }

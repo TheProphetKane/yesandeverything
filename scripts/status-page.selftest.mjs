@@ -494,6 +494,18 @@ await group("a stalled refresh is cut off while a newer one still waits", async 
   check(p.banner() === "", "and takes the older one's banner down (" + p.banner() + ")");
 });
 
+await group("the banner of a miss while the next refresh waits", async () => {
+  const p = await makePage();
+  p.files.Gnosis = 503;
+  await p.refresh();
+  check(/Gnosis\.json/.test(p.banner()), "the miss puts the banner up (" + p.banner() + ")");
+  p.files.Gnosis = "waits";
+  await p.refresh();
+  check(/Gnosis\.json/.test(p.banner()), "it still names the file while the next answer is awaited (" + p.banner() + ")");
+  await p.release();
+  check(p.banner() === "", "a complete refresh takes it down (" + p.banner() + ")");
+});
+
 const newerBlock = (page, name) => {
   const start = page.indexOf("(newer-build:start)"), end = page.indexOf("/* (newer-build:end) */");
   if (!(start > 0 && end > start)) throw new Error("the newer-build block's two markers are not in " + name);

@@ -189,7 +189,9 @@
         <button id="launch">launch budget &rarr;</button>
       </div>
       <div id="api-down" class="hidden">
-        <p style="color: var(--fg-2); font-size: 13px; margin: 0 0 12px;">The api is not reachable on <code>localhost:8787</code>. Either it is not running yet, or it is bound to a different port.</p>
+        <p style="color: var(--fg-2); font-size: 13px; margin: 0 0 12px;">The api is not reachable on <code>localhost:8787</code>. It may not be running yet, it may be bound to a different port, or the browser may have blocked this page from reaching your computer.</p>
+        <p style="color: var(--fg-2); font-size: 13px; margin: 0 0 12px;">If the browser blocked it, open the browser's settings for this site, allow it to reach your computer or local network, then click recheck. The button below skips the check, and it works only if the app is already running.</p>
+        <button id="launch-anyway" style="margin: 0 0 16px;">launch budget anyway &rarr;</button>
         <p style="color: var(--fg-2); font-size: 13px; margin: 0 0 8px;"><strong style="color: var(--fg-1);">Quickest path:</strong> double-click <code>scripts\yab.cmd</code> from the install directory. That boots both the api and the web app and opens the browser.</p>
         <p style="color: var(--fg-2); font-size: 13px; margin: 12px 0 8px;"><strong style="color: var(--fg-1);">From scratch:</strong></p>
         <ol style="color: var(--fg-2); font-size: 13px;">
@@ -231,7 +233,9 @@
   var upEl = document.getElementById("api-up");
   var downEl = document.getElementById("api-down");
   var launchEl = document.getElementById("launch");
+  var launchAnywayEl = document.getElementById("launch-anyway");
   var recheckEl = document.getElementById("recheck");
+  var probe = null; // the check under way, so a newer one can replace it
 
   function showApp() {
     gateEl.classList.add("hidden");
@@ -268,15 +272,17 @@
     }
   } catch (e) { /* noop */ }
 
-  // Probe the local api. Use a short timeout so a wedged port returns "down"
-  // instead of spinning forever. The api exposes GET / as a JSON health check.
+  // Probe the local api. The browser can hold the request while it asks for
+  // permission to reach this computer, so the limit leaves time to answer. A
+  // wedged port still returns "down". The api exposes GET / as a JSON health check.
   function probeApi() {
-    setStatus("checking", "checking " + API_BASE + " ...");
+    setStatus("checking", "checking " + API_BASE + " ... the browser may ask for permission");
     upEl.classList.add("hidden");
     downEl.classList.add("hidden");
 
-    var ctrl = new AbortController();
-    var to = setTimeout(function () { ctrl.abort(); }, 2500);
+    if (probe) probe.abort();
+    var ctrl = probe = new AbortController();
+    var to = setTimeout(function () { ctrl.abort(); }, 15000);
 
     fetch(API_BASE + "/", { signal: ctrl.signal, cache: "no-store" })
       .then(function (r) {
@@ -285,12 +291,14 @@
         return r.json();
       })
       .then(function (j) {
+        if (ctrl !== probe) return;
         var ver = (j && j.version) ? " v" + j.version : "";
         setStatus("ok", "api up" + ver);
         upEl.classList.remove("hidden");
       })
       .catch(function () {
         clearTimeout(to);
+        if (ctrl !== probe) return;
         setStatus("down", "api unreachable on " + API_BASE);
         downEl.classList.remove("hidden");
       });
@@ -301,9 +309,11 @@
     statusText.textContent = text;
   }
 
-  launchEl.addEventListener("click", function () {
+  function launch() {
     window.open(WEB_BASE, "_blank", "noopener");
-  });
+  }
+  launchEl.addEventListener("click", launch);
+  launchAnywayEl.addEventListener("click", launch);
 
   recheckEl.addEventListener("click", probeApi);
 })();

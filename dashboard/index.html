@@ -293,8 +293,7 @@
      longest one is a pixel wider than its tile's content box, and it was whole there before. */
   .total.cost .num { color: var(--accent-hot); text-shadow: 0 0 14px var(--accent-glow); }
   .total.today .num { color: var(--cyan-hot); text-shadow: 0 0 14px var(--cyan-glow); }
-  .total .num .up { color: var(--ok); font-size: 14px; }
-  .total .num .dn { color: var(--bad); font-size: 14px; }
+  .total .num .arrow { font-size: 14px; }
 
   .layout { display: grid; grid-template-columns: 340px 52px 1fr 52px; gap: 10px; align-items: stretch; margin-bottom: 4px; }
   @media (max-width: 1280px) { .layout { grid-template-columns: 1fr; } .navarrow { display: none; } }
@@ -446,6 +445,9 @@
   .daytable th, .daytable td { padding: 3px 4px; text-align: right; border-bottom: 1px solid var(--ink-3); }
   .daytable th:first-child { text-align: left; }
   .flow .side-label { position: absolute; left: 8px; font-size: 10px; letter-spacing: 1.5px; text-transform: uppercase; pointer-events: none; z-index: 2; }
+  /* A title opens only on an element the pointer can reach. The listener for the day's tooltip is
+     on the whole chart, so that tooltip still follows a pointer that crosses a label. */
+  .flow .side-label[title] { pointer-events: auto; cursor: help; }
   .flow .side-label.in { top: 4px; color: var(--cyan); opacity: 0.85; }
   /* "out" moved up to share the top with "in" (2026-08-01); stacked directly under it. */
   .flow .side-label.out { top: 17px; color: var(--accent); opacity: 0.85; }
@@ -635,8 +637,6 @@
   .bigstat.cyan .bnum { color: var(--cyan-hot); text-shadow: 0 0 22px var(--cyan-glow); }
   .bigstat.mag .bnum { color: var(--accent-hot); text-shadow: 0 0 22px var(--accent-glow); }
   .bigstat .bnum .unit { font-size: 14px; color: var(--fg-2); font-weight: 400; margin-left: 6px; }
-  .bigstat .bnum .up { color: var(--ok); }
-  .bigstat .bnum .dn { color: var(--bad); }
   .bigstat svg.sline { display: block; width: 100%; height: 44px; margin-top: 6px; }
   .sline path.sl { fill: none; stroke-width: 1.8; stroke-dasharray: 1; stroke-dashoffset: 1; animation: drawIn 1.2s var(--ease-out-quart) forwards; }
   .meterrow { display: flex; align-items: center; gap: 10px; font-size: 12.5px; color: var(--fg-1); margin-top: 7px; }
@@ -1258,7 +1258,7 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
   var TIPS = {
     tokensToday: "all prompts and replies burned today; projects with private daily figures are not counted",
     costToday: "today's tokens at published API rates; projects with private daily figures are not counted",
-    vsYesterday: "today vs yesterday, token totals",
+    vsYesterday: "today so far against the whole of yesterday, token totals",
     allTime: "every token since logging began",
     allTimeCost: "history priced at collection-time rates",
     burnRate: "average estimated cost per million tokens today; cache reads keep this low",
@@ -2337,7 +2337,12 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
       l2.appendChild(sw2); l2.appendChild(txt("review health"));
       legend.appendChild(l2);
     }
-    if (r.hollow) legend.appendChild(el("span", { text: "hollow: paused or retired", title: "nothing reviews these projects any more; a dot's tooltip has the date of the last review" }));
+    if (r.hollow) legend.appendChild(hollowKey("span", ""));
+  }
+
+  // The key to the hollow dots, under the small radar and under the enlarged one.
+  function hollowKey(tag, cls) {
+    return el(tag, { className: cls, text: "hollow: paused or retired", title: "nothing reviews these projects any more; a dot's tooltip has the date of the last review" });
   }
 
   /* ---------- Lens grid ---------- */
@@ -2534,7 +2539,7 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
       (VIEW === "cost" ? fmtUSD(peak.v) : fmtTok(peak.v) + (VIEW === "cache" ? " cached tokens" : " tokens"));
   }
   function stripLabel(meta, held, tok, pct) {
-    return meta.displayName + ", today " + (held ? "private" : tok == null ? "not collected yet" : fmtTok(tok) + " tokens") + (pct != null ? ", " + pct + "% complete" : "");
+    return meta.displayName + ", today " + (held ? "private" : tok == null ? (noUsage() ? "unknown, usage did not load" : "not collected yet") : fmtTok(tok) + " tokens") + (pct != null ? ", " + pct + "% complete" : "");
   }
   // rows are newest first, one list of printed cells each
   function dayTable(heads, rows) {
@@ -2627,6 +2632,13 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
     // The health view charts a different quantity from a different feed, so it gets its
     // own builder rather than being bent into the token wave.
     if (VIEW === "health") return buildHealth(projId);
+    // with no usage feed every day would be drawn and printed as a zero
+    if (noUsage()) {
+      var empty = el("div", { className: "list-meta", text: "the usage feed did not load. The next refresh asks for it again." });
+      empty.style.padding = "34px 4px";
+      empty.style.textAlign = "center";
+      return el("div", { className: "flow" }, [empty]);
+    }
     // thin-log days: backfill estimates keyed by date for this scope
     var estMap = {};
     (function () {
@@ -2692,6 +2704,8 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
       var k = dayKey(i), d = byDay[k] || {};
       var rec = { d: k, input: d.input || 0, output: d.output || 0, cacheRead: d.cacheRead || 0, cacheWrite: d.cacheWrite || 0, cost: d.costUSD || 0, cacheEff: d.cacheEff || null };
       var e0 = estMap[k];
+      // no row and no estimate, on a day the feed was made too early to hold
+      rec.missing = !byDay[k] && !e0 && notCollected(k);
       if (e0) {
         rec.estTok = e0.tok || 0;
         rec.input += Math.round(rec.estTok * estRatioIn);
@@ -2724,7 +2738,7 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
       days.push(rec);
     }
     var step = W / (DAYS - 1);
-    var svg = svgEl("svg", { viewBox: "0 0 " + W + " " + H, preserveAspectRatio: "none", role: "img", "aria-label": flowLabel(projId, sum7, sum30, peak) + privateNote(projId) });
+    var svg = svgEl("svg", { viewBox: "0 0 " + W + " " + H, preserveAspectRatio: "none", role: "img", "aria-label": flowLabel(projId, sum7, sum30, peak) + privateNote(projId) + missedNote(DAYS) });
     var defs = svgEl("defs");
     var gIn = svgEl("linearGradient", { id: "gin-" + projId, x1: 0, y1: 0, x2: 0, y2: 1 });
     gIn.appendChild(svgEl("stop", { offset: "0%", "stop-color": "#02a4d3", "stop-opacity": "0.45" }));
@@ -2927,11 +2941,11 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
     wrap.appendChild(plot);
     var axis = el("div", { className: "axis-note" }), fmtSum = VIEW === "cost" ? fmtUSD : fmtTok;
     var out = privateNote(projId);
-    axis.appendChild(el("span", { text: "7d " + fmtSum(sum7) + " · 30d " + fmtSum(sum30) + (out ? " · " + withheldIds().length + " private not counted" : ""), title: (VIEW === "cost" ? TIPS.sumsCost : TIPS.sums) + out }));
+    axis.appendChild(el("span", { text: "7d " + fmtSum(sum7) + " · 30d " + fmtSum(sum30) + (out ? " · " + withheldIds().length + " private not counted" : ""), title: (VIEW === "cost" ? TIPS.sumsCost : TIPS.sums) + out + missedNote(DAYS) }));
     axis.appendChild(el("span", { text: VIEW === "cost" ? ("peak " + fmtUSD(peakCost) + "/day") : (labelUp + " ≤" + fmtTok(maxUp) + " · " + labelDn + " ≤" + fmtTok(maxDown)), title: "each side is scaled to its own busiest day" }));
     var edge = el("span", { title: "right edge is today" });
     edge.appendChild(tableButton(projId, ["day", "in", "out", "cached", "cost"], function () {
-      return days.slice().reverse().map(function (r) { return [r.d, fmtTok(totalIn(r)), fmtTok(r.output), fmtTok(r.cacheRead + r.cacheWrite), fmtUSD(r.cost)]; });
+      return days.slice().reverse().map(function (r) { return r.missing ? [r.d, "--", "--", "--", "--"] : [r.d, fmtTok(totalIn(r)), fmtTok(r.output), fmtTok(r.cacheRead + r.cacheWrite), fmtUSD(r.cost)]; });
     }, days.some(function (r) { return r.estTok; }) ? "a day the logs do not cover holds an estimate" : ""));
     edge.appendChild(txt("today"));
     axis.appendChild(edge);
@@ -2942,28 +2956,8 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
     var snapI = el("div", { className: "snap si" });
     var snapO = el("div", { className: "snap so" });
     wrap.appendChild(xhair); wrap.appendChild(tip); wrap.appendChild(snapI); wrap.appendChild(snapO);
-    function showTip(clientX) {
-      var rect = svg.getBoundingClientRect();
-      var frac = Math.min(1, Math.max(0, (clientX - rect.left) / rect.width));
-      var idx = Math.round(frac * (DAYS - 1));
-      var r = days[idx];
-      var px = (idx / (DAYS - 1)) * rect.width;
-      xhair.style.left = px + "px"; xhair.style.opacity = "0.5";
-      function yCss(svgY) { return (svgY / H) * rect.height; }
-      if (VIEW === "cost") {
-        var base = H - 20;
-        snapO.style.left = px + "px"; snapO.style.top = yCss(base - (r.cost / maxCost) * (base - 8)) + "px"; snapO.style.opacity = "1";
-        snapI.style.opacity = "0";
-      } else {
-        var uV = upVal(r);
-        var dV = dnVal(r);
-        var dnY = MID + (dV / maxDown) * AMP * (VIEW === "flow" ? -1 : 1);
-        snapI.style.left = px + "px"; snapI.style.top = yCss(MID - (uV / maxUp) * AMP) + "px"; snapI.style.opacity = "1";
-        snapO.style.left = px + "px"; snapO.style.top = yCss(dnY) + "px"; snapO.style.opacity = "1";
-      }
-      var ago = (DAYS - 1) - idx;
-      tip.innerHTML = "";
-      tip.appendChild(el("div", { className: "d", text: dow(r.d) + " " + r.d + (ago === 0 ? " · today" : " · " + ago + "d ago") + (r.est ? " · estimated (gap-filled)" : "") }));
+    // the tooltip's lines under the date, for a day the feed covers
+    function dayFigures(r) {
       tip.appendChild(el("div", { className: "ti", text: "in  " + fmtTok((r.input || 0) + (r.cacheRead || 0) + (r.cacheWrite || 0)) }));
       tip.appendChild(el("div", { className: "to", text: "out " + fmtTok(r.output) }));
       tip.appendChild(el("div", { className: "d", text: "of which cached " + fmtTok(r.cacheRead + r.cacheWrite) }));
@@ -2989,8 +2983,33 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
         }
       } else if (VIEW === "flow") {
         var idle = r.d >= CLASSIFIED_FROM && totalTok(r) === 0;
-        tip.appendChild(el("div", { className: "d", text: "cache saved / lost: " + (!idle ? "not measured this day" : ago === 0 && dayPending() ? "not collected yet" : "no use this day") }));
+        tip.appendChild(el("div", { className: "d", text: "cache saved / lost: " + (idle ? "no use this day" : "not measured this day") }));
       }
+    }
+    function showTip(clientX) {
+      var rect = svg.getBoundingClientRect();
+      var frac = Math.min(1, Math.max(0, (clientX - rect.left) / rect.width));
+      var idx = Math.round(frac * (DAYS - 1));
+      var r = days[idx];
+      var px = (idx / (DAYS - 1)) * rect.width;
+      xhair.style.left = px + "px"; xhair.style.opacity = "0.5";
+      function yCss(svgY) { return (svgY / H) * rect.height; }
+      if (VIEW === "cost") {
+        var base = H - 20;
+        snapO.style.left = px + "px"; snapO.style.top = yCss(base - (r.cost / maxCost) * (base - 8)) + "px"; snapO.style.opacity = "1";
+        snapI.style.opacity = "0";
+      } else {
+        var uV = upVal(r);
+        var dV = dnVal(r);
+        var dnY = MID + (dV / maxDown) * AMP * (VIEW === "flow" ? -1 : 1);
+        snapI.style.left = px + "px"; snapI.style.top = yCss(MID - (uV / maxUp) * AMP) + "px"; snapI.style.opacity = "1";
+        snapO.style.left = px + "px"; snapO.style.top = yCss(dnY) + "px"; snapO.style.opacity = "1";
+      }
+      var ago = (DAYS - 1) - idx;
+      tip.innerHTML = "";
+      tip.appendChild(el("div", { className: "d", text: dow(r.d) + " " + r.d + (ago === 0 ? " · today" : " · " + ago + "d ago") + (r.est ? " · estimated (gap-filled)" : "") }));
+      if (r.missing) tip.appendChild(el("div", { className: "d", text: "not collected yet" }));
+      else dayFigures(r);
       tip.style.left = Math.min(rect.width - 70, Math.max(70, px)) + "px";
       tip.style.top = "8px";
       tip.style.opacity = "1";
@@ -3129,7 +3148,8 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
       if (word || deltaTxt === "--") dc.n.appendChild(txt(deltaTxt));
       else {
         var pctY = parseInt(deltaTxt, 10);
-        dc.n.appendChild(el("span", { className: pctY >= 0 ? "up" : "dn", text: (pctY >= 0 ? "▲ " : "▼ ") }));
+        // no green or red: a day still running starts below a whole one
+        dc.n.appendChild(el("span", { className: "arrow", text: (pctY >= 0 ? "▲ " : "▼ ") }));
         dc.n.appendChild(txt(Math.abs(pctY) + "%"));
       }
       if (!REDUCED) { dc.n.classList.remove("bump"); void dc.n.offsetWidth; dc.n.classList.add("bump"); }
@@ -3143,7 +3163,13 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
       tile.title = tile.dataset.baseTitle + (added < 0 ? "" : tile.title.slice(added));
     }
     var bf = backfillFor(FILTER), upTo = frozenTag(FILTER) + scopeTag;
-    if (bf) {
+    if (noUsage()) {
+      // the estimate alone would pass for the whole
+      setCell(3, "--", null, "", "all-time" + upTo);
+      setCell(4, "--", null, "", "all-time cost" + upTo);
+      allTimeTitle(3, dayGap());
+      allTimeTitle(4, dayGap());
+    } else if (bf) {
       setCell(3, tAll.tok + bf.estTokens, fmtTok, "tok est", "all-time" + upTo);
       setCell(4, tAll.cost + bf.estCostUSD, fmtUSD, "est", "all-time cost" + upTo);
       allTimeTitle(3, "measured " + fmtTok(tAll.tok) + " + ~" + fmtTok(bf.estTokens) + estimateWords(bf));
@@ -3158,9 +3184,9 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
     var rate = burnRate(tToday);
     dayCell(5, rate == null ? "--" : rate, fmtBurn, rate == null ? "" : "/1M", "burn rate today");
     setCell(6, actionsOpen == null ? "--" : actionsOpen, function (n) { return String(Math.round(n)); }, actionsOpen == null ? "" : "open", "review actions" + scopeTag);
-    setCell(7, usage && usage.generatedAt ? fmtAgo(usage.generatedAt) : "never", null, "", "last collected");
+    setCell(7, usage && usage.generatedAt ? fmtAgo(usage.generatedAt) : usage ? "never" : "--", null, "", "last collected");
 
-    document.title = "dashboard · " + (FILTER === "ALL" ? "" : metaFor(FILTER).tag + " · ") + (word === "--" ? "today not collected yet" : (word || fmtUSD(tToday.cost)) + " today");
+    document.title = "dashboard · " + (FILTER === "ALL" ? "" : metaFor(FILTER).tag + " · ") + (word === "--" ? (noUsage() ? "usage did not load" : "today not collected yet") : (word || fmtUSD(tToday.cost)) + " today");
   }
 
   /* ---------- Portfolio band ---------- */
@@ -3205,14 +3231,26 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
   function privateNote(id) {
     return id === "ALL" && withheldIds().length ? "; projects with private daily figures are not counted" : "";
   }
-  // Between midnight Central and the first collection of the day the feed holds nothing for today,
-  // and a zero there would read as a day with no use.
-  function dayPending() {
+  // True for a day after the one the feed was made on: the feed can hold nothing for it, and a zero
+  // there would read as a day with no use. Today is one from midnight Central to the first
+  // collection, and a collector that stops for longer leaves whole days of them.
+  function notCollected(day) {
     var at = LAST && LAST.usage && centralDay(LAST.usage.generatedAt);
-    return !!at && at < dayKey(0);
+    return !!at && at < day;
   }
+  function dayPending() { return notCollected(dayKey(0)); }
+  // What a sum over the last days adds to its title when whole days before today are missing from it.
+  function missedNote(span) {
+    var n = 0;
+    for (var i = 1; i < span; i++) if (notCollected(dayKey(i))) n++;
+    return n ? "; " + n + (n === 1 ? " day" : " days") + " not collected" : "";
+  }
+  // True when no usage feed has arrived and no earlier one is held, so every figure is unknown.
+  function noUsage() { return !(LAST && LAST.usage); }
   // The word that stands where a figure for today would be false, or nothing when the figure is true.
-  function dayWord(id) { return isWithheld(id) ? "private" : dayPending() ? "--" : ""; }
+  function dayWord(id) { return isWithheld(id) ? "private" : noUsage() || dayPending() ? "--" : ""; }
+  // Why the two hyphens stand there.
+  function dayGap() { return noUsage() ? "usage did not load" : dayPending() ? "today is not collected yet" : ""; }
   // The day a withheld project's all-time total was last moved: the collector holds it for the month.
   function frozenOn(id) {
     var u = isWithheld(id) && LAST.usage.projects && LAST.usage.projects[id];
@@ -3795,7 +3833,8 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
       angle += frac * 360;
     });
     var ct = svgEl("text", { x: CX, y: CY - 4, "text-anchor": "middle", "font-size": 34, "font-weight": 700, fill: "#ecf0f5", "font-family": "inherit" });
-    ct.textContent = fmt(sum);
+    // this view is of every project, so the wheel's choice has no say in the word
+    ct.textContent = VIEW !== "health" && dayGap() ? "--" : fmt(sum);
     svg.appendChild(ct);
     var cl = svgEl("text", { x: CX, y: CY + 22, "text-anchor": "middle", "font-size": 11, "letter-spacing": 2, fill: "#8b95a3", "font-family": "inherit" });
     cl.textContent = coreUnit();
@@ -3819,7 +3858,7 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
       spotlightRow(row, "kr-link", r.id, metaFor(r.id).displayName); // the retired row has no slot, so it stays plain
       keys.appendChild(row);
     });
-    if (!rows.length) keys.appendChild(el("div", { text: VIEW === "health" ? "no open findings" : dayPending() ? "today is not collected yet" : "nothing burned yet today" }));
+    if (!rows.length) keys.appendChild(el("div", { text: VIEW === "health" ? "no open findings" : dayGap() || "nothing burned yet today" }));
     var apart = VIEW === "health" ? [] : PROJECTS.filter(function (p) { return isWithheld(p.id); });
     if (apart.length) keys.appendChild(el("div", { className: "list-meta", text: "not counted, daily figures private: " + apart.map(function (p) { return p.displayName; }).join(", ") }));
     var wrap2 = el("div", { className: "bigviz-split" });
@@ -3862,7 +3901,9 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
 
     var split = el("div", { className: "bigviz-split" });
     var box = el("div", { className: "bigviz" });
-    box.appendChild(radarSvg(LAST.statuses, 460, "big").svg);
+    var drawn = radarSvg(LAST.statuses, 460, "big");
+    box.appendChild(drawn.svg);
+    if (drawn.hollow) box.appendChild(hollowKey("div", "list-meta"));
     split.appendChild(box);
     var keys = el("div", { className: "keyrows" });
     PROJECTS.filter(function (p) { return p.id !== "Everything" && !p.usageOnly; }).forEach(function (p, i) {
@@ -3972,12 +4013,14 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
     var held = isWithheld(FILTER), word = dayWord(FILTER), upTo = frozenTag(FILTER), upToTip = frozenNote(FILTER);
     function dayOnly(value) { return word || value; }
     function dayUnit(unit) { return word ? "" : unit; }
-    // a week holds days that were collected, so only a withheld project has no figure for it
-    function weekOnly(value) { return held ? "private" : value; }
-    function weekUnit(unit) { return held ? "" : unit; }
+    // a week holds days that were collected, so only a withheld project, or a feed that never came,
+    // has no figure for it; its title counts the whole days it misses
+    var none = noUsage(), missed = held ? "" : missedNote(7);
+    function weekOnly(value) { return held ? "private" : none ? "--" : value; }
+    function weekUnit(unit) { return held || none ? "" : unit; }
     var b1 = block("cyan", "tokens today", dayOnly(tToday.tok), fmtTok, dayUnit("tok"));
     var b2 = block("mag", "cost today", dayOnly(tToday.cost), fmtUSD, dayUnit("est"));
-    if (!held) {
+    if (!held && !none) {
       b1.appendChild(sparkSvg(tokSeries, "#5fd6ff"));
       b1.appendChild(el("div", { className: "blabel", text: "last 14 days" }));
       b2.appendChild(sparkSvg(costSeries, "#ff66ff"));
@@ -3999,15 +4042,15 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
     var mx7 = Math.max.apply(null, last7.concat([1]));
     var WD = ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"];
     // newest first: today on top, yesterday under it, back through the week
-    if (!held) for (var d7 = 0; d7 < 7; d7++) (function (d7) {
+    if (!held && !none) for (var d7 = 0; d7 < 7; d7++) (function (d7) {
       var v = last7[6 - d7];
-      var k = dayKey(d7), isToday = d7 === 0, none = isToday && word;
-      var mr = el("div", { className: "meterrow", title: k + " · " + (none ? "not collected yet" : fmtTok(v) + " tok") });
+      var k = dayKey(d7), isToday = d7 === 0, gap = notCollected(k) && (isToday || !v);
+      var mr = el("div", { className: "meterrow", title: k + " · " + (gap ? "not collected yet" : fmtTok(v) + " tok") });
       mr.appendChild(el("span", { className: "mid", text: WD[new Date(k + "T00:00:00").getDay()] }));
       var m = el("div", { className: "meter" }); var f = el("div", { className: "mf" });
       f.style.background = isToday ? "linear-gradient(90deg,#ff00ff,#02a4d3)" : "#5fd6ff";
       m.appendChild(f); mr.appendChild(m);
-      mr.appendChild(el("span", { className: "mval", text: none || fmtTok(v) }));
+      mr.appendChild(el("span", { className: "mval", text: gap ? "--" : fmtTok(v) }));
       b3.appendChild(mr);
       requestAnimationFrame(function () { requestAnimationFrame(function () {
         f.style.width = Math.max(2, Math.round(v / mx7 * 100)) + "%";
@@ -4015,10 +4058,10 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
     })(d7);
     // right column row 2: all-time cost with per-project bars
     var bfS = backfillFor(FILTER);
-    var b5 = bfS
+    var b5 = none ? block("mag", "all-time cost" + upTo, "--", null, "") : bfS
       ? block("mag", "all-time cost" + upTo, tAll.cost + bfS.estCostUSD, fmtUSD, "est")
       : block("mag", "all-time cost" + upTo, tAll.cost, fmtUSD, "est");
-    b5.title = TIPS.allTimeCost + upToTip;
+    b5.title = none ? dayGap() : TIPS.allTimeCost + upToTip;
     perCost.slice(0, 7).forEach(function (r) {
       var mr = el("div", { className: "meterrow" });
       mr.appendChild(el("span", { className: "mid", text: r.id }));
@@ -4055,11 +4098,12 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
       else { n.textContent = value; if (unit) n.appendChild(el("span", { className: "unit", text: unit })); }
       row3.appendChild(d);
     }
-    if (bfS) mini3("all-time tokens" + upTo, tAll.tok + bfS.estTokens, fmtTok, "tok est", "measured " + fmtTok(tAll.tok) + " + ~" + fmtTok(bfS.estTokens) + estimateWords(bfS) + upToTip);
+    if (none) mini3("all-time tokens" + upTo, "--", null, "", dayGap());
+    else if (bfS) mini3("all-time tokens" + upTo, tAll.tok + bfS.estTokens, fmtTok, "tok est", "measured " + fmtTok(tAll.tok) + " + ~" + fmtTok(bfS.estTokens) + estimateWords(bfS) + upToTip);
     else mini3("all-time tokens" + upTo, tAll.tok, fmtTok, "tok", "every token tracked, all time" + upToTip);
     var tokThisWeek = tokSeries.slice(7).reduce(function (a, b) { return a + b; }, 0);
-    mini3("tokens this week", weekOnly(tokThisWeek), fmtTok, weekUnit("tok"), "input, output, cache reads and cache writes over the last 7 days, today included");
-    mini3("cost this week", weekOnly(costThisWeek), fmtUSD, weekUnit("est"), "estimated cost over the last 7 days");
+    mini3("tokens this week", weekOnly(tokThisWeek), fmtTok, weekUnit("tok"), "input, output, cache reads and cache writes over the last 7 days, today included" + missed);
+    mini3("cost this week", weekOnly(costThisWeek), fmtUSD, weekUnit("est"), "estimated cost over the last 7 days" + missed);
     var rate = burnRate(tToday);
     mini3("burn rate today", dayOnly(rate == null ? "--" : rate), fmtBurn, rate == null ? "" : dayUnit("/1M tok"), TIPS.burnRate);
     grid.appendChild(row3);
@@ -4080,7 +4124,7 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
       else { n.textContent = value; if (unit) n.appendChild(el("span", { className: "unit", text: unit })); }
       brow.appendChild(d);
     }
-    mini("transcripts logged", sessions, fmtCount, "", "one for each session and one for each helper run a session started");
+    mini("transcripts logged", none ? "--" : sessions, fmtCount, "", "one for each session and one for each helper run a session started");
     mini("review actions open", actionsOpen == null ? "--" : actionsOpen, fmtCount, "", TIPS.reviewActions);
     var closedS = closedFor(FILTER);
     if (closedS != null) mini("findings closed", closedS, fmtCount, "", TIPS.closed);
@@ -4093,7 +4137,7 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
     else mini("queued", queuedS != null ? queuedS : 0, fmtCount, "", "work-queue items set for the next sweeps (live)");
     var waitS = waitingFor(FILTER);
     if (waitS) mini("waiting on Kane", waitS, fmtCount, "", TIPS.waiting);
-    mini("last collected", usage && usage.generatedAt ? fmtAgo(usage.generatedAt) : "never", null, "", TIPS.lastCollected);
+    mini("last collected", usage && usage.generatedAt ? fmtAgo(usage.generatedAt) : usage ? "never" : "--", null, "", TIPS.lastCollected);
     grid.appendChild(brow);
     openOverlay("portfolio stats" + (FILTER === "ALL" ? "" : " · " + metaFor(FILTER).tag), grid);
   }
@@ -4216,7 +4260,7 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
     var pdot = el("span", { className: "pdot" + (today.tok > 0 ? " hot" : "") });
     pdot.style.background = m.hue; pdot.style.boxShadow = "0 0 10px " + m.hue + "88";
     var heldHere = !isAll && isWithheld(id);
-    pdot.title = heldHere ? "daily figures withheld from the public feed" : today.tok > 0 ? "tokens burned today: active" : dayPending() ? "today is not collected yet" : "no tokens today: quiet";
+    pdot.title = heldHere ? "daily figures withheld from the public feed" : today.tok > 0 ? "tokens burned today: active" : dayGap() || "no tokens today: quiet";
     name.appendChild(pdot);
     name.appendChild(txt(m.displayName));
     if (status && status.version) name.appendChild(el("span", { className: "ver", text: verText(status.version), title: "current released version" }));
@@ -4247,14 +4291,14 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
     head.appendChild(name);
 
     var bfI = backfillFor(isAll ? "ALL" : id);
-    var ul = el("div", { className: "usage-line", title: bfI
+    var ul = el("div", { className: "usage-line", title: noUsage() ? dayGap() : bfI
       ? "today's burn + lifetime incl. ~" + fmtTok(bfI.estTokens) + " / ~" + fmtUSD(bfI.estCostUSD) + estimateWords(bfI)
       : "today's burn and the all-time totals" });
     ul.title += privateNote(id) + frozenNote(id);
     ul.appendChild(txt("today "));
     var word = dayWord(id), heldTo = frozenOn(id);
     if (word) {
-      ul.appendChild(el("b", { text: word, title: !heldHere ? "today is not collected yet" : "daily figures are withheld from the public feed; the all-time total " + (heldTo ? "counts them to " + heldTo : "still counts them") }));
+      ul.appendChild(el("b", { text: word, title: !heldHere ? dayGap() : "daily figures are withheld from the public feed; the all-time total " + (heldTo ? "counts them to " + heldTo : "still counts them") }));
       ul.appendChild(txt(" / all-time "));
     } else {
       ul.appendChild(el("b", { text: fmtTok(today.tok) }));
@@ -4262,10 +4306,13 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
       ul.appendChild(el("span", { className: "cost", text: fmtUSD(today.cost) }));
       ul.appendChild(txt(") / all-time "));
     }
-    ul.appendChild(el("b", { text: fmtTok(allTok + (bfI ? bfI.estTokens : 0)) }));
-    ul.appendChild(txt(" ("));
-    ul.appendChild(el("span", { className: "cost", text: fmtUSD(allCost + (bfI ? bfI.estCostUSD : 0)) }));
-    ul.appendChild(txt(")"));
+    if (noUsage()) ul.appendChild(el("b", { text: "--" }));
+    else {
+      ul.appendChild(el("b", { text: fmtTok(allTok + (bfI ? bfI.estTokens : 0)) }));
+      ul.appendChild(txt(" ("));
+      ul.appendChild(el("span", { className: "cost", text: fmtUSD(allCost + (bfI ? bfI.estCostUSD : 0)) }));
+      ul.appendChild(txt(")"));
+    }
     if (sess) ul.appendChild(txt(" / " + sess + " transcripts"));
     head.appendChild(ul);
     inner.appendChild(head);
@@ -4294,6 +4341,7 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
     /* (bucket-chip:end) */
     if (isAll) {
       var meanC = 0, nC = 0, acts = 0, counts = {}, over = 0, meanH = 0, nH = 0, closedAll = 0;
+      var noCards = !Object.keys(LAST.statuses).length; // no status arrived, so the open count is unknown
       PROJECTS.forEach(function (p) {
         var s = LAST.statuses[p.id];
         if (s && s.completion && s.completion.pct != null) { meanC += s.completion.pct; nC++; }
@@ -4307,7 +4355,7 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
       });
       if (nC) gauges.appendChild(arcGauge(meanC / nC, 100, completionColor(meanC / nC), "mean complete", Math.round(meanC / nC) + "%", meanTip("completion", nC)));
       if (nH) gauges.appendChild(arcGauge(meanH / nH, 100, completionColor(meanH / nH), "mean health", String(Math.round(meanH / nH)), meanTip("health", nH)));
-      gauges.appendChild(arcGauge(Math.min(acts, 60), 60, acts > 30 ? "#cc8400" : "#5fd6ff", "actions open", String(acts), TIPS.reviewActions));
+      gauges.appendChild(arcGauge(Math.min(acts, 60), 60, acts > 30 ? "#cc8400" : "#5fd6ff", "actions open", noCards ? "--" : String(acts), noCards ? "project statuses did not load" : TIPS.reviewActions));
       var oldestAll = oldestOpenFor("ALL");
       if (oldestAll != null) {
         gauges.appendChild(arcGauge(Math.min(oldestAll, 60), 60, oldestAll >= 30 ? "#ff5b6e" : oldestAll >= 14 ? "#cc8400" : "#00d68f", "oldest finding", oldestAll + "d", TIPS.oldest));
@@ -4329,7 +4377,7 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
         if (gv2 != null) { gatesSum += gv2; haveGates = true; }
       });
       if (haveGates) bucketChip(chipsA, "to done", null, gatesSum + " left", "the owner-anchored conditions standing between here and 100 percent complete", "done", "ALL");
-      var foundTxt = acts + " open";
+      var foundTxt = (noCards ? "--" : acts) + " open";
       if (closedAll) foundTxt += " / " + closedAll + " closed";
       var audA = auditFor("ALL");
       if (audA && audA.total) foundTxt += " + " + audA.total + " audit";
@@ -4604,16 +4652,16 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
       left.appendChild(txt(meta.tag));
       mh.appendChild(left);
       var held = isWithheld(id), noDays = "daily figures withheld from the public feed";
-      mh.appendChild(el("span", { className: "mtok", text: dayWord(id) || fmtTok(todayTok), title: held ? noDays : dayPending() ? "today is not collected yet" : "tokens burned today" + privateNote(id) }));
+      mh.appendChild(el("span", { className: "mtok", text: dayWord(id) || fmtTok(todayTok), title: held ? noDays : dayGap() || "tokens burned today" + privateNote(id) }));
       mini.appendChild(mh);
       var svg = svgEl("svg", { viewBox: "0 0 100 22", preserveAspectRatio: "none" });
-      var t30 = svgEl("title"); t30.textContent = held ? noDays : TIPS.spark; svg.appendChild(t30);
+      var t30 = svgEl("title"); t30.textContent = held ? noDays : noUsage() ? dayGap() : TIPS.spark; svg.appendChild(t30);
       var pts = series.map(function (v, k) { return [(k / (DAYS - 1)) * 100, 20 - (v / smax) * 18]; });
       // the drawing stays, empty, because the centre card's second line goes in before it
-      if (!held) svg.appendChild(svgEl("path", { d: smoothPath(pts), fill: "none", stroke: meta.hue, "stroke-width": 1.2, opacity: 0.85 }));
+      if (!held && !noUsage()) svg.appendChild(svgEl("path", { d: smoothPath(pts), fill: "none", stroke: meta.hue, "stroke-width": 1.2, opacity: 0.85 }));
       mini.appendChild(svg);
       var pct = st && st.completion ? st.completion.pct : null;
-      mini.setAttribute("aria-label", stripLabel(meta, held, dayPending() ? null : todayTok, pct));
+      mini.setAttribute("aria-label", stripLabel(meta, held, dayGap() ? null : todayTok, pct));
       // A card with no completion score draws no bar, because an empty one reads as 0 percent. That
       // is every usageOnly project, any other project with no score, and All Projects.
       if (pct != null) {
@@ -4812,7 +4860,9 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
   function renderAll() {
     if (!LAST) return;
     buildFilters();
-    $("collector-notice").style.display = LAST.usage ? "none" : "block";
+    // only a feed that arrived with no project in it says nothing was collected; the banner speaks
+    // for one that did not arrive
+    $("collector-notice").style.display = LAST.usage && !Object.keys(LAST.usage.projects || {}).length ? "block" : "none";
     var sig = dataSig();
     var fresh = sig !== DATA_SIG || !$("spot-stage");
     DATA_SIG = sig;
@@ -4855,7 +4905,10 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
     if (copies.usage) from.push(made ? "usage is as of " + new Date(made).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "usage comes from the site's own copy");
     if (copies.statuses) from.push("project statuses come from the site's own copy");
     if (from.length) why.push("the live feed did not answer, so " + from.join(" and "));
-    if (kept.missed.length) why.push(kept.missed.join(" and ") + " did not arrive, so the board keeps the last figures it has");
+    var held = [], bare = []; // of the feeds that did not arrive: with an earlier answer, and with none
+    kept.missed.forEach(function (k) { (Object.keys(kept.data[k] || {}).length ? held : bare).push(k); });
+    if (held.length) why.push(held.join(" and ") + " did not arrive, so the board keeps the last figures it has");
+    if (bare.length) why.push(bare.join(" and ") + " did not arrive, and the board has no earlier figures");
     return why.join("; ");
   }
   // The banner is an alert, read out each time it is written, so one outage writes it once. It
@@ -5354,8 +5407,11 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
     document.querySelectorAll("#strip .mini[data-id], .core-legend > [data-id]").forEach(function (node) {
       var id = node.getAttribute("data-id"), m = M.per[id];
       if (!m || withheld.indexOf(id) >= 0) return;
-      if ((node.getAttribute("title") || "").indexOf("cache-hit") < 0) {
-        node.setAttribute("title", nameFor(id) + ": cache-hit " + m.chr.toFixed(0) + "% over 30 days, wk/wk " + pctStr(m.wow) +
+      // a legend entry's title says what its share is of, or why it has none, so it keeps that and
+      // the figures follow it; a strip card's title gives way to them
+      var said = node.getAttribute("title") || "";
+      if (said.indexOf("cache-hit") < 0) {
+        node.setAttribute("title", (node.classList.contains("mini") ? nameFor(id) + ": " : said ? said + "  |  " : "") + "cache-hit " + m.chr.toFixed(0) + "% over 30 days, wk/wk " + pctStr(m.wow) +
           ", active " + m.active + "d (best streak " + m.best + "), peak " + (m.maxDay.d || "-") + " " + fUSD(m.maxDay.c));
       }
       if (m.last7 <= 0 && m.allTime <= 0) node.classList.add("is-empty");

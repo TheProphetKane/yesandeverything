@@ -6,7 +6,7 @@
 <meta name="robots" content="noindex, nofollow">
 <meta name="color-scheme" content="dark">
 <meta name="theme-color" content="#070b17">
-<meta name="gg-build" content="2026-12-27-0453">
+<meta name="gg-build" content="2026-12-31-0030">
 <meta name="description" content="Golden&rsquo;s Guzzlers, the family's annual blind beer tasting: thumbs votes, reveals, standings and awards.">
 <title>Golden&rsquo;s Guzzlers · Beer Tasting Night</title>
 <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
@@ -206,6 +206,10 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .sync[data-state="saving"] i { background: var(--gold-2); animation: blink 1s ease-in-out infinite; }
 .sync[data-state="offline"], .sync[data-state="offline-unsaved"] { color: #fecdd3; border-color: rgba(251, 113, 133, .45); }
 .sync[data-state="offline"] i, .sync[data-state="offline-unsaved"] i { background: var(--down); }
+/* The pour view covers the header, so the card says it when the phone is not connected. */
+.now-sync { display: none; }
+#now.focus .now-sync { display: block; margin-top: 0; margin-bottom: 0; font-size: .84rem; color: #fecdd3; }
+#now.focus .now-sync:not(:empty) { margin-bottom: 12px; padding: 6px 14px; border-radius: 14px; background: rgba(11, 20, 48, .75); border: 1px solid rgba(251, 113, 133, .45); }
 @keyframes blink { 50% { opacity: .3; } }
 
 /* cards */
@@ -579,6 +583,8 @@ footer .mini-cap { width: 34px; height: 34px; }
   transition: opacity .25s, translate .25s;
 }
 .toast.show { opacity: 1; translate: -50% 0; }
+/* The photo line stays up while a photo is on its way, and a message shows above it. */
+.photo-wait.show + .toast { bottom: 74px; }
 .noscript { position: relative; z-index: 3; text-align: center; color: var(--gold-1); }
 
 /* who's drinking, and the small dialogs */
@@ -665,6 +671,9 @@ a.btn-ghost { display: inline-block; text-decoration: none; }
 .tv-head { display: flex; align-items: center; gap: 1.2vw; }
 .tv-head .mini-cap { width: 4vw; height: 4vw; min-width: 40px; min-height: 40px; }
 .tv-title { flex: 1; margin: 0; font-family: var(--font-display); font-weight: 400; font-size: clamp(1.6rem, 3.6vw, 4.2rem); line-height: 1; }
+.tv-sync { margin: 0; font-size: clamp(1rem, 1.7vw, 2rem); color: var(--muted); }
+.tv-sync:empty { display: none; }
+.tv-sync[data-state^="offline"] { color: #fecdd3; }
 .tv-year { font-family: var(--font-data); font-size: .45em; color: var(--muted); vertical-align: middle; }
 .tv-grid { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 2.4vw; align-items: start; }
 .tv-panel { padding: 2vw; border-radius: 2vw; background: linear-gradient(180deg, rgba(24, 36, 74, .86), rgba(11, 18, 40, .92)); border: 2px solid rgba(255, 214, 90, .55); }
@@ -841,6 +850,7 @@ a.btn-ghost { display: inline-block; text-decoration: none; }
   <div class="main-grid">
     <section class="card" id="now" aria-labelledby="now-h">
       <div class="sec-head"><svg class="mini-cap" viewBox="0 0 100 100" aria-hidden="true"><use href="#cap"/></svg><h2 id="now-h" class="gold-text">Now pouring</h2><span class="rule"></span><button type="button" class="btn-ghost sm focus-btn" data-act="focus" id="focus-btn">&#10530; Pour view</button></div>
+      <p class="now-sync" id="now-sync" role="status"></p>
       <div id="now-body"></div>
     </section>
 
@@ -909,6 +919,7 @@ a.btn-ghost { display: inline-block; text-decoration: none; }
   <header class="tv-head">
     <svg class="mini-cap" viewBox="0 0 100 100" aria-hidden="true"><use href="#cap"/></svg>
     <h1 class="tv-title"><span class="gold-text">Golden&rsquo;s Guzzlers</span> <span class="tv-year" id="tv-year">2026</span></h1>
+    <p class="tv-sync" id="tv-sync" data-state="connecting" role="status">Connecting to the board&hellip;</p>
     <button type="button" class="btn-ghost sm" data-act="tv-full" id="tv-full">Full screen</button>
   </header>
   <div class="tv-grid">
@@ -918,6 +929,7 @@ a.btn-ghost { display: inline-block; text-decoration: none; }
   <div class="tv-awards" id="tv-awards"></div>
 </section>
 
+<div class="toast photo-wait" id="photo-wait" role="status" aria-live="polite"></div>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 <noscript><p class="noscript">The scorecard needs JavaScript turned on.</p></noscript>
 
@@ -1140,12 +1152,17 @@ Not quite beer|Hard Kombucha|kombucha
 
   const UI = { mode: 'vote', open: null, editing: null, draft: null, opened: null, guessOpen: false, justRevealed: null, flash: null };
   let S = readJSON(CACHE_KEY, null);
-  if (!S || !Array.isArray(S.pours)) S = fresh(FIRST_YEAR);
+  // False while S is an empty board made up here, because this phone kept none and has read none yet.
+  let boardRead = !!S && Array.isArray(S.pours);
+  if (!boardRead) S = fresh(FIRST_YEAR);
+  const NOT_READ = 'The board has not loaded yet.';
   if (!S.year) S.year = FIRST_YEAR;
   let outbox = readJSON(OUTBOX_KEY, []);
   if (!Array.isArray(outbox)) outbox = [];
   let LIB = readJSON(LIB_KEY, null);
   if (!LIB || !LIB.marks || !Array.isArray(LIB.stash)) LIB = null;
+  // A library libNow made up here is marked, in storage too, until the real one is read.
+  const libLoaded = () => !!LIB && !LIB.made;
   const META = { year: S.year, years: [S.year], libRev: -1 };
   // A past year being looked at, read only: {year, board}. Null shows this year's night.
   let VIEW = null;
@@ -1164,6 +1181,9 @@ Not quite beer|Hard Kombucha|kombucha
   const LATE_MS = 5000;
   // A change with no answer after this long is let go and sent again.
   const ANSWER_MS = 20000;
+  // A photo is far larger than a change, so a slow upload that is still moving gets longer.
+  const PHOTO_MS = 60000;
+  let photosUp = 0;
   // Waiting changes this copy did not make, and when a poll first saw exactly that list. The wait is
   // longer than the longest gap between two tries by a copy that was not connected, 15 seconds.
   const STRAY_MS = 20000;
@@ -1176,6 +1196,8 @@ Not quite beer|Hard Kombucha|kombucha
   // adminKept is false for a key this phone's storage would not take, which lasts for this visit only.
   let ADMIN = readAdmin(), adminKept = !!ADMIN;
   let live = null, liveOpen = false, liveTimer = 0, liveBackoff = 1000, livePing = 0, lastPoll = 0;
+  // Counts the board's answers and live messages, so a read that fails can tell whether one came after it left.
+  let heard = 0;
   let installEvt = null;
 
   /* ---------- state ---------- */
@@ -1250,13 +1272,20 @@ Not quite beer|Hard Kombucha|kombucha
     }
     if (!el || el.dataset.state === state) return;
     el.dataset.state = state;
-    el.querySelector('span').textContent = {
+    const words = {
       connecting: 'Connecting to the board…',
       live: 'Live board. Every phone sees the same standings.',
       saving: 'Saving…',
       offline: 'Not connected. Changes stay on this phone until it reconnects.',
       'offline-unsaved': 'Not connected. Keep this page open until it reconnects, so no change is lost.'
     }[state];
+    el.querySelector('span').textContent = words;
+    // The pour view covers the line above, and the television view hides it, so each has a line of its own.
+    const off = state.startsWith('offline');
+    $('#now-sync').textContent = off ? words : '';
+    const tv = $('#tv-sync');
+    tv.dataset.state = state;
+    tv.textContent = off ? (boardRead ? 'Not connected. These standings may be old.' : 'Not connected.') : (state === 'connecting' ? words : '');
   }
   // Two copies of the page can be open on one phone, the browser tab and the installed app, and they
   // share the stored outbox. So a write merges into what is stored, and an answer takes out only its
@@ -1303,7 +1332,8 @@ Not quite beer|Hard Kombucha|kombucha
     if (!LIB_OPS.has(op.op) && op.op !== 'newyear') op.y = S.year;
     outbox.push(op);
     keepOutbox();
-    writeJSON(CACHE_KEY, S);
+    // A made-up board is never kept, or the next opening would take it for the real one.
+    if (boardRead) writeJSON(CACHE_KEY, S);
     setSync('saving');
     flush();
   }
@@ -1389,11 +1419,11 @@ Not quite beer|Hard Kombucha|kombucha
   }
   // One request to the board, given up on after ANSWER_MS so it cannot hold every later change. The limit
   // covers reading the answer too. Sending again is safe, because the board knows each change by its id.
-  async function askBoard(init) {
+  async function askBoard(init, params) {
     const stop = new AbortController();
     const timer = setTimeout(() => stop.abort(), ANSWER_MS);
     try {
-      const res = await fetch(api(), { ...init, cache: 'no-store', signal: stop.signal });
+      const res = await fetch(api(params), { ...init, cache: 'no-store', signal: stop.signal });
       return { res, body: await res.json().catch(() => null) };
     } finally {
       clearTimeout(timer);
@@ -1476,13 +1506,15 @@ Not quite beer|Hard Kombucha|kombucha
     if (document.hidden) return;
     lastPoll = Date.now();
     takeStrays();
-    let body;
+    const had = heard;
+    let res, body;
     try {
-      const res = await fetch(api(), { cache: 'no-store' });
+      ({ res, body } = await askBoard({}));
       if (!res.ok) throw new Error('status ' + res.status);
-      body = await res.json();
       if (!body || !body.board) throw new Error('no board');
     } catch (e) {
+      // The board has been heard from since this read left, so its failure is old news.
+      if (heard !== had) return;
       // Another open copy is not connected either, so its waiting changes say nothing about it.
       strays = '';
       if (!outbox.length) setSync('offline');
@@ -1517,8 +1549,9 @@ Not quite beer|Hard Kombucha|kombucha
     // board starts its count again from 0, so a lower count is taken there.
     if (!TEST && !moved && typeof board.rev === 'number' && board.rev < seenRev) return;
     seenRev = typeof board.rev === 'number' ? board.rev : -1;
-    const same = !moved && viewKey(board) === viewKey(S);
+    const same = boardRead && !moved && viewKey(board) === viewKey(S);
     S = board;
+    boardRead = true;
     writeJSON(CACHE_KEY, S);
     if (moved) {
       // A new year started: show its night, and the year before joins the log.
@@ -1532,6 +1565,7 @@ Not quite beer|Hard Kombucha|kombucha
   }
   function noteState(body) {
     if (!body) return;
+    heard++;
     if (Array.isArray(body.years)) META.years = body.years;
     if (typeof body.year === 'number') META.year = body.year;
     if (typeof body.libRev === 'number' && body.libRev !== META.libRev) { META.libRev = body.libRev; libStale = true; }
@@ -1993,6 +2027,10 @@ Not quite beer|Hard Kombucha|kombucha
 
   /* ---------- render ---------- */
   function renderStats() {
+    if (!VIEW && !boardRead) {
+      ['pours', 'up', 'side', 'down', 'pct'].forEach(k => { $('#st-' + k).textContent = '--'; });
+      return;
+    }
     let u = 0, s = 0, d = 0;
     V().pours.forEach(p => { if (!ballotsOpen(p)) return; const t = tally(p); u += t.u; s += t.s; d += t.d; });
     const all = u + s + d;
@@ -2008,6 +2046,7 @@ Not quite beer|Hard Kombucha|kombucha
     const el = $('#now-body');
     $('#now-h').textContent = VIEW ? 'The ' + VIEW.year + ' night' : 'Now pouring';
     if (VIEW) { el.innerHTML = booksHTML(VIEW); return; }
+    if (!boardRead) { el.innerHTML = `<p class="sub">${NOT_READ}</p>`; return; }
     if (S.final) {
       if (UI.focus) setFocus(false);
       $('#focus-btn').hidden = true;
@@ -2053,7 +2092,7 @@ Not quite beer|Hard Kombucha|kombucha
     const short = !FOLD.boardAll && list.length > SHORT_LIST;
     const shown = short ? list.filter(x => x.rank <= SHORT_LIST || x.p.id === UI.editing) : list;
     const more = list.length > SHORT_LIST ? `<li class="more-row"><button type="button" class="btn-ghost sm" data-act="board-all" aria-expanded="${!short}">${short ? `Show all ${list.length} beers` : 'Show the top ten'}</button></li>` : '';
-    const rows = list.length ? shown.map(rowHTML).join('') : `<li class="empty">${glassSVG(0)}<p>Nothing on the board yet. The first reveal lands here.</p></li>`;
+    const rows = list.length ? shown.map(rowHTML).join('') : `<li class="empty">${glassSVG(0)}<p>${VIEW || boardRead ? 'Nothing on the board yet. The first reveal lands here.' : NOT_READ}</p></li>`;
     $('#board-list').innerHTML = rows + more + (cur ? pendingHTML(cur) : '');
   }
   function renderAwards(list) {
@@ -2146,7 +2185,7 @@ Not quite beer|Hard Kombucha|kombucha
     renderStats();
     // A form being filled in here is kept, as it is when another phone's change is drawn.
     if (!revealOpen()) renderNow();
-    renderBoard(list);
+    if (!UI.editing) renderBoard(list);
     renderAwards(list);
     renderStyles(list);
     renderFinalButtons();
@@ -2470,6 +2509,8 @@ Not quite beer|Hard Kombucha|kombucha
       const bar = $('#now .reveal-bar');
       if (bar) bar.innerHTML = revealBarInner(p);
       renderStats();
+      // With all six in, the awards already count this pour, so a changed thumb moves them too.
+      if (ballotsOpen(p)) renderAwards(ranked());
     } else {
       // A fix made right after the reveal lands on the board at once.
       const list = ranked();
@@ -2483,7 +2524,13 @@ Not quite beer|Hard Kombucha|kombucha
       if (j) j.replaceWith(toEl(justHTML(p)));
     }
   }
+  // A pull or a puller has to land on the real board, never on the empty one made up at the start.
+  function notRead() {
+    if (!boardRead) toast(NOT_READ);
+    return !boardRead;
+  }
   function newPour() {
+    if (notRead()) return;
     if (current()) return;
     if (S.final) { toast(`${S.year} is final. Reopen it to pour another.`); return; }
     const n = S.pours.reduce((m, p) => Math.max(m, p.n), 0) + 1;
@@ -2652,12 +2699,12 @@ Not quite beer|Hard Kombucha|kombucha
       ta.remove();
     }
   }
-  function toast(msg) {
+  function toast(msg, ms = 2600) {
     const t = $('#toast');
     t.textContent = msg;
     t.classList.add('show');
     clearTimeout(toast.timer);
-    toast.timer = setTimeout(() => t.classList.remove('show'), 2600);
+    toast.timer = setTimeout(() => t.classList.remove('show'), ms);
   }
 
   /* ---------- the yearly record ---------- */
@@ -2668,15 +2715,14 @@ Not quite beer|Hard Kombucha|kombucha
     return norm(name) + '|' + norm(brewery).replace(BREWERY_FILLER, ' ').replace(/\s+/g, ' ').trim();
   }
   function libNow() {
-    if (!LIB) LIB = { boards: {}, marks: { bringBack: {}, banned: {} }, stash: [] };
+    if (!LIB) LIB = { made: true, boards: {}, marks: { bringBack: {}, banned: {} }, stash: [] };
     if (!LIB.marks.banned) LIB.marks.banned = {};
     return LIB;
   }
   async function loadLibrary() {
     libStale = false;
     try {
-      const res = await fetch(api({ view: 'library' }), { cache: 'no-store' });
-      const body = await res.json();
+      const { res, body } = await askBoard({}, { view: 'library' });
       if (!res.ok || !body || !body.boards) throw new Error('library');
       // A change to the lists still on its way stays on screen until it lands.
       if (outbox.some(o => LIB_OPS.has(o.op))) { libStale = true; return; }
@@ -2849,6 +2895,8 @@ Not quite beer|Hard Kombucha|kombucha
     if (!el) return;
     const groups = beerGroups();
     const stash = waitingStash();
+    // Until the lists and the board are read, an empty list here says nothing about the real one.
+    const unread = libLoaded() && boardRead ? '' : `<div class="log-empty"><p>${libLoaded() ? NOT_READ : 'The stash and the lists have not loaded yet.'}</p></div>`;
     const q = norm(LOG.q);
     if (q) {
       const hits = groups.map(g => ({ g, sc: findScore(g.latest.p.name + ' ' + g.latest.p.brewery + ' ' + g.latest.p.style, q) })).filter(x => x.sc > 0).sort((a, b) => b.sc - a.sc);
@@ -2856,7 +2904,8 @@ Not quite beer|Hard Kombucha|kombucha
       let found = '';
       if (hits.length) found += `<p class="who-head">Poured before · ${hits.length}</p><ul class="log-list">${hits.map(x => beerItemHTML(x.g, stash)).join('')}</ul>`;
       if (shits.length) found += `<p class="who-head">Waiting in a stash · ${shits.length}</p><ul class="log-list">${shits.map(x => stashItemHTML(x.s, groups, stash)).join('')}</ul>`;
-      if (!hits.length) found += `<div class="log-empty"><p>Nobody has poured <b>${esc(LOG.q.trim())}</b> at ${NAME} yet.</p><button type="button" class="btn-ghost sm" data-act="stash-open" data-prefill="${esc(LOG.q.trim())}">Add it to the stash</button></div>`;
+      if (unread) found += unread + (hits.length ? '' : `<button type="button" class="btn-ghost sm" data-act="stash-open" data-prefill="${esc(LOG.q.trim())}">Add it to the stash</button>`);
+      else if (!hits.length) found += `<div class="log-empty"><p>Nobody has poured <b>${esc(LOG.q.trim())}</b> at ${NAME} yet.</p><button type="button" class="btn-ghost sm" data-act="stash-open" data-prefill="${esc(LOG.q.trim())}">Add it to the stash</button></div>`;
       el.innerHTML = found;
       return;
     }
@@ -2865,9 +2914,9 @@ Not quite beer|Hard Kombucha|kombucha
     const back = Object.entries(marks).map(([key, m]) => ({ m, g: groups.find(g => g.key === key) }));
     const banned = Object.entries(bans()).map(([key, m]) => ({ m, g: groups.find(g => g.key === key) }));
     const tabs = [['all', 'Every beer', groups.length], ['repeat', 'Poured more than once', repeats.length], ['back', 'Bring back', back.length], ['banned', 'Banned', banned.length], ['stash', 'The stash', stash.length]];
-    let h = `<div class="tabs" role="group" aria-label="Beer log lists">${tabs.map(([k, label, n]) => `<button type="button" class="tab${LOG.tab === k ? ' on' : ''}" data-act="tab" data-tab="${k}" aria-pressed="${LOG.tab === k}">${label}<b>${n}</b></button>`).join('')}</div>`;
+    let h = `<div class="tabs" role="group" aria-label="Beer log lists">${tabs.map(([k, label, n]) => `<button type="button" class="tab${LOG.tab === k ? ' on' : ''}" data-act="tab" data-tab="${k}" aria-pressed="${LOG.tab === k}">${label}<b>${unread ? '--' : n}</b></button>`).join('')}</div>${unread}`;
     const newestFirst = (a, b) => (b.latest.year - a.latest.year) || (a.latest.rank - b.latest.rank);
-    const none = msg => `<div class="log-empty"><p>${msg}</p></div>`;
+    const none = msg => unread ? '' : `<div class="log-empty"><p>${msg}</p></div>`;
     // Ten at a time until all are asked for (Kane, 2026-11-26), so the lists below stay in reach.
     const listOf = (items, item) => {
       const short = !FOLD.logAll && items.length > SHORT_LIST;
@@ -2885,7 +2934,7 @@ Not quite beer|Hard Kombucha|kombucha
     } else {
       h += LOG.adding ? stashFormHTML() : '<button type="button" class="btn-gold sm" data-act="stash-open">Add a beer to the stash</button>';
       if (!stash.length) {
-        h += '<div class="log-empty" style="margin-top:12px"><p>No beers waiting. When someone picks up a beer for a future night, put it here so nobody else buys the same one.</p></div>';
+        if (!unread) h += '<div class="log-empty" style="margin-top:12px"><p>No beers waiting. When someone picks up a beer for a future night, put it here so nobody else buys the same one.</p></div>';
       } else {
         // Newest first, and never by person: who brought what stays a secret until the reveal.
         h += `<p class="who-head" style="margin-top:14px">Waiting for a future night · ${stash.length}</p>${listOf(stash.slice().reverse(), s => stashItemHTML(s, groups, stash))}`;
@@ -2942,6 +2991,7 @@ Not quite beer|Hard Kombucha|kombucha
     const twin = waitingStash().find(s => beerKey(s.name, s.brewery) === key);
     if (had && !window.confirm(`${f.name} was poured in ${joinNames(had.rows.map(h => String(h.year)))}. Put it in the stash anyway?`)) return;
     if (!had && twin && !window.confirm(`Someone else already has ${f.name} stashed. Add a second one?`)) return;
+    if (!had && !twin && !libLoaded() && !window.confirm(`The stash has not loaded on this phone, so it cannot tell whether ${f.name} is already in it. Add it anyway?`)) return;
     const s = { id: newPourId(), name: f.name, brewery: f.brewery, style: f.style, who: '', at: Date.now() };
     libNow().stash.push(s);
     writeJSON(LIB_KEY, LIB);
@@ -3127,13 +3177,15 @@ Not quite beer|Hard Kombucha|kombucha
     ADMIN = '';
     adminKept = false;
     try { localStorage.removeItem(ADMIN_KEY); } catch (e) { /* nothing kept */ }
-    keepFocus(() => { renderAdmin(); renderAll(); lockLogButtons(); });
+    keepFocus(() => { renderAdmin(); renderAll(); lockFormButtons(); });
   }
-  // A form open in the beer log holds the log's redraw back, so once the admin is locked the buttons
-  // only the admin has are taken out where they stand: the stash deletes, the bans, and on a final
-  // night the edits. The form and what was typed in it stay.
-  function lockLogButtons() {
-    if (isAdmin() || !logBusy()) return;
+  // An open form holds its section's redraw back, so once the admin is locked the buttons only the
+  // admin has are taken out where they stand: the delete in a pour being fixed, and in the beer log the
+  // stash deletes, the bans, and on a final night the edits. The form and what was typed in it stay.
+  function lockFormButtons() {
+    if (isAdmin()) return;
+    document.querySelectorAll('#board-list .editor [data-act="remove"]').forEach(b => b.remove());
+    if (!logBusy()) return;
     const only = '#log-body [data-act="stash-remove"], #log-body [data-act="ban"]' + (S.final ? ', #log-body .star[data-act="log-edit"]' : '');
     document.querySelectorAll(only).forEach(b => b.remove());
   }
@@ -3143,7 +3195,7 @@ Not quite beer|Hard Kombucha|kombucha
     if (key === ADMIN) return;
     ADMIN = key;
     adminKept = !!key;
-    keepFocus(() => { renderAdmin(); drawLive(); lockLogButtons(); });
+    keepFocus(() => { renderAdmin(); drawLive(); lockFormButtons(); });
   }
   function renderAdmin() {
     const on = isAdmin();
@@ -3174,14 +3226,22 @@ Not quite beer|Hard Kombucha|kombucha
     let sock;
     try { sock = new WebSocket(LIVE_URL); } catch (e) { liveLater(); return; }
     live = sock;
+    let quiet = 0;
     sock.onopen = () => {
       liveOpen = true;
       liveBackoff = 1000;
       clearInterval(livePing);
-      livePing = setInterval(() => { try { sock.send('ping'); } catch (e) { /* it reconnects on close */ } }, 25000);
+      quiet = 0;
+      livePing = setInterval(() => {
+        // Two pings with nothing back is a dead line, whose own close can come much later.
+        if (quiet >= 2) { dropLive(); liveLater(); return; }
+        quiet++;
+        try { sock.send('ping'); } catch (e) { /* it reconnects on close */ }
+      }, 25000);
       poll();
     };
     sock.onmessage = e => {
+      quiet = 0;
       if (e.data === 'pong') return;
       let msg;
       try { msg = JSON.parse(e.data); } catch (err) { return; }
@@ -3237,6 +3297,16 @@ Not quite beer|Hard Kombucha|kombucha
     const q = new URLSearchParams(location.search);
     q.set('fresh', String(Date.now()));
     location.replace(location.pathname + '?' + q);
+  }
+  // The new page takes `fresh` back out of its address, so a later reload opens the kept page again when
+  // the network is slow.
+  function dropFresh() {
+    const q = new URLSearchParams(location.search);
+    if (!q.has('fresh')) return;
+    q.delete('fresh');
+    const rest = q.toString();
+    // The page has a `history` of its own, the list of past beers.
+    window.history.replaceState(null, '', location.pathname + (rest ? '?' + rest : '') + location.hash);
   }
 
   /* ---------- the app ---------- */
@@ -3382,19 +3452,30 @@ Not quite beer|Hard Kombucha|kombucha
     window.open('https://www.google.com/search?q=' + encodeURIComponent(q + ' beer untappd'), '_blank', 'noopener');
   }
   async function uploadPhoto(pid, file) {
-    toast('Saving the photo…');
+    // The line stays up until the board answers or the limit runs out, and no other message replaces it.
+    const line = $('#photo-wait'), stop = new AbortController();
+    let timer = 0;
+    photosUp++;
+    line.textContent = 'Saving the photo…';
+    line.classList.add('show');
     try {
       const blob = await shrinkPhoto(file);
       const q = { photo: pid };
       if (WHO) q.by = WHO;
-      const res = await fetch(api(q), { method: 'POST', headers: { 'content-type': 'image/jpeg' }, body: blob, cache: 'no-store' });
+      timer = setTimeout(() => stop.abort(), PHOTO_MS);
+      const res = await fetch(api(q), { method: 'POST', headers: { 'content-type': 'image/jpeg' }, body: blob, cache: 'no-store', signal: stop.signal });
       const body = await res.json().catch(() => null);
+      if (stop.signal.aborted) throw new Error('no answer');
       if (!res.ok) { toast((body && body.error) || 'The photo was not saved.'); return; }
       noteState(body);
       if (!outbox.length && !flushing && body && body.board) adopt(body.board);
       toast('Photo saved.');
     } catch (e) {
-      toast('The photo was not saved. Try again once the board is live.');
+      if (stop.signal.aborted) toast('No answer came, so the photo may not be saved. Check the pour, and try again if it has no photo.', 10000);
+      else toast('The photo was not saved. Try again once the board is live.');
+    } finally {
+      clearTimeout(timer);
+      if (!--photosUp) line.classList.remove('show');
     }
   }
 
@@ -3435,6 +3516,8 @@ Not quite beer|Hard Kombucha|kombucha
           ${tallyMiniHTML(tally(last), 'big')}
           ${x ? `<p class="placed">Lands at ${x.tie ? 'a tie for ' : ''}#${x.rank} of ${list.length}</p>` : ''}
         </div></div>`;
+    } else if (!boardRead) {
+      now = `<p class="tv-sub">${NOT_READ}</p>`;
     } else {
       now = `<p class="eyebrow">The night starts soon</p><h2 class="tv-big gold-text">Pour 1 is next</h2><p class="tv-sub"><b>${esc(S.nextPuller)}</b> pulls first.</p>`;
     }
@@ -3442,7 +3525,7 @@ Not quite beer|Hard Kombucha|kombucha
     const shown = list.slice(0, 8);
     $('#tv-board').innerHTML = '<h3 class="tv-h">The standings</h3>' + (shown.length
       ? `<ol class="tv-list">${shown.map(x => `<li class="${x.rank === 1 ? 'top' : ''}"><span class="tv-rank">${x.tie ? 'T' : ''}${x.rank}</span><span class="tv-pic">${x.p.photo ? `<img class="thumb" src="${photoURL(x.p)}" alt="">` : ''}</span><span class="tv-name">${esc(x.p.name)}<i>${esc(x.p.provider ? 'brought by ' + x.p.provider : (x.p.brewery || ''))}</i></span><b class="tv-score">${ptsText(x.score)}<i>/6</i></b></li>`).join('')}</ol>${list.length > 8 ? `<p class="tv-more">and ${list.length - 8} more on the board</p>` : ''}`
-      : '<p class="tv-sub">The first reveal lands here.</p>');
+      : `<p class="tv-sub">${boardRead ? 'The first reveal lands here.' : NOT_READ}</p>`);
     const a = computeAwards(list);
     const names = arr => (arr.length ? esc(joinNames(arr.map(c => c.n))) : '&hellip;');
     const chip = (label, win) => `<div class="tv-award"><span>${label}</span><b>${win}</b></div>`;
@@ -3686,11 +3769,13 @@ Not quite beer|Hard Kombucha|kombucha
       case 'vote': doVote(b); break;
       case 'new-pour': newPour(); break;
       case 'cycle-puller':
+        if (notRead()) break;
         S.nextPuller = nextAfter(S.nextPuller);
         // A beer still in its coozie with no thumbs yet takes the new puller too, as the board does.
         if (current() && !tally(current()).cast) current().puller = S.nextPuller;
         renderNow(); send({ op: 'puller', name: S.nextPuller }); break;
       case 'random-puller':
+        if (notRead()) break;
         S.nextPuller = ROSTER[Math.floor(Math.random() * ROSTER.length)]; renderNow(); send({ op: 'puller', name: S.nextPuller }); toast(`${S.nextPuller} pulls first.`); break;
       case 'undo-pull': {
         const p = current();
@@ -3833,6 +3918,7 @@ Not quite beer|Hard Kombucha|kombucha
   $('#capEdge').setAttribute('d', capPath(50, 50, 50, 42, 21));
   $('#crestEdge').setAttribute('d', capPath(110, 110, 109, 97, 24));
   if (TEST) $('.bubbles').insertAdjacentHTML('afterend', '<div class="ribbon" role="note"><p><b>Test board.</b> Nothing here touches the real standings.</p><a href="./">Open the real board</a></div>');
+  dropFresh();
   applyFolds();
   bubbles();
   if (TV) {

@@ -60,6 +60,8 @@ try {
     ["a Slack token", { "note.txt": "key xo" + "xb-" + "1234567890-" + body.slice(0, 24) + "\n" }, "1234567890-"],
     ["a Supabase access token", { "note.txt": "key sbp" + u + hex + "\n" }, hex],
     ["a Resend key", { "note.txt": "key re" + u + body.slice(0, 30) + "\n" }, body.slice(0, 30)],
+    // The hook takes a webhook address on both of the service's host names. This scan took one.
+    ...["discord", "discordapp"].map((host) => [`a webhook address on ${host}.com`, { "note.txt": "post to https://" + host + ".com/api" + "/webhooks/" + "1234567890" + "/" + body.slice(0, 40) + "\n" }]),
     // The layout workers/gated-docs/setup.ps1 writes its phrases file in.
     ["a session signing key in base64 behind its name", { "phrases.txt": "  SESSION" + u + "SECRET: " + signing + "\n" }, signing],
     ["a Cloudflare token assigned to its name", { "deploy.ps1": "$env:CLOUDFLARE_API" + u + "TOKEN = \"" + body.slice(0, 20) + "-" + body.slice(20, 39) + "\"\n" }, body.slice(20, 39)],

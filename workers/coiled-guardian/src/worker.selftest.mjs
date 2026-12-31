@@ -18,6 +18,8 @@
 //     and no other: a reader's chapter page is the stored page byte for byte, and the layer's
 //     two paths answer a reader exactly as a path that was never there (Kane, 2026-10-06)
 //   a page, script or marks read that fails answers 503 and never throws or reads as empty
+//   a write that fails answers 503 the same way, and changes nothing in the store
+//   a full store of ordinary notes fits in one post, and a note refused is named in the answer
 //   the form ties its message to the field, and marks the field wrong only for a refused phrase
 
 import { readdirSync, readFileSync } from "node:fs";
@@ -80,6 +82,10 @@ async function signIn(phrase) {
   }), env);
   return cookieOf(r);
 }
+
+const raw = (path, cookie, init = {}) => worker.fetch(new Request(BASE + path, {
+  ...init, headers: { ...(cookie ? { cookie } : {}), ...(init.headers || {}) },
+}), env);
 
 async function get(path, cookie, method = "GET") {
   const r = await worker.fetch(new Request(BASE + path, {
@@ -421,7 +427,10 @@ is((await e1()).rm === 1 && (await e1()).del === 1, true, "a reader's delete hol
 // could grow. These prove both guards actually bite.
 console.log("malformed notes are dropped, not stored");
 store.set("cg:notes", JSON.stringify({ v: 1, notes: [] }));
-await post([
+const warned = [];
+const realWarn = console.warn;
+console.warn = (m) => warned.push(String(m));
+const mixed = await post([
   { id: "v1", at: "2026-09-24T13:00:00Z", text: "a fine note" },
   { id: "v2", at: "2026-09-24T13:00:00Z", text: 12345 },             // text must be a string
   { id: 999, at: "2026-09-24T13:00:00Z", text: "id is a number" },   // id must be a string
@@ -433,6 +442,25 @@ is(notesNow().includes("v1"), true, "a well-formed note is stored");
 is(notesNow().includes("v2"), false, "a non-string text is dropped");
 is(notesNow().includes("v3"), false, "text over the field cap is dropped");
 is(notesNow().length, 1, "the number-id and bare-string entries never made it in either");
+const told = await mixed.json();
+is(told.ok === true && told.count, 1, "the answer still counts what is stored");
+is(JSON.stringify(told.refused), '["v2","v3"]', "and names each refused note that has a usable id");
+is(warned.length === 1 && / 4 /.test(warned[0]) && !/v2|v3|xxx/.test(warned[0]), true,
+   "the log carries the count of the refused and nothing of them");
+is(JSON.stringify((await (await post([{ id: "v1", at: "2026-09-24T13:00:00Z", text: "a fine note" }])).json()).refused),
+   "[]", "a post with nothing wrong in it is told of no refusal");
+{
+  // A reader's device holding one of the author's notes is never told that note was dropped.
+  store.set("cg:review:nell", JSON.stringify({ v: 1, notes: [] }));
+  const r = await raw("/api/notes", nell, { method: "POST", body: JSON.stringify([
+    { id: "v1", at: "2026-09-24T13:00:00Z", text: "x".repeat(30000) },
+    { id: "n1", at: "2026-09-24T13:00:00Z", text: "x".repeat(30000) },
+    { id: "n2", at: "2026-09-24T13:00:00Z", text: "a reader's own" }]) });
+  const said = await r.json();
+  is(JSON.stringify(said.refused), '["n1"]', "a reader is told of their own refused note and never of the author's");
+  is(said.count, 1, "and their good note is stored");
+}
+console.warn = realWarn;
 
 console.log("the store caps its size");
 const seeded = [];
@@ -446,6 +474,24 @@ is(capped.length, 4000, "the store never grows past its cap");
 is(capped.some((n) => n.id === "newest"), true, "the newest note survives the cap");
 is(capped.some((n) => n.id === "seed-0"), false, "the oldest note is dropped to make room");
 
+console.log("a full store of ordinary notes fits in one post");
+{
+  // The page posts its whole array every time, so a body limit below a full store would refuse
+  // every later note.
+  const full = [];
+  for (let i = 0; i < 4000; i++) {
+    full.push({ id: "full-" + i, at: "2026-01-01T00:00:00." + String(i).padStart(4, "0") + "Z",
+                text: "n".repeat(250) });
+  }
+  is(JSON.stringify(full).length > 4000 * 300, true, "four thousand notes of over three hundred characters each");
+  store.set("cg:notes", JSON.stringify({ v: 1, notes: [] }));
+  is((await post(full)).status, 200, "are taken in one post");
+  is(JSON.parse(store.get("cg:notes")).notes.length, 4000, "and every one is stored");
+  const kept = store.get("cg:notes");
+  is((await post([{ id: "huge", text: "x".repeat(4 * 1024 * 1024) }])).status, 413, "a body past the limit is refused");
+  is(store.get("cg:notes") === kept, true, "and changes nothing");
+}
+
 // Kane, 2026-10-06: "never shown to beta readers". The author's layer is a script, a small array
 // of marks beside each chapter, and his verdicts on them. All three are his session's alone.
 console.log("the author's layer is the author's alone");
@@ -457,9 +503,6 @@ store.set("cg:author-js", "AUTHOR-LAYER-SCRIPT");
 store.set("cg:marks-ch-2", JSON.stringify([{ id: "one:2:abc123", t: "MARK-ONE" }]));
 store.set("cg:two:marks-ch-2", JSON.stringify([{ id: "two:2:def456", t: "MARK-TWO" }]));
 store.delete("cg:verdicts");
-const raw = (path, cookie, init = {}) => worker.fetch(new Request(BASE + path, {
-  ...init, headers: { ...(cookie ? { cookie } : {}), ...(init.headers || {}) },
-}), env);
 is((await get("/book-a/ch-2", author)).body, PAGE.replace("</body>", TAG + "</body>"),
    "the author's chapter page carries his layer's script tag, just inside the end of the body");
 is((await get("/book-b/ch-2", author)).body.includes(TAG), true, "in every book");
@@ -559,6 +602,44 @@ console.log("a store that cannot be read, or holds something unreadable");
   is(fresh.status, 200, "an absent key is still a fresh store");
   is(JSON.parse(store.get("cg:verdicts")).v, 1, "and is written at version 1");
   store.set("cg:verdicts", keep);
+}
+
+console.log("a store that refuses a write");
+{
+  const realPut = env.GATED_DOCS.put;
+  const realGet = env.GATED_DOCS.get;
+  const realError = console.error;
+  const logged = [];
+  console.error = (m) => logged.push(String(m));
+  // "raced" makes every version check fail, so the write after the five tries is the one reached.
+  const failing = async (key, path, cookie, body, raced, what) => {
+    const keep = store.get(key);
+    const list = key === "cg:verdicts" ? { verdicts: {} } : { notes: [] };
+    let v = 0, reads = 0;
+    env.GATED_DOCS.put = async () => { throw new Error("kv write refused"); };
+    if (raced) env.GATED_DOCS.get = async (k) => {
+      if (k !== key) return realGet(k);
+      reads++;
+      return JSON.stringify({ v: ++v, ...list });
+    };
+    logged.length = 0;
+    const r = await raw(path, cookie, { method: "POST", body: JSON.stringify(body) }).catch(() => null);
+    env.GATED_DOCS.put = realPut;
+    env.GATED_DOCS.get = realGet;
+    is(r && r.status, 503, what + " answers 503 when its write throws");
+    is(r && r.headers.get("retry-after"), "5", "with a time to try again");
+    is(logged.some((m) => m.includes(key) && m.includes("kv write refused")), true, "a log line names the key");
+    is(store.get(key) === keep, true, "and the store is as it was");
+    if (raced) is(reads, 11, "after five raced tries and one last read");
+  };
+  const note = [{ id: "w1", at: "2026-12-01T10:00:00Z", text: "a note" }];
+  const answer = { verdicts: { "one:2:abc123": { v: "agree", at: "2026-12-01T10:00:00Z" } } };
+  await failing("cg:notes", "/api/notes", author, note, false, "the author's notes post");
+  await failing("cg:review:nell", "/api/notes", nell, note, false, "a reader's notes post");
+  await failing("cg:notes", "/api/notes", author, note, true, "a notes post raced to the end");
+  await failing("cg:verdicts", "/api/marks", author, answer, false, "a marks post");
+  await failing("cg:verdicts", "/api/marks", author, answer, true, "a marks post raced to the end");
+  console.error = realError;
 }
 
 console.log("a page, the script or the marks when the store fails");

@@ -149,7 +149,7 @@ await group("refresh", async () => {
   await p.run("refresh()"); await settle();
   check(JSON.stringify(p.world.LAST) === first, "six refused answers leave the held figures as they were");
   const banner = p.w.nodes["error-banner"];
-  check(banner.style.display === "flex" && /usage and statuses did not arrive/.test(banner.textContent), "the banner names what did not arrive (" + banner.textContent + ")");
+  check(banner.style.display === "flex" && /usage and statuses did not arrive, so the board keeps the last figures it has/.test(banner.textContent), "the banner names what did not arrive (" + banner.textContent + ")");
   check(banner.kids.some((n) => n.tag === "button" && n.on.click), "the banner has its retry button");
   check(p.w.nodes["last-refreshed"].textContent === "earlier", "a refused refresh leaves the refreshed time alone");
   check(p.w.nodes["refresh-btn"].getAttribute("aria-disabled") === "false", "the refresh button comes back");
@@ -157,10 +157,20 @@ await group("refresh", async () => {
   await p.run("refresh()"); await settle();
   check(banner.style.display === "none" && /^refreshed /.test(p.w.nodes["last-refreshed"].textContent), "the next good refresh clears the banner, with a minor feed missing");
   check(p.world.LAST.backfill && p.world.LAST.backfill.b === 1, "a minor feed that did not arrive keeps its last answer");
-  // a page that has never held usage: nothing to keep, and the collector notice still has its cue
+  // a page that has never held usage: nothing to keep, and the banner does not say it kept something
   const none = refreshWorld({ statuses: {} });
   await none.run("refresh()"); await settle();
   check(!none.world.LAST.usage && none.w.nodes["error-banner"].style.display === "flex", "a first refresh that is refused holds no usage and shows the banner");
+  const said = async (more) => { const q = refreshWorld({ statuses: {}, ...more }); await q.run("refresh()"); await settle(); return q.w.nodes["error-banner"].textContent; };
+  const bare = await said({}), half = await said({ statuses: { Gnosis: { version: "1" } } });
+  check(/usage and statuses did not arrive, and the board has no earlier figures/.test(bare) && !/keeps/.test(bare), "a first load refused in full claims no held figures (" + bare + ")");
+  check(/: usage did not arrive, and the board has no earlier figures/.test(half) && !/statuses/.test(half), "nor does one with the usage alone missing (" + half + ")");
+  // the statuses were held and usage never came
+  const mixed = refreshWorld({ statuses: { Gnosis: { version: "1" } } });
+  await mixed.run("refresh()"); await settle();
+  mixed.world.fetchStatuses = () => Promise.resolve({});
+  await mixed.run("refresh()"); await settle();
+  check(/statuses did not arrive, so the board keeps the last figures it has; usage did not arrive, and the board has no earlier figures/.test(mixed.w.nodes["error-banner"].textContent), "one held and one never seen are told apart (" + mixed.w.nodes["error-banner"].textContent + ")");
 });
 
 // 3. One refresh timer, none behind the gate, none while hidden.
@@ -259,21 +269,24 @@ await group("titles", () => {
   const gnosis = node("Gnosis 5M", "Gnosis share of the published day", "Gnosis");
   const held = node("Guardian private", "Guardian: daily figures are withheld", "Guardian");
   const note = node("Gnosis, Lexi retired", "who is not on the wheel");
-  const rows = [gnosis, held, note];
+  const strip = node("Gnosis 5M", "Gnosis \u00b7 55% complete \u00b7 click to spotlight", "Gnosis"); strip.className = "panel mini";
+  const rows = [gnosis, held, note, strip];
   // the note carries no id, so a selector that asks for one cannot reach it
   const p = enrichWorld({ document: { querySelectorAll: (q) => (/totals/.test(q) ? tiles : rows.filter((n) => !/data-id/.test(q) || n.getAttribute("data-id"))) } });
   p.world.d = { generatedAt: "2026-12-23T17:00:00Z", dailyCurvesWithheld: ["Guardian"], projects: { Gnosis: { daily: feed([["2026-12-22", 1]]) }, Guardian: { allTime: { input: 5 } } } };
-  p.run("enrich(d)");
-  check(/^Gnosis: cache-hit/.test(gnosis.title), "a project's own row gets its figures (" + gnosis.title + ")");
+  p.run("enrich(d)"); p.run("enrich(d)");
+  check(/^Gnosis share of the published day  \|  cache-hit /.test(gnosis.title) && gnosis.title.split("cache-hit").length === 2, "a legend entry keeps its own words and gets its figures after them, once (" + gnosis.title + ")");
+  check(/^Gnosis: cache-hit/.test(strip.title) && strip.title.split("cache-hit").length === 2, "a strip card's title gives way to its figures (" + strip.title + ")");
   check(held.title === "Guardian: daily figures are withheld", "a withheld row keeps its notice (" + held.title + ")");
   check(note.title === "who is not on the wheel", "the roster note keeps its title (" + note.title + ")");
   const legendAt = html.indexOf("function coreLegend("), stripAt = html.indexOf("function miniFor(");
   check(/"data-id": p\.id/.test(html.slice(legendAt, legendAt + 1800)), "the legend writes each project's id on its row");
+  check(/className: "panel mini"/.test(fnText("renderStrip")) && !/mini/.test(fnText("coreLegend")), "the class that tells a strip card from a legend entry is on the strip alone");
   check(/"data-id": id/.test(html.slice(stripAt, stripAt + 1200)), "the strip writes each project's id on its card");
 
   // the all-time tiles, from all projects to one and back through the enrichment
   Object.assign(p.world, { TOT: tiles.map((t) => { const n = new Node("div"); t.appendChild(n); return { n }; }), LAST: { backfill: { horizon: "2026-04-28" } }, scopeTag: "", TIPS: { allTime: "every token", allTimeCost: "every dollar" },
-    setCell() {}, fmtTok: String, fmtUSD: String, backfillFor: (f) => (f === "ALL" ? { estTokens: 1, estCostUSD: 1 } : null), frozenTag: () => "", frozenNote: () => "" });
+    setCell() {}, fmtTok: String, fmtUSD: String, backfillFor: (f) => (f === "ALL" ? { estTokens: 1, estCostUSD: 1 } : null), frozenTag: () => "", frozenNote: () => "", noUsage: () => false });
   p.run(fnText("estimateWords"));
   let picked = "";
   const show = (filter, tok) => { p.world.FILTER = filter; p.world.tAll = { tok, cost: tok }; p.run("(function () {" + cut("all-time-title") + "})()"); picked = tiles[3].title; p.run("enrich(d)"); };
@@ -1117,7 +1130,7 @@ const boardOf = (statuses, extra = {}) => {
   p.world.sparkSvg = () => { p.world.sparks++; return new Node("svg"); };
   for (const name of ["day-key", "burn-rate", "probe-age", "backlog-words", "milestone-words"]) p.run(cut(name));
   for (const name of ["activatable", "totalIn", "totalTok", "fmtTok", "fmtUSD", "fmtCount", "countUp", "inFilter", "isWithheld", "byDayFor", "backfillFor", "queuedFor", "queuePrivate", "waitingFor", "closedFor", "auditOf", "auditFor", "healthTip", "estimateWords", "ageDays", "oldestOpenOf", "oldestOpenFor", "staleFor",
-    "gatesOf", "backlogCountOf", "deferredCountFor", "stalledSince", "stoppedWords", "reviewWords", "meanTip", "withheldIds", "privateNote", "dayPending", "dayWord", "frozenOn", "shortDay", "frozenTag", "frozenNote", "verText", "verdictColor", "completionColor", "listRowHead", "arcGauge", "keyRow", "coreMetric", "coreRows", "coreUnit", "nameSwatch", "spotlightRow", "renderTotals", "openStats", "openCoreBig", "openRadarBig", "buildListRow", "buildInner"]) p.run(fnText(name));
+    "gatesOf", "backlogCountOf", "deferredCountFor", "stalledSince", "stoppedWords", "reviewWords", "meanTip", "withheldIds", "privateNote", "notCollected", "dayPending", "missedNote", "noUsage", "dayWord", "dayGap", "frozenOn", "shortDay", "frozenTag", "frozenNote", "verText", "verdictColor", "completionColor", "listRowHead", "arcGauge", "keyRow", "coreMetric", "coreRows", "coreUnit", "nameSwatch", "spotlightRow", "renderTotals", "openStats", "openCoreBig", "openRadarBig", "buildListRow", "buildInner"]) p.run(fnText(name));
   p.world.buildFlow = () => new Node("div"); p.world.radarSvg = () => ({ svg: new Node("svg") });
   return p;
 };
@@ -1257,12 +1270,84 @@ await group("a day not collected yet", () => {
   check(side.tk.textContent === "-- today · 55% done", "and the card beside the wheel (" + side.tk.textContent + ")");
   p.world.FILTER = "ALL"; p.run("openCoreBig()");
   check(/today is not collected yet/.test(p.world.shown.textContent) && !/burned/.test(p.world.shown.textContent), "the enlarged core does not say nothing was burned");
+  const big = (view) => { p.world.VIEW = view; p.run("openCoreBig()"); p.world.VIEW = "flow"; return p.world.shown.querySelectorAll("text").find((n) => n.getAttribute("font-size") === "34").textContent; };
+  check(["flow", "cost", "cache"].every((v) => big(v) === "--"), "its centre is two hyphens in the three views that count a day (" + ["flow", "cost", "cache"].map(big) + ")");
+  p.world.FILTER = "Guardian"; check(big("flow") === "--", "whoever is on the wheel, since it shows every project (" + big("flow") + ")"); p.world.FILTER = "ALL";
+  p.world.LAST.statuses.Gnosis.barRaise = { actionsOpen: 9 };
+  check(big("health") === "9", "and the findings view keeps its count (" + big("health") + ")");
+  delete p.world.LAST.statuses.Gnosis.barRaise;
   p.world.LAST.usage.generatedAt = "2026-12-24T06:05:00Z";
   check(tiles("ALL") === "0tok,$0.00est,\u25bc 100%,--", "a feed made after midnight with no use in it is a true zero, with no burn rate (" + tiles("ALL") + ")");
+  check(big("flow") === "0" && big("cost") === "$0.00", "so is the enlarged core's (" + big("flow") + ", " + big("cost") + ")");
   const idle = statsOf(p, "ALL");
   check(idle["tokens today"] === "0tok" && idle["burn rate today"] === "--", "the stats view says the same (" + JSON.stringify(idle) + ")");
   p.world.side = side; p.world.LAST.statuses.Rising = { completion: { pct: null } }; p.run("updateGhost(side, 4)");
   check(side.tk.textContent === "0 today", "a card with no completion score prints none beside the wheel (" + side.tk.textContent + ")");
+});
+
+// A collector that stops over more than one midnight leaves whole days out, and the board printed
+// each as a day of 0 tokens. The feed here was made two days before the board is read.
+await group("whole days not collected", () => {
+  const p = boardOf({});
+  p.w.now = Date.parse("2026-12-25T18:00:00Z");
+  p.world.LAST.usage.projects.Gnosis.daily = p.world.LAST.usage.projects.Gnosis.daily.filter((d) => d.d !== "2026-12-21");
+  const all = statsOf(p, "ALL");
+  const bars = p.world.shown.querySelectorAll(".meterrow").filter((n) => /^2026-/.test(n.title)).map((n) => n.title.slice(5) + " " + n.querySelector(".mval").textContent);
+  check(bars.slice(0, 5).join("; ") === "12-25 \u00b7 not collected yet --; 12-24 \u00b7 not collected yet --; 12-23 \u00b7 10.0k tok 10.0k; 12-22 \u00b7 10.0k tok 10.0k; 12-21 \u00b7 0 tok 0", "a missed day says so, and a day before the stamp with no row is still a true zero (" + bars.join("; ") + ")");
+  const tip = (label) => p.world.shown.all().find((n) => n.className === "blabel" && n.textContent === label).parentNode.title;
+  check(all["tokens this week"] === "40.0ktok" && ["tokens this week", "cost this week"].every((n) => /; 1 day not collected$/.test(tip(n))), "the week's two sums say how many whole days they miss (" + tip("tokens this week") + "; " + tip("cost this week") + ")");
+  // an estimate is a figure for its day
+  p.world.LAST.backfill = { totals: { perDay: [{ d: "2026-12-24", tok: 500, cost: 2 }] } };
+  statsOf(p, "ALL");
+  check(p.world.shown.querySelectorAll(".meterrow").some((n) => n.title === "2026-12-24 \u00b7 500 tok"), "a missed day with an estimate prints it");
+  p.world.LAST.backfill = null;
+  p.w.now = Date.parse("2026-12-24T18:00:00Z"); statsOf(p, "ALL");
+  check(!/not collected/.test(tip("tokens this week") + tip("cost this week")), "with today alone missing the sums say nothing more (" + tip("tokens this week") + ")");
+  check(p.run("notCollected('2026-12-24')") === true && p.run("notCollected('2026-12-23')") === false, "the day the feed was made on is a collected one");
+  p.w.now = Date.parse("2026-12-27T18:00:00Z");
+  check(p.run("missedNote(7)") === "; 3 days not collected", "three whole days are counted, today not among them (" + p.run("missedNote(7)") + ")");
+});
+
+// With no usage feed and no statuses on the first load the board drew every figure as a zero.
+await group("a first load with nothing in it", () => {
+  const p = boardOf({}, { STRIP: {}, getComputedStyle: () => ({ display: "grid" }), stripStops() {}, setMiniCenter() {}, W: 640, H: 130, MID: 58, AMP: 48 });
+  p.run(cut("chart-words")); p.run(cut("strip-order"));
+  for (const name of ["smoothPath", "buildFlow", "buildMsub", "updateGhost", "renderStrip"]) p.run(fnText(name));
+  Object.assign(p.world, { setMiniCenter() {}, stripStops() {} });
+  // the file of estimates can come when usage does not, and is no measured total
+  const empty = { statuses: {}, usage: null, queue: { private: true }, backfill: { totals: { estTokens: 900, estCostUSD: 7, perDay: [{ d: "2026-12-20", tok: 900, cost: 7 }] } } };
+  const words = (n) => n.textContent + " | " + n.all().map((k) => k.title).join(" | ");
+  const zero = /\b0 ?tok|\$0\.00|measured 0|today 0|\b0 open|not collected|\b900\b/;
+  for (const backfill of [null, empty.backfill]) {
+    p.world.LAST = { ...empty, backfill }; p.world.TOT = null; p.world.STRIP = {}; p.world.$("totals").textContent = "";
+    p.world.FILTER = "ALL"; p.run("renderTotals(LAST.usage, LAST.statuses)");
+    const tiles = p.world.TOT.map((c) => c.n.textContent);
+    check(tiles.join() === "--,--,--,--,--,--,--,--", "every tile is two hyphens (" + tiles + ")");
+    check([3, 4].every((i) => /^usage did not load/.test(p.world.TOT[i].n.parentNode.title)), "the two all-time titles say why (" + p.world.TOT[3].n.parentNode.title + ")");
+    check(p.world.document.title === "dashboard \u00b7 usage did not load", "and so does the tab title (" + p.world.document.title + ")");
+    const card = cardOf(p, "ALL");
+    check(card.querySelector(".usage-line").textContent === "today -- / all-time --" && !zero.test(words(card)), "the card prints no zero (" + words(card) + ")");
+    check(card.querySelectorAll(".gv").map((n) => n.textContent).join() === "--actions open" && card.querySelectorAll(".chip").some((c) => c.textContent === "found-- open"), "its open count is not called 0 (" + card.querySelectorAll(".gv").map((n) => n.textContent) + ")");
+    check(/^the usage feed did not load/.test(card.querySelector(".flow").textContent) && !card.querySelector(".flow").querySelector("svg"), "a sentence stands where the chart would be (" + card.querySelector(".flow").textContent + ")");
+    const one = cardOf(p, "Gnosis");
+    check(one.querySelector(".usage-line").textContent === "today -- / all-time --" && one.querySelector(".pdot").title === "usage did not load", "one project's card agrees (" + words(one) + ")");
+    const stats = statsOf(p, "ALL");
+    check(["tokens today", "cost today", "vs past week", "all-time cost", "all-time tokens", "tokens this week", "cost this week", "burn rate today", "transcripts logged", "last collected"].every((n) => stats[n] === "--") && stats.bars === 0 && stats.sparks === 0, "the stats view has no figure, bar, or curve (" + JSON.stringify(stats) + ")");
+    check(!zero.test(words(p.world.shown)), "and no title of its own that claims one (" + words(p.world.shown) + ")");
+    p.run("renderStrip()");
+    const mini = p.world.STRIP.Gnosis.node;
+    check(mini.querySelector(".mtok").textContent === "--" && mini.querySelector(".mtok").title === "usage did not load" && mini.querySelectorAll("path").length === 0, "the strip draws no flat line (" + words(mini) + ")");
+    check(mini.getAttribute("aria-label") === "Gnosis, today unknown, usage did not load", "and says so aloud (" + mini.getAttribute("aria-label") + ")");
+    p.world.$("core-title").textContent = "core"; p.run("openCoreBig()");
+    check(/usage did not load/.test(p.world.shown.textContent) && !/burned|\b0\b/.test(p.world.shown.textContent), "the enlarged core says it too (" + p.world.shown.textContent + ")");
+  }
+  // the notice is for a feed that came with nothing in it
+  for (const name of ["buildFilters", "renderBand", "renderTicker", "renderCore", "renderRadar", "renderLensGrid", "keepFocus"]) p.world[name] = () => {};
+  p.world.DATA_SIG = null; p.world.dataSig = () => "x"; p.run(fnText("renderAll"));
+  const notice = (usage) => { p.world.LAST = { ...empty, backfill: null, usage }; p.run("renderAll()"); return p.world.$("collector-notice").style.display; };
+  check(notice(null) === "none", "a feed that did not arrive does not say that none was collected");
+  check(notice({ generatedAt: "2026-12-23T17:00:00Z", projects: {} }) === "block", "one that came with no project does");
+  check(notice({ generatedAt: "2026-12-23T17:00:00Z", projects: { Gnosis: {} } }) === "none", "and one with a project does not");
 });
 
 // Nothing audits a paused or retired project, so its last findings could never leave the band.
@@ -1445,15 +1530,32 @@ await group("a day of no use in the flow chart", () => {
     p.world.LAST.usage.projects.Gnosis.daily = used.map((i) => ({ d: daysBack(p.run("dayKey(0)"), i), input: 1000, costUSD: 1, cacheEff: { gainUsd: 2, ttlLossUsd: 1 } }));
     const f = p.run("buildFlow('Gnosis', byDayFor('Gnosis'))");
     Object.assign(f.querySelector("svg"), { getBoundingClientRect: () => ({ left: 0, width: 290, height: 130 }) });
-    return { titles: ["gain", "loss"].map((c) => f.querySelectorAll(".side-label").find((l) => l.classList.contains(c)).title),
-      tip: (back) => { f.on.mousemove[0]({ clientX: (29 - back) * 10 }); return f.querySelector(".tip").textContent; } };
+    return { titles: ["gain", "loss"].map((c) => (f.querySelectorAll(".side-label").find((l) => l.classList.contains(c)) || {}).title), // the flow view alone has the two
+      tip: (back) => { f.on.mousemove[0]({ clientX: (29 - back) * 10 }); return f.querySelector(".tip").textContent; },
+      sums: f.querySelector(".axis-note").kids[0].title, label: f.querySelector("svg").getAttribute("aria-label"),
+      rows: () => { f.querySelectorAll("button").find((b) => b.textContent === "as a table").press(); return p.world.shown.querySelector("tbody").kids.map((row) => row.kids.map((c) => c.textContent).join(" ")); } };
   };
   const quiet = open([27, 5]);
   check(quiet.titles.every((t) => !/Measured from/.test(t)), "a first row two days into the window does not date the measuring (" + quiet.titles[0] + ")");
   check(/cache saved \/ lost: no use this day$/.test(quiet.tip(10)) && /cache saved \/ lost: no use this day$/.test(quiet.tip(0)), "an empty day says there was no use (" + quiet.tip(10) + ")");
   check(/cache saved \$2\.00/.test(quiet.tip(5)), "a day of use keeps its figures (" + quiet.tip(5) + ")");
   p.world.LAST.usage.generatedAt = "2026-12-23T05:50:00Z";
-  check(/cache saved \/ lost: not collected yet$/.test(quiet.tip(0)) && /no use this day$/.test(quiet.tip(1)), "a day not collected yet is not called one of no use (" + quiet.tip(0) + ")");
+  for (const view of ["flow", "cost", "cache"]) {
+    p.world.VIEW = view;
+    const night = open([27, 5]), row = night.rows();
+    check(/ 2026-12-23 \u00b7 todaynot collected yet$/.test(night.tip(0)), "a day not collected yet has the date and that line alone in the " + view + " view (" + night.tip(0) + ")");
+    check(/\$0\.00 est/.test(night.tip(1)) && row[0] === "2026-12-23 -- -- -- --" && row[1] === "2026-12-22 0 0 0 $0.00", "the table agrees, and the empty day before it is a true zero (" + row.slice(0, 2).join("; ") + ")");
+    check(!/not collected/.test(night.sums + night.label), "with today alone missing the sums say nothing of it (" + night.sums + ")");
+    p.world.LAST.usage.generatedAt = "2026-12-21T17:00:00Z";
+    const gap = open([27, 5]), rows = gap.rows();
+    check(/ 1d agonot collected yet$/.test(gap.tip(1)) && !/not collected/.test(gap.tip(2)), "a whole day missed says it, and the day the feed was made does not (" + gap.tip(1) + "; " + gap.tip(2) + ")");
+    check(rows.slice(0, 3).join("; ") === "2026-12-23 -- -- -- --; 2026-12-22 -- -- -- --; 2026-12-21 0 0 0 $0.00", "in the table too (" + rows.slice(0, 3).join("; ") + ")");
+    check([gap.sums, gap.label].every((t) => /; 1 day not collected$/.test(t)), "and the sums' title and spoken label count it (" + gap.sums + "; " + gap.label + ")");
+    p.world.LAST.usage.generatedAt = "2026-12-23T17:00:00Z";
+    check(/\$0\.00 est/.test(open([27, 5]).tip(0)) && open([27, 5]).rows()[0] === "2026-12-23 0 0 0 $0.00", "a feed made today with no use in it prints a true zero");
+    p.world.LAST.usage.generatedAt = "2026-12-23T05:50:00Z";
+  }
+  p.world.VIEW = "flow";
   // a window that opens before the classifier's first day, 2026-08-24
   p.w.now = Date.parse("2026-09-10T18:00:00Z"); p.world.LAST.usage.generatedAt = "2026-09-10T17:00:00Z";
   const early = open([10, 0]);
@@ -1476,6 +1578,7 @@ await group("cache growth in the flow chart", () => {
     Object.assign(f.querySelector("svg"), { getBoundingClientRect: () => ({ left: 0, width: 290, height: 130 }) });
     return { gain: label("gain"), loss: label("loss"), tip: (back) => { f.on.mousemove[0]({ clientX: (29 - back) * 10 }); return f.querySelector(".tip").textContent; } };
   };
+  check(winner([".flow .side-label", ".flow .side-label[title]"], "pointer-events", 1920) === "auto" && winner([".flow .side-label"], "pointer-events", 1920) === "none", "a label with a title answers the pointer, or its title could never open");
   // a window that ends before the change, on the board's own clock of 2026-12-23
   check(!/ordinary growth/.test(open("Gnosis", [day(5, older), day(1, older)]).loss), "a window that ends before the measure changed says nothing of it");
   // 2027-01-10: fifteen days back is 2026-12-26, thirteen back is the mixed day
@@ -1550,6 +1653,14 @@ await group("today against the past week", () => {
     check(n.textContent === words + "today so far vs prior 7-day avg", "the words say the day is not over (" + n.textContent + ")");
     check(n.querySelectorAll(".up,.dn").length === 0 && n.kids[0].className === "", "and the figure is neither green nor red");
   }
+  // the tile that opens the stats view sets the same running day against the whole of yesterday
+  const tile = (input) => { Object.assign(daily[0], { input, cacheRead: 0, cacheWrite: 0 }); p.world.FILTER = "Gnosis"; p.run("renderTotals(LAST.usage, LAST.statuses)"); return p.world.TOT[2].n; };
+  for (const [input, words] of [[2800, "\u25bc 72%"], [20000, "\u25b2 100%"]]) {
+    const n = tile(input);
+    check(n.textContent === words && n.querySelectorAll(".up,.dn").length === 0 && n.kids[0].className === "arrow", "the tile's arrow is neither green nor red (" + n.textContent + ", " + n.kids[0].className + ")");
+  }
+  check(/so far/.test(p.world.TOT[2].n.parentNode.title), "and its title says the day is not over (" + p.world.TOT[2].n.parentNode.title + ")");
+  check(winner([".total .num .arrow"], "font-size", 1920) === "14px" && winner([".total .num .arrow"], "color", 1920) === null, "the arrow keeps its size and takes the figure's colour");
 });
 
 // An empty track is how 0 percent is drawn.
@@ -1569,7 +1680,7 @@ const chromeOf = (statuses, extra) => {
   const p = boardOf(statuses, { GHOSTS: null, DOTS: null, STRIP: null, updateGhosts() {}, updateDots() {}, updateStrip() {}, VERDICT_APPROX: {}, ...extra });
   p.run(cut("focus-keep")); p.run(cut("band"));
   p.run("var CORE_LENSES = [['architecture', 'architecture'], ['security', 'security']], RADAR_MARKS = [], CORE = { sig: null, arcs: [], centerT: null, centerL: null, rows: [] };");
-  for (const name of ["rosterNote", "coreSig", "findingsWord", "coreLegend", "coreCentre", "updateCoreFocus", "renderCore", "radarVals", "valueOnName", "radarFocus", "radarSvg", "renderRadar", "lensColor", "lensProjects", "scoresOf", "renderLensGrid", "updateSelectionChrome"]) p.run(fnText(name));
+  for (const name of ["rosterNote", "coreSig", "findingsWord", "coreLegend", "coreCentre", "updateCoreFocus", "renderCore", "radarVals", "valueOnName", "radarFocus", "radarSvg", "hollowKey", "renderRadar", "lensColor", "lensProjects", "scoresOf", "renderLensGrid", "updateSelectionChrome"]) p.run(fnText(name));
   p.world.PRIVATE_COUNT = 0;
   p.pick = (id) => { p.world.FILTER = id; p.run("updateSelectionChrome()"); };
   return p;
@@ -1651,6 +1762,8 @@ await group("stopped projects on the radar and the lens grids", () => {
   check(dots.map((n) => n.textContent).join("; ") === ["Gnosis", "Guardian", "Rising"].map((id, i) => id + " 50% complete, health 80" + words[i]).join("; "), "each dot's title says when its project was reviewed, and when it stopped (" + dots.map((n) => n.textContent).join("; ") + ")");
   check(dots.map((n) => (n.getAttribute("fill") === "#fff" ? "full" : n.getAttribute("fill") + " in " + n.getAttribute("stroke"))).join() === "full,var(--ink-1) in #fff,var(--ink-1) in #fff", "the stopped ones are hollow");
   check(key() === "complete,review health,hollow: paused or retired", "and the legend says what hollow means (" + key() + ")");
+  const bigKey = () => { p.run("openRadarBig()"); return p.world.shown.querySelector(".bigviz").querySelectorAll(".list-meta").map((n) => n.textContent + ": " + n.title).join(); };
+  check(bigKey() === "hollow: paused or retired: " + p.world.$("radar-legend").kids[2].title, "the enlarged radar has the same key under its drawing (" + bigKey() + ")");
   p.run("renderLensGrid()");
   check(p.world.$("lensgrid").querySelectorAll(".lg-lab").map((n) => n.title).join("; ") === ["Gnosis", "Guardian", "Rising"].map((id, i) => id + words[i]).join("; "), "the lens grid's rows say the same");
   for (const name of ["swatch", "tensionsOf", "openLensBig"]) p.run(fnText(name));
@@ -1666,6 +1779,7 @@ await group("stopped projects on the radar and the lens grids", () => {
   check(p.world.shown.querySelectorAll(".lg-lab").map((n) => n.title.split(",")[0]).join() === "Gnosis,Guardian,Rising", "while the grid above keeps the registry's order");
   p.world.LAST.statuses = { Gnosis: seen("2026-12-20") }; p.world.PROJECTS = p.world.PROJECTS.filter((x) => x.id === "Gnosis"); p.run("renderRadar(LAST.statuses)");
   check(key() === "complete,review health", "with every project running, no dot is hollow and the legend has no such entry (" + key() + ")");
+  check(bigKey() === "", "nor has the enlarged one (" + bigKey() + ")");
 });
 
 // 49. A withheld project's card and its place in the strip say private, not zero and not quiet.

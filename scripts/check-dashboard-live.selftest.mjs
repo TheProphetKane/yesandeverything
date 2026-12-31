@@ -1,6 +1,6 @@
-// Self-test for six blocks of check-dashboard-live.ps1: the sync with origin, the family-votes
-// build stamp, the gate on the design documents, the cards in the live status feed, the age of the
-// health history, and the beer board's copy.
+// Self-test for seven blocks of check-dashboard-live.ps1: the sync with origin, the family-votes
+// build stamp, the gate on the design documents, the cards in the live status feed, the release each
+// card named some hours ago, the age of the health history, and the beer board's copy.
 //
 //   node scripts/check-dashboard-live.selftest.mjs
 //
@@ -30,15 +30,15 @@ const git = (...args) => {
 };
 
 // Runs one block as scripts/block.ps1 under root and returns what it added to the two lists.
-// before: lines the block needs in front of it.
-const block = (name, root, before = []) => {
+// before: lines the block needs in front of it. after: lines that report what else it set.
+const block = (name, root, before = [], after = []) => {
   const cut = source.match(new RegExp(`# block:${name}:begin\\r?\\n([\\s\\S]*?)# block:${name}:end`));
   if (!cut) return { fail: [], note: [], raw: `no ${name} block between markers` };
   mkdirSync(join(root, "scripts"), { recursive: true });
   const file = join(root, "scripts", "block.ps1");
   writeFileSync(file, [
     '$ErrorActionPreference = "Continue"', "$MaxUnsyncedHours = 6", "$fail = @()", "$note = @()", ...before,
-    cut[1],
+    cut[1], ...after,
     '"RESULT " + (ConvertTo-Json -Compress -InputObject @{ fail = @($fail); note = @($note) })', "",
   ].join("\n"));
   const run = spawnSync("powershell", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", file], { encoding: "utf8", env });
@@ -144,9 +144,10 @@ try {
     const registry = { projects: [{ id: "Jars" }, { id: "Lids", retired: "2026-01-01" }, { id: "Donut", usageOnly: true }] };
     let n = 0;
     const json = (v) => `ConvertFrom-Json '${JSON.stringify(v)}'`;
-    const feed = (live, site = { Jars: card(48), Lids: card(900) }) => block("statuses", join(scratch, "feed" + ++n), [
+    const feed = (live, site = { Jars: card(48), Lids: card(900) }, older = { Jars: card(48), Lids: card(900) }) => block("statuses", join(scratch, "feed" + ++n), [
       "$MaxAgeHours = 5.5", `$statuses = ${typeof live === "string" ? `'${live}'` : json(live)}`, `$registry = ${json(registry)}`, "$siteCards = @{}",
-      ...Object.entries(site).map(([id, c]) => `$siteCards['${id}'] = ${json(c)}`),
+      ...Object.entries(site).map(([id, c]) => `$siteCards['${id}'] = ${json(c)}`), "$olderStamps = @{}",
+      ...Object.entries(older).map(([id, c]) => `$olderStamps['${id}'] = [DateTimeOffset]::Parse('${c.lastReleaseAt}', [Globalization.CultureInfo]::InvariantCulture)`),
     ]);
 
     let r = feed({ Jars: card(48), Lids: card(900) });
@@ -157,8 +158,17 @@ try {
     ok(r.fail.length === 1 && /does not call public: Donut$/.test(r.fail[0]), "a card of a project with no public card is a failure that names it", r);
     r = feed({ Jars: card(90), Lids: card(900) });
     ok(r.fail.length === 1 && /the Jars card .* is old: .*48\.0h ago \(limit 5\.5h\)/.test(r.fail[0]), "a card older than the site's own, two days after the release, is a failure", r);
-    r = feed({ Jars: card(90), Lids: card(900) }, { Jars: card(2), Lids: card(900) });
+    r = feed({ Jars: card(90), Lids: card(900) }, { Jars: card(2), Lids: card(900) }, { Jars: card(90), Lids: card(900) });
     ok(r.fail.length === 0, "a release two hours old may still be waiting for the next upload", r);
+    r = feed({ Jars: card(12), Lids: card(900) }, { Jars: card(2), Lids: card(900) }, { Jars: card(6), Lids: card(900) });
+    ok(r.fail.length === 1 && /the Jars card .* is old: .*already named one of .* more than 5\.5h ago$/.test(r.fail[0]),
+      "a release two hours old does not hide an earlier one the feed also lacks", r);
+    r = feed({ Jars: card(12), Lids: card(900) }, { Jars: card(12), Lids: card(900) }, { Jars: card(6), Lids: card(900) });
+    ok(r.fail.length === 0, "a stamp the site has since corrected backwards is no failure", r);
+    r = feed({ Jars: card(90), Lids: card(900) }, { Jars: card(2), Lids: card(900) }, { Lids: card(900) });
+    ok(r.fail.length === 0, "a card with no older copy is held to the site's own alone", r);
+    r = feed({ Jars: { version: "1.0.0" }, Lids: card(900) }, { Jars: card(2), Lids: card(900) }, { Jars: card(6), Lids: card(900) });
+    ok(r.fail.length === 1 && /Jars card .* no readable lastReleaseAt/.test(r.fail[0]), "nor does it hide a live card with no release time", r);
     r = feed({ Jars: card(48), Lids: card(900) }, { Jars: west(50), Lids: card(900) });
     ok(r.fail.length === 0, "a newer card passes when the site's stamp has another offset", r);
     r = feed({ Jars: west(48), Lids: card(900) }, { Jars: card(50), Lids: card(900) });
@@ -167,6 +177,39 @@ try {
     ok(r.fail.length === 1 && /Jars card .* no readable lastReleaseAt/.test(r.fail[0]), "a card with no release time, where the site's own has one, is a failure", r);
     r = feed("not a feed");
     ok(r.fail.length === 1 && /did not parse into cards/.test(r.fail[0]), "an answer that is not a set of cards is a failure", r);
+  }
+
+  // The release each card named some hours ago, read from a scratch repository's own origin/main.
+  {
+    const root = join(scratch, "older"), cards = join(root, "status", "data");
+    const ago = (h) => new Date(Date.now() - h * 3600000).toISOString().slice(0, 19) + "Z";
+    const commit = (h, files) => {
+      for (const [id, text] of Object.entries(files)) writeFileSync(join(cards, id + ".json"), text);
+      git("-C", root, "add", "status");
+      const when = { ...env, GIT_AUTHOR_DATE: ago(h), GIT_COMMITTER_DATE: ago(h) };
+      const r = spawnSync("git", ["-C", root, "-c", "user.name=Test", "-c", "user.email=test@example.invalid", "-c", "commit.gpgsign=false", "commit", "-q", "-m", "cards"], { encoding: "utf8", env: when });
+      if (r.status !== 0) throw new Error("git commit: " + r.stderr);
+      git("-C", root, "update-ref", "refs/remotes/origin/main", "HEAD");
+    };
+    const named = (stamp) => JSON.stringify({ lastReleaseAt: stamp, lastReleaseMessage: "Jos\u00e9\u2019s jars" });
+    const read = (...ids) => block("older", root, ["$MaxAgeHours = 5.5", "$olderStamps = @{}", "$siteCards = @{}", ...ids.map((id) => `$siteCards['${id}'] = 1`)],
+      ['foreach ($k in $olderStamps.Keys) { $note += "$k=" + $olderStamps[$k].UtcDateTime.ToString("yyyy-MM-ddTHH:mm:ssZ") }']);
+    mkdirSync(cards, { recursive: true });
+    git("init", "-q", "-b", "main", root);
+    const [first, second, third] = [ago(12), ago(6.5), ago(2)];
+    commit(3, { Jars: named(first) });
+    let r = read("Jars");
+    ok(r.fail.length === 1 && /no commit on origin\/main from before/.test(r.fail[0]), "a history too short to hold an older card is a failure", r);
+    git("-C", root, "update-ref", "-d", "HEAD");
+    commit(12, { Jars: named(first), Lids: named("soon") });
+    commit(6, { Jars: named(second) });
+    commit(2, { Jars: named(third), Donut: named(third) });
+    r = read("Jars");
+    ok(r.fail.length === 0 && r.note.includes(`Jars=${second}`), "the older card is the one origin/main held 5.5 hours ago", r);
+    r = read("Jars", "Donut");
+    ok(r.fail.length === 0 && r.note.some((x) => /the Donut card is newer than/.test(x)) && r.note.includes(`Jars=${second}`), "a card added since has no older copy, and says so", r);
+    r = read("Jars", "Lids");
+    ok(r.fail.length === 1 && /the Lids card in commit \w{8} has no readable lastReleaseAt/.test(r.fail[0]) && r.note.includes(`Jars=${second}`), "an older card with no readable release time is a failure that names it", r);
   }
 
   // The health history: the block is handed the file the live read would return.

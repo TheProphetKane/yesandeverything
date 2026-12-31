@@ -45,7 +45,13 @@ const BUILD = (/<meta name="house-plan-build" content="([^"]*)">/.exec(page) || 
 let failed = 0, ran = 0;
 const check = (ok, what) => { ran++; if (!ok) { failed++; console.log("  FAIL  " + what); } };
 const LOAD = "The saved changes did not load, so finished jobs may show as open.";
-const STALE = "Somebody changed that job more recently. Check it and tap again.";
+const FIRST = LOAD + " The Done boxes and switches will show when they do, and this page keeps trying.";
+// What a message calls a change: the job's name, then the control that was pressed.
+const label = (id, field = "Done") => (/data-name="([^"]*)"/.exec(cardTags.find(t => t.includes(`data-job="${id}"`))) || [])[1] + ` (${field})`;
+const STALE = id => `Somebody changed ${label(id)} more recently. Check it and tap again.`;
+const LATE = (id, field) => `No answer came for ${label(id, field)}, so that change may not have saved. Check it, and tap again if it did not.`;
+const FULL = { error: "The plan is full." };
+const REFUSED = (id, field) => `Not saved: ${label(id, field)}. ${FULL.error} Try it again.`;
 const settle = () => new Promise(r => setTimeout(r, 5));
 
 const element = () => {
@@ -58,7 +64,7 @@ const element = () => {
       toggle: (c, want) => (want ? classes.add(c) : classes.delete(c)),
     },
     addEventListener: (type, fn) => { (on[type] ||= []).push(fn); },
-    fire: type => (on[type] || []).forEach(fn => fn({})),
+    fire: (type, event = {}) => (on[type] || []).forEach(fn => fn(event)),
   };
 };
 // The list of recent changes: setting its text empties it, as in a browser.
@@ -118,13 +124,13 @@ const open = ({ storedName = "Jane", withList = false, typed = "Jane" } = {}) =>
     tags[card.dataset.job] = parts[".tag.mark"];
     cards.push(card);
   }
-  const note = element(), progress = element(), log = listElement(), controls = element(), doc = element(), win = element(), newer = element();
+  const note = element(), saving = element(), progress = element(), log = listElement(), controls = element(), doc = element(), win = element(), newer = element();
   let nameButton = null;
   const whoBar = Object.assign(element(), { appendChild: b => { nameButton = b; } });
   class Clock extends Date { static now() { return clock.now; } }
   const document = Object.assign(doc, {
     visibilityState: "visible",
-    getElementById: id => ({ "plan-note": note, "plan-progress": progress, "plan-log": log, "who-bar": whoBar, "newer-build": newer })[id] || null,
+    getElementById: id => ({ "plan-note": note, "plan-saving": saving, "plan-progress": progress, "plan-log": log, "who-bar": whoBar, "newer-build": newer })[id] || null,
     querySelectorAll: sel => (sel.startsWith("article.job") ? cards : sel.startsWith(".controls") ? [controls]
       : sel === "[data-g]" ? tiles
       : table && sel === "tr[data-job]" ? table.rows.filter(r => r.dataset.job)
@@ -149,13 +155,15 @@ const open = ({ storedName = "Jane", withList = false, typed = "Jane" } = {}) =>
       post: opts.method === "POST", body: opts.body ? JSON.parse(opts.body) : null,
       answer: async (j, status = 200) => { resolve({ ok: status < 400, status, json: async () => j }); await settle(); },
       fail: async () => { reject(new Error("Failed to fetch")); await settle(); },
+      // The answer starts and the line drops before its body is whole.
+      tear: async () => { resolve({ ok: true, status: 200, json: async () => { throw new Error("network error"); } }); await settle(); },
       // The answer starts and its body never ends.
       stall: async () => { resolve({ ok: true, status: 200, json: () => cut }); await settle(); },
       });
     }),
   });
   return {
-    asked, boxes, switches, tags, tiles, note, progress, log, controls, table, document, pages, clock, newer, timers,
+    asked, boxes, switches, tags, tiles, note, saving, progress, log, controls, table, document, pages, clock, newer, timers,
     wait: async seconds => {
       clock.now += seconds * 1000;
       for (const [id, t] of [...timers]) if (t.at <= clock.now) { timers.delete(id); t.fn(); }
@@ -167,6 +175,8 @@ const open = ({ storedName = "Jane", withList = false, typed = "Jane" } = {}) =>
     show: async () => { document.visibilityState = "visible"; document.fire("visibilitychange"); await settle(); },
     hide: async () => { document.visibilityState = "hidden"; document.fire("visibilitychange"); await settle(); },
     online: async () => { window.fire("online"); await settle(); },
+    // True when closing the page asks first.
+    leave: () => { let asks = false; window.fire("beforeunload", { preventDefault: () => { asks = true; } }); return asks; },
   };
 };
 const plan = (jobs = {}, extra = {}) => ({ jobs, at: 1, log: [], ...extra });
@@ -191,7 +201,7 @@ const [A, B] = marked.map(c => c.id);
   check(!p.boxes[A].checked, "two failed changes leave the box unticked");
   check(p.switches[A].textContent === "Move to Wanted", "two failed changes leave the job in Needed");
   check(p.progress.textContent.startsWith("0 of "), "two failed changes count no job done");
-  check(p.note.textContent.startsWith("Not saved: ") && !p.note.hidden, "a failed change says so");
+  check(p.note.textContent === LATE(A) + "\n" + LATE(A, "Needed or Wanted") && !p.note.hidden, "each failed change says so on its own line");
 }
 {
   const p = open();
@@ -208,9 +218,9 @@ const [A, B] = marked.map(c => c.id);
   await p.asked[0].answer(plan());
   await p.tick(A, true);
   await p.tick(B, true);
-  await p.asked[1].fail();
+  await p.asked[1].answer(FULL, 429);
   await p.asked[2].answer(plan({ [B]: { done: true } }));
-  check(p.note.textContent.startsWith("Not saved: ") && !p.note.hidden, "another job's save leaves the failure showing");
+  check(p.note.textContent === REFUSED(A) && !p.note.hidden, "another job's save leaves the failure showing");
   await p.tick(A, true);
   await p.asked[3].answer(plan({ [A]: { done: true }, [B]: { done: true } }));
   check(p.note.hidden, "saving the failed job clears its message");
@@ -219,11 +229,21 @@ const [A, B] = marked.map(c => c.id);
   const p = open();
   await p.asked[0].answer(plan());
   await p.tick(A, true);
-  await p.asked[1].fail();
+  await p.asked[1].answer(FULL, 429);
   await p.tick(B, true);
-  check(p.note.hidden, "a new tap with nothing waiting clears the old message");
-  await p.asked[2].answer(plan({ [B]: { done: true } }));
-  check(p.note.hidden, "an old message does not come back after another job saves");
+  check(p.note.textContent === REFUSED(A), "a tap on another job leaves the message, which names its own job");
+  await p.asked[2].answer(FULL, 429);
+  check(p.note.textContent === REFUSED(A) + "\n" + REFUSED(B) && !p.note.hidden, "two lost changes are both named");
+  await p.tick(B, true);
+  check(p.note.textContent === REFUSED(A), "a tap clears its own job's message at once");
+  await p.asked[3].answer(plan({ [B]: { done: true } }));
+  check(p.note.textContent === REFUSED(A) && !p.note.hidden, "saving one of them leaves the other named");
+  await p.online();
+  await p.asked[4]?.answer(plan({ [B]: { done: true } }));
+  check(p.note.textContent === REFUSED(A), "a read that still lacks the change leaves its message");
+  await p.online();
+  await p.asked[5]?.answer(plan({ [A]: { done: true }, [B]: { done: true } }));
+  check(p.note.hidden && p.boxes[A].checked, "a read that holds the change, made from another phone, clears its message");
 }
 
 // 2. The shared state is read again, and a failed read is said out loud.
@@ -231,7 +251,7 @@ const [A, B] = marked.map(c => c.id);
   const p = open();
   await p.asked[0].fail();
   check(p.controls.hidden, "with no shared state the controls stay hidden");
-  check(p.note.textContent === LOAD && !p.note.hidden, "a failed first read shows the note");
+  check(p.note.textContent === FIRST && !p.note.hidden, "a failed first read shows the note and says the controls are missing");
   await p.online();
   check(p.asked.length === 2, "coming online reads again");
   if (p.asked[1]) await p.asked[1].answer(plan({ [A]: { done: true } }));
@@ -265,10 +285,10 @@ const [A, B] = marked.map(c => c.id);
   const p = open();
   await p.asked[0].answer(plan());
   await p.tick(A, true);
-  await p.asked[1].fail();
+  await p.asked[1].answer(FULL, 429);
   await p.online();
   if (p.asked[2]) await p.asked[2].answer(plan());
-  check(p.note.textContent.startsWith("Not saved: ") && !p.note.hidden, "a good read leaves a failed save's message showing");
+  check(p.note.textContent === REFUSED(A) && !p.note.hidden, "a good read leaves a failed save's message showing");
 }
 {
   const p = open();
@@ -289,7 +309,7 @@ const [A, B] = marked.map(c => c.id);
   await p.tick(A, false);
   await p.asked[1].answer(plan({ [A]: { done: true } }, { stale: true }));
   check(p.boxes[A].checked, "the kept change is the one drawn");
-  check(p.note.textContent === STALE && !p.note.hidden, "a change that lost to a later one says so");
+  check(p.note.textContent === STALE(A) && !p.note.hidden, "a change that lost to a later one says so");
   await p.tick(A, false);
   await p.asked[2].answer(plan({ [A]: { done: false } }));
   check(p.note.hidden && !p.boxes[A].checked, "a tap that saves clears that message");
@@ -657,7 +677,6 @@ for (const name of ["", "floors", "basement", "bins", "dnd-room", "done"]) {
 // 22. A save or a read with no answer is let go after twenty seconds. The save says it may not have landed,
 // the next tap goes out, and the shared state is read again.
 {
-  const LATE = "No answer came, so that change may not have saved. Check it, and tap again if it did not.";
   for (const how of ["no answer", "a body that never ends"]) {
     const p = open();
     await p.asked[0].answer(plan());
@@ -667,19 +686,19 @@ for (const name of ["", "floors", "basement", "bins", "dnd-room", "done"]) {
     await p.wait(15);
     check(p.asked.length === 2 && p.boxes[A].checked && p.note.hidden, `${how}: a slow save has longer than fifteen seconds`);
     await p.wait(6);
-    check(p.note.textContent === LATE && !p.note.hidden, `${how}: a save cut off says it may not have saved`);
+    check(p.note.textContent === LATE(A) && !p.note.hidden, `${how}: a save cut off says it may not have saved`);
     check(!p.boxes[A].checked && p.boxes[B].checked, `${how}: the cut off tap comes off and the next one stays`);
     check(p.asked.length === 3 && p.asked[2].post && p.asked[2].body.job === B, `${how}: the next tap is sent`);
     await p.asked[2]?.answer(plan({ [B]: { done: true } }));
     check(p.asked.length === 4 && !p.asked[3].post, `${how}: the shared state is read once nothing waits`);
     await p.asked[3]?.answer(plan({ [A]: { done: true }, [B]: { done: true } }));
     check(p.boxes[A].checked && p.boxes[B].checked, `${how}: a save that landed after all is drawn`);
-    check(p.note.textContent === LATE, `${how}: the read leaves the message showing`);
+    check(p.note.hidden, `${how}: a read that shows it landed clears the message`);
     check(p.timers.size === 0, `${how}: no limit is left running`);
   }
   const q = open();
   await q.wait(21);
-  check(q.note.textContent === LOAD && !q.note.hidden && q.controls.hidden, "a read with no answer shows the note");
+  check(q.note.textContent === FIRST && !q.note.hidden && q.controls.hidden, "a read with no answer shows the note");
   await q.online();
   await q.asked[1]?.answer(plan());
   check(q.note.hidden && !q.controls.hidden, "the read after it clears the note");
@@ -741,6 +760,98 @@ for (const name of ["", "floors", "basement", "bins", "dnd-room", "done"]) {
   check(/About 510 square feet/.test(floors) && /about 510 sq ft/.test(drawn), "the garage has the size it is drawn at, on the page and the drawing");
   check(/<li>The loft\. /.test(floors.slice(floors.indexOf("Where the drawing may not match"))), "the floors page says the loft departs from the builder's drawing");
   check(!/changes one thing from the drawing/.test(text("basement")), "the basement page does not call a wall already drawn a change");
+}
+
+// 25. A tap is drawn before it is stored, so a line counts the changes on their way and closing the page
+// asks first. Both stop once every change has its answer.
+{
+  const p = open();
+  await p.asked[0].answer(plan());
+  check(p.saving.hidden && !p.leave(), "with nothing waiting no saving line shows and the page closes freely");
+  await p.tick(A, true);
+  check(p.saving.textContent === "Saving 1 change. Keep this page open." && !p.saving.hidden, "a waiting change shows the saving line");
+  check(p.leave(), "closing the page while a change waits asks first");
+  await p.tick(B, true);
+  check(p.saving.textContent === "Saving 2 changes. Keep this page open.", "the saving line counts two");
+  await p.asked[1].answer(plan({ [A]: { done: true } }));
+  check(p.saving.textContent === "Saving 1 change. Keep this page open." && !p.saving.hidden, "an answer takes its change off the count");
+  await p.asked[2].answer(FULL, 429);
+  check(p.saving.hidden && !p.saving.textContent && !p.leave(), "a refusal ends the saving line");
+  await p.tick(B, true);
+  check(!p.saving.hidden, "the next tap shows it again");
+  await p.wait(21);
+  check(p.saving.hidden && !p.leave(), "a save cut off ends the saving line");
+  for (const id of ["plan-saving", "plan-note"]) check(new RegExp(`<p [^>]*id="${id}" role="status" hidden></p>`).test(page), `${id} is built hidden`);
+}
+
+// 26. A save whose answer was lost may have landed, so the page says that and reads the plan again. Only a
+// refusal in words says Not saved.
+for (const [how, lose] of [
+  ["a body that breaks", r => r.tear()],
+  ["a dropped line", r => r.fail()],
+  ["an answer that is not the plan", r => r.answer({ ok: true })],
+  ["a refusal with no words", r => r.answer({}, 502)],
+]) {
+  const p = open();
+  await p.asked[0].answer(plan());
+  await p.tick(A, true);
+  await lose(p.asked[1]);
+  check(p.note.textContent === LATE(A) && !p.note.hidden, `${how}: the message says the change may not have saved`);
+  check(p.asked.length === 3 && !p.asked[2].post, `${how}: the plan is read again`);
+  await p.asked[2]?.answer(plan({ [A]: { done: true } }));
+  check(p.boxes[A].checked && p.note.hidden, `${how}: a change that landed is drawn and its message goes`);
+}
+{
+  const p = open();
+  await p.asked[0].answer(plan());
+  await p.tick(A, true);
+  await p.asked[1].answer(FULL, 429);
+  check(p.note.textContent === REFUSED(A) && p.asked.length === 2, "a refusal in words says Not saved and reads nothing");
+}
+
+// 27. A failed read is tried again while the page is in view, waiting longer each time, on one timer.
+{
+  const p = open();
+  await p.asked[0].answer({}, 503);
+  check(p.controls.hidden && p.timers.size === 1, "a failed first read sets one timer");
+  let reads = 1;
+  for (const seconds of [30, 60, 120, 240, 300, 300]) {
+    await p.wait(seconds - 1);
+    check(p.asked.length === reads, `no read starts before ${seconds} seconds`);
+    await p.wait(1);
+    check(p.asked.length === ++reads, `a read starts after ${seconds} seconds`);
+    await p.asked.at(-1).answer({}, 503);
+    check(p.timers.size === 1, "one timer stands after another failure");
+  }
+  await p.hide();
+  check(p.timers.size === 0, "a page out of sight drops the timer");
+  await p.show();
+  await p.asked.at(-1).answer({}, 503);
+  await p.online();
+  check(p.timers.size === 1, "a read started another way leaves only its own limit");
+  await p.asked.at(-1).answer(plan({ [A]: { done: true } }));
+  check(!p.controls.hidden && p.boxes[A].checked && p.note.hidden && p.timers.size === 0, "a good read shows the controls, clears the note and leaves no timer");
+  await p.show();
+  await p.asked.at(-1).answer({}, 503);
+  check(p.note.textContent === LOAD, "once the controls are shown a failed read does not call them missing");
+  const before = p.asked.length;
+  await p.wait(30);
+  check(p.asked.length === before + 1, "a good read starts the waits again at thirty seconds");
+  await p.asked.at(-1).fail();
+  // A change on its way holds the read back, and its refusal must not end the tries.
+  await p.wait(45);
+  await p.tick(A, false);
+  await p.wait(15);
+  check(p.asked.length === before + 2 && p.asked.at(-1).post, "no try starts while a change waits");
+  await p.asked.at(-1).answer(FULL, 429);
+  await p.wait(120);
+  check(p.asked.length === before + 3 && !p.asked.at(-1).post, "the tries go on after it is refused");
+}
+{
+  const p = open();
+  await p.hide();
+  await p.asked[0].fail();
+  check(p.timers.size === 0, "a read that fails out of sight sets no timer");
 }
 
 if (failed) { console.log(`house-plan self-test: ${failed} of ${ran} checks failed`); process.exit(1); }

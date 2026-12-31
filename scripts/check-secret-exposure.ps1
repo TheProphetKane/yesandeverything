@@ -22,7 +22,8 @@
 # It also holds the seven shapes scripts/hooks/pre-commit refuses and this list lacked: the
 # payment provider's live, restricted, and webhook keys, an Amazon access key id, a Slack
 # token, a Supabase access token, and a Resend key. Each is matched in the case the hook
-# matches it in, because -match reads every other pattern here in either case.
+# matches it in, because -match reads every other pattern here in either case. An eighth, the
+# webhook address on Discord's older host name (discordapp.com), was missed until 2026-12-31.
 #
 # Scans every git-TRACKED file's content (git ls-files), not just staged files, so
 # it also catches an artifact that another repo's script committed directly with
@@ -49,7 +50,7 @@ $ErrorActionPreference = "Stop"
 Set-Location (Join-Path $PSScriptRoot "..")
 
 $ContentPatterns = @(
-    'discord\.com/api/webhooks/\d{6,}/[A-Za-z0-9_\-]{20,}',   # Discord webhook URL
+    'discord(?:app)?\.com/api/webhooks/\d{6,}/[A-Za-z0-9_\-]{20,}', # Discord webhook URL, on either host name
     '-----BEGIN [A-Z ]*PRIVATE KEY-----',                     # PEM private key
     '\bghp_[A-Za-z0-9]{36,}\b',                                # GitHub PAT (classic)
     '\bgithub_pat_[A-Za-z0-9_]{22,}\b',                        # GitHub PAT (fine-grained)

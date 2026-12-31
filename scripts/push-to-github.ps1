@@ -282,7 +282,7 @@ $suspectNames = @($staged -split "`n" | Where-Object { $_ } | ForEach-Object { $
 $secretContentPatterns = @(
     'sk_live_[A-Za-z0-9]', 'whsec_[A-Za-z0-9]', 'rk_live_[A-Za-z0-9]',
     're_[A-Za-z0-9]{20}', 'ghp_[A-Za-z0-9]{20}',
-    'github_pat_[A-Za-z0-9_]{20}', 'discord\.com/api/webhooks/\d',
+    'github_pat_[A-Za-z0-9_]{20}', 'discord(?:app)?\.com/api/webhooks/\d',
     '\bsk-ant-[A-Za-z0-9_\-]{20}', '\bsk-proj-[A-Za-z0-9_\-]{20}',
     'sbp_[a-f0-9]{40}', 'eyJ[A-Za-z0-9_\-]{20,}\.[A-Za-z0-9_\-]{10,}',
     '-----BEGIN [A-Z ]*PRIVATE KEY-----'

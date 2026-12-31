@@ -6,6 +6,7 @@
 // the page's own error banner was captured and never compared. A small capture written out by hand
 // passes here, then each group is emptied or reworded and has to fail by name. No network.
 
+import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
@@ -25,7 +26,7 @@ def no_fetch(url):
     raise RuntimeError("the test reached for " + url)
 A.fetch = no_fetch
 job = json.loads(sys.stdin.buffer.read().decode("utf-8"))
-out = {"pages": [], "tokens": [], "open": [], "status": [], "copies": [], "places": []}
+out = {"pages": [], "tokens": [], "open": [], "status": [], "copies": [], "places": [], "files": []}
 for c in job["pages"]:
     del A.rows[:]
     A.dashboard_rows(c["cap"], c["usage"], c["statuses"], c["constellation"], c["backfill"], c["reg"], c["trend"])
@@ -54,6 +55,13 @@ for c in job["copies"]:
 for site in job["places"]:
     del A.rows[:]
     out["places"].append([A.report_place(site, datetime(2026, 12, 23, 12, 0, tzinfo=timezone.utc)), list(A.rows)])
+for site in job["places"]:
+    asked = []
+    A.fetch = lambda url: asked.append(url) or {}
+    A.site_files(site, None, ["Gnosis"])
+    A.site_files(site, "{}", [])
+    A.site_file(site, "/dashboard/data/usage.json")
+    out["files"].append(asked)
 sys.stdout.buffer.write(json.dumps(out).encode("utf-8"))
 `;
 const run = (job) => {
@@ -109,7 +117,7 @@ const fixture = () => ({
     },
     wheel: 4,
     spotlights: [
-      { head: { name: "All Projects", version: null, pos: "1 / 4", stale: false }, chips: [], text: "today 4.0k ($4.00) / all-time 20.0k ($12.00) / 10 transcripts\n7d 6.0k · 30d 6.0k\n70%\nMEAN COMPLETE\n1\nACTIONS OPEN\nto done0 left\nfound1 open / 7 closed + 0 audit\nqueuedprivate + 0 backlog\n1 parked" },
+      { head: { name: "All Projects", version: null, pos: "1 / 4", stale: false }, chips: [], text: "today 4.0k ($4.00) / all-time 20.0k ($12.00) / 10 transcripts\n7d 6.0k · 30d 6.0k\n70%\nMEAN COMPLETE\n1\nACTIONS OPEN\nto done0 left\nfound1 open / 7 closed\nqueuedprivate + 0 backlog\n1 parked" },
       { head: { name: "Yes& Everything", version: "096cfc4b", pos: "2 / 4", stale: false }, chips: ["found0 open / 2 closed", "queuedprivate", "1 parked"], text: "today 3.0k ($3.00) / all-time 8.0k ($4.00) / 2 transcripts\n7d 3.0k · 30d 3.0k" },
       { head: { name: "Gnosis", version: "v0.3.7", pos: "3 / 4", stale: false }, chips: ["found1 open / 4 closed", "queuedprivate", "tunnel up"], text: "today 1.0k ($1.00) / all-time 9.0k ($5.00) / 3 transcripts\n7d 3.0k · 30d 3.0k\n55%\nCOMPLETE" },
       { head: { name: "Coiled Guardian", version: null, pos: "4 / 4", stale: false }, chips: [], text: "today private / all-time 2.0k ($2.00) / 4 transcripts" },
@@ -262,7 +270,7 @@ cases.push(
   // Gnosis's own health is on its card, so the scores here are a retired project's and the mean is its own.
   ["a health label with every figure of the cards in it", (D, f) => {
     f.statuses.Cattery.barRaise.health = 73; f.statuses.Gnosis.barRaise.openFindings = [{ id: "a-01", firstSeen: "2026-12-19" }, { id: "a-02", firstSeen: "2026-12-21T02:00:00Z" }]; f.statuses.Gnosis.audit = { findings: { low: 2 } };
-    D.band.nums[1] = "2\nAUDIT"; spots(D, "+ 0 audit", "+ 2 audit"); chip(D, 2, "4 closed", "4 closed + 2 audit");
+    D.band.nums[1] = "2\nAUDIT"; spots(D, "7 closed", "7 closed + 2 audit"); chip(D, 2, "4 closed", "4 closed + 2 audit");
     D.band.nums.push("4d\nOLDEST OPEN"); D.spotlights[0].text += "\n73\nMEAN HEALTH\n4d\nOLDEST FINDING";
     D.views.health.chart = D.views.health.chart.replace("7 closed;", "7 closed, health 73, oldest 4d, 2 from the nightly audit;");
   }, []],
@@ -288,9 +296,10 @@ const chips = (D, f, words) => {
 cases.push(
   ["verdicts of the running projects, and a count of the others", (D, f) => chips(D, f, "1 working\n2 paused or retired"), []],
   ["a stopped project's verdict counted", (D, f) => chips(D, f, "1 working\n2 needs-attention"), ["bucket needs-attention", "bucket paused or retired"]],
+  ["an audit part of nothing, which the page never prints", (D) => spots(D, "7 closed", "7 closed + 0 audit"), ["found line"]],
   ["a retired project's audit left out", (D, f) => { f.statuses.Cattery.audit = { findings: { medium: 3 } }; }, []],
-  ["a retired project's audit counted", (D, f) => { f.statuses.Cattery.audit = { findings: { medium: 3 } }; D.band.nums[1] = "3\nAUDIT"; spots(D, "+ 0 audit", "+ 3 audit"); }, ["band audit", "found line"]],
-  ["a project the registry marks as paused, its audit counted", (D, f) => { f.reg.projects[2].stalled = "2026-09-22"; f.statuses.Gnosis.audit = { findings: { low: 2 } }; chip(D, 2, "4 closed", "4 closed + 2 audit"); D.spotlights[2].chips.push("stalledsince 2026-09-22"); D.band.nums[1] = "2\nAUDIT"; spots(D, "+ 0 audit", "+ 2 audit"); }, ["band audit", "found line"]],
+  ["a retired project's audit counted", (D, f) => { f.statuses.Cattery.audit = { findings: { medium: 3 } }; D.band.nums[1] = "3\nAUDIT"; spots(D, "7 closed", "7 closed + 3 audit"); }, ["band audit", "found line"]],
+  ["a project the registry marks as paused, its audit counted", (D, f) => { f.reg.projects[2].stalled = "2026-09-22"; f.statuses.Gnosis.audit = { findings: { low: 2 } }; chip(D, 2, "4 closed", "4 closed + 2 audit"); D.spotlights[2].chips.push("stalledsince 2026-09-22"); D.band.nums[1] = "2\nAUDIT"; spots(D, "7 closed", "7 closed + 2 audit"); }, ["band audit", "found line"]],
 );
 
 // From midnight Central to the first collection the feed holds nothing for today. The page prints
@@ -354,7 +363,7 @@ const wholeCard = (D, f) => {
   Object.assign(f.statuses.Gnosis.barRaise, { deferred: [{ id: "b-01" }, { id: "b-02" }], verdict: "working" });
   D.spotlights[2].chips = ["working", "milestoneM4: The seven wards of the old... (in-progress)", "to done2 left", "found1 open / 4 closed + 3 audit", "queuedprivate", "2 parked", "pushed today", "tree dirty", "credentials valid"];
   D.band.nums[1] = "3\nAUDIT";
-  spots(D, "to done0", "to done2"); spots(D, "+ 0 audit", "+ 3 audit"); spots(D, "1 parked", "3 parked"); D.spotlights[0].text += "\n1 working";
+  spots(D, "to done0", "to done2"); spots(D, "7 closed", "7 closed + 3 audit"); spots(D, "1 parked", "3 parked"); D.spotlights[0].text += "\n1 working";
   D.lists.done = D.lists.done.replace("55% complete", "55% complete\nmilestone M4: The seven wards of the old harbour town (in-progress)\n2 conditions left, from .project-context.json\none\ntwo");
   D.views.health.chart = D.views.health.chart.replace("7 closed;", "7 closed, 3 from the nightly audit;");
 };
@@ -467,6 +476,14 @@ places.forEach(([site, file, ok], i) => {
   check(at === file && title.includes(String(site)) === (file !== LIVE), "a capture of " + site + " is reported in " + file + " (" + at + ", " + title + ")");
   fails(rows, "a capture of " + site, ok ? [] : ["address captured"]);
 });
+// The pages read these by relative path, so a local copy is judged against its own files.
+const base = ["https://yesandeverything.com", "https://yesandeverything.com", "http://localhost:8080", "https://yesandeverything.com"];
+const rest = ["/status/data/constellation.json", "/dashboard/data/usage-today.json", "/dashboard/data/backfill.json"];
+places.forEach(([site], i) => {
+  const want = [...rest, "/dashboard/data/health-trend.json", "/status/data/Gnosis.json", ...rest, "/dashboard/data/usage.json"].map((p) => base[i] + p);
+  check(got.files[i].join() === want.join(), "a capture of " + site + " is compared with the files of " + base[i] + " (" + got.files[i] + ")");
+});
+check(!/fetch\(SITE/.test(readFileSync(join(HERE, "audit-dashboard-page.py"), "utf8")), "no file of the site is read past the captured address");
 check(got.pages[0].length > 50, "the plain capture is compared row by row (" + got.pages[0].length + ")");
 tokens.forEach(([what, , , , ok], i) => {
   const r = got.tokens[i];
