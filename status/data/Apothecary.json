@@ -44,24 +44,59 @@
     }
   },
   "barRaise": {
-    "latestReportPath": "docs/BAR_RAISE-2026-12-23.md",
-    "latestReportAt": "2026-12-24T00:40:13Z",
+    "latestReportPath": "docs/BAR_RAISE-2026-12-30.md",
+    "latestReportAt": "2026-12-31T00:39:56Z",
     "verdict": "working",
-    "topFinding": "Apothecary is working at health 89, against 90 on 2026-12-16. The three findings opened that day are closed, and ten releases followed (v1.6.10 to v1.7.1). The two-tab protection added in v1.6.13 and v1.6.14 has a hole: folding a preview panel in a stale tab counts as an edit, so it saves that tab's old label over the newer one and takes away the button that would have recovered it (src/render.js:799-812, src/main.js:291-293 and 351). Three more medium findings sit in the same save and undo area. The Latin name also reads below the project's own contrast bar on 14 of 16 parchments, the default included. B20 still waits on Kane: no sheet has been printed on a real printer.",
-    "actionsOpen": 3,
+    "topFinding": "Apothecary is working at health 88, against 89 on 2026-12-23. Six of that review's nine medium findings are fixed and live, in five releases from v1.7.2 to v1.7.6. The largest new finding is measured: herb accent colours, which print the herb title and the properties, fall under the project's own 4.5 to 1 contrast bar on 15 of the 16 parchments. The default label on the default parchment reads 4.26, and 152 of the 550 herbs miss the bar there. The new Undo also has gaps a person can reach: a double-click on Load loses the unsaved label it promised to keep, and loading the other tab's version offers no Undo at all. The printer pass (B20) still waits on Kane.",
+    "actionsOpen": 9,
     "actionsClosed": 88,
     "actions": [
       {
+        "id": "data-integrity-08",
+        "severity": "MED",
+        "title": "While an Undo offer is live and the label has not been edited, keep the earliest kept label instead of replacing it.",
+        "lens": "data-integrity",
+        "priority": 15
+      },
+      {
+        "id": "data-integrity-09",
+        "severity": "MED",
+        "title": "Copy the label before the other tab's version loads and offer it back through offerUndo.",
+        "lens": "data-integrity",
+        "priority": 15
+      },
+      {
+        "id": "data-integrity-10",
+        "severity": "MED",
+        "title": "Merge the other tab's layoutPresets into this tab's list when its storage event arrives.",
+        "lens": "data-integrity",
+        "priority": 15
+      },
+      {
+        "id": "generative-art-palette-discipline-05",
+        "severity": "MED",
+        "title": "Darken the label accent in its own hue at render time until it reads 4.5 to 1 on the chosen parchment, with the parchment means moved into data/textures.js, and extend check 12f to every herb accent, swatch, and item colour as drawn.",
+        "lens": "generative-art-palette-discipline",
+        "priority": 15
+      },
+      {
         "id": "performance-04",
         "severity": "MED",
-        "title": "Fetch the full-size texture when a print or export looks likely (pointer or focus on those buttons, the Output section opening, the print shortcut), keep a print from the browser menu showing its texture, and correct PROJECT_SPEC.md:210.",
+        "title": "Fetch the full-size texture when a print or export looks likely (pointer or focus on those buttons, the Output section opening, the print shortcut), keep a print from the browser menu showing its texture, and correct PROJECT_SPEC.md:212.",
         "lens": "performance",
+        "priority": 10
+      },
+      {
+        "id": "data-integrity-11",
+        "severity": "MED",
+        "title": "Filter zone and hidden entries by their key, string or object, in removeCustom, and test a moved section.",
+        "lens": "data-integrity",
         "priority": 10
       },
       {
         "id": "maintainability-06",
         "severity": "MED",
-        "title": "Set the README count and list to eleven, and point the annex row and spec line 432 at editor-sync.js and herb-autocomplete.js.",
+        "title": "Set the README count and list to eleven, and point the annex row and spec line 434 at editor-sync.js and herb-autocomplete.js.",
         "lens": "maintainability",
         "priority": 10
       },
@@ -71,6 +106,13 @@
         "title": "Correct the three hazards lines and set backlog_path to BACKLOG.md.",
         "lens": "maintainability",
         "priority": 10
+      },
+      {
+        "id": "solo-tool-ux-08",
+        "severity": "MED",
+        "title": "Fix the status line to the window on the one-column layout, so the Load message and its Undo show wherever the page is scrolled.",
+        "lens": "solo-tool-ux",
+        "priority": 9
       }
     ],
     "deferred": [
@@ -79,59 +121,105 @@
         "severity": "MED",
         "lens": "generative-art-print-fidelity",
         "title": "No Chrome, Safari or Firefox manual print pass is recorded, and the v1.5.0 sheet printing (Avery 5160, 5163, 8164 and A4) has never run on a printer (B20).",
-        "reason": "needs a physical print in three browsers that only Kane can run; tracked as BACKLOG.md B20"
+        "reason": "needs a physical print in three browsers that only Kane can run; tracked as BACKLOG.md B20",
+        "firstSeen": "2026-12-02",
+        "runsOpen": 1
       },
       {
         "id": "strategic-kill-this-02",
         "severity": "LOW",
         "lens": "strategic-kill-this",
         "title": "The Cloudflare web analytics beacon is allowed in the page policy, yet no visitor figure appears in the project's records.",
-        "reason": "the visitor count needs a read of the Cloudflare web analytics dashboard, an account portal"
+        "reason": "the visitor count needs a read of the Cloudflare web analytics dashboard, an account portal",
+        "firstSeen": "2026-12-16",
+        "runsOpen": 1
       }
     ],
-    "health": 89,
+    "health": 88,
     "lensScores": {
-      "architecture": 93,
-      "reliability": 84,
+      "architecture": 92,
+      "reliability": 82,
       "security": 96,
       "performance": 82,
-      "data-integrity": 86,
-      "maintainability": 86,
-      "solo-tool-ux": 80,
-      "cost-economics": 87,
+      "data-integrity": 79,
+      "maintainability": 84,
+      "solo-tool-ux": 84,
+      "cost-economics": 91,
       "dependency": 96,
-      "observability": 86,
-      "strategic-kill-this": 78,
+      "observability": 90,
+      "strategic-kill-this": 86,
       "compliance-data-steward": 91,
-      "generative-art-schema-driven-correctness": 93,
+      "generative-art-schema-driven-correctness": 92,
       "generative-art-print-fidelity": 84,
-      "generative-art-palette-discipline": 85,
+      "generative-art-palette-discipline": 70,
       "release-pipeline-per-project-ps1-stack": 94,
-      "release-pipeline-discord-notify-wiring": 91,
-      "release-pipeline-version-pill-drift": 97,
+      "release-pipeline-discord-notify-wiring": 90,
+      "release-pipeline-version-pill-drift": 96,
       "release-pipeline-gate-page-publish": 96
     },
     "openFindings": [
       {
+        "id": "data-integrity-08",
+        "severity": "MED",
+        "priority": 15,
+        "runsOpen": 1,
+        "firstSeen": "2026-12-30"
+      },
+      {
+        "id": "data-integrity-09",
+        "severity": "MED",
+        "priority": 15,
+        "runsOpen": 1,
+        "firstSeen": "2026-12-30"
+      },
+      {
+        "id": "data-integrity-10",
+        "severity": "MED",
+        "priority": 15,
+        "runsOpen": 1,
+        "firstSeen": "2026-12-30"
+      },
+      {
+        "id": "generative-art-palette-discipline-05",
+        "severity": "MED",
+        "priority": 15,
+        "runsOpen": 1,
+        "firstSeen": "2026-12-30"
+      },
+      {
         "id": "performance-04",
         "severity": "MED",
         "priority": 10,
-        "runsOpen": 1,
+        "runsOpen": 2,
         "firstSeen": "2026-12-23"
+      },
+      {
+        "id": "data-integrity-11",
+        "severity": "MED",
+        "priority": 10,
+        "runsOpen": 1,
+        "firstSeen": "2026-12-30"
       },
       {
         "id": "maintainability-06",
         "severity": "MED",
         "priority": 10,
-        "runsOpen": 1,
+        "runsOpen": 2,
         "firstSeen": "2026-12-23"
       },
       {
         "id": "maintainability-07",
         "severity": "MED",
         "priority": 10,
-        "runsOpen": 1,
+        "runsOpen": 2,
         "firstSeen": "2026-12-23"
+      },
+      {
+        "id": "solo-tool-ux-08",
+        "severity": "MED",
+        "priority": 9,
+        "runsOpen": 1,
+        "firstSeen": "2026-12-30"
       }
     ],
     "tensionsOpen": [
@@ -140,12 +228,47 @@
           "performance",
           "maintainability"
         ],
-        "runsSeen": 5
+        "runsSeen": 6
       },
       {
         "lenses": [
-          "strategic-kill-this",
+          "performance",
           "reliability"
+        ],
+        "runsSeen": 2
+      },
+      {
+        "lenses": [
+          "maintainability",
+          "reliability"
+        ],
+        "runsSeen": 3
+      },
+      {
+        "lenses": [
+          "observability",
+          "compliance-data-steward"
+        ],
+        "runsSeen": 3
+      },
+      {
+        "lenses": [
+          "reliability",
+          "solo-tool-ux"
+        ],
+        "runsSeen": 2
+      },
+      {
+        "lenses": [
+          "data-integrity",
+          "solo-tool-ux"
+        ],
+        "runsSeen": 2
+      },
+      {
+        "lenses": [
+          "data-integrity",
+          "maintainability"
         ],
         "runsSeen": 2
       },
@@ -154,60 +277,32 @@
           "strategic-kill-this",
           "data-integrity"
         ],
-        "runsSeen": 1
+        "runsSeen": 2
       },
       {
         "lenses": [
           "cost-economics",
           "reliability"
         ],
-        "runsSeen": 1
-      },
-      {
-        "lenses": [
-          "performance",
-          "reliability"
-        ],
-        "runsSeen": 1
-      },
-      {
-        "lenses": [
-          "reliability",
-          "solo-tool-ux"
-        ],
-        "runsSeen": 1
-      },
-      {
-        "lenses": [
-          "data-integrity",
-          "solo-tool-ux"
-        ],
-        "runsSeen": 1
-      },
-      {
-        "lenses": [
-          "data-integrity",
-          "maintainability"
-        ],
-        "runsSeen": 1
-      },
-      {
-        "lenses": [
-          "maintainability",
-          "reliability"
-        ],
-        "runsSeen": 2
-      },
-      {
-        "lenses": [
-          "observability",
-          "compliance-data-steward"
-        ],
         "runsSeen": 2
       },
       {
         "lenses": [
           "generative-art-print-fidelity",
+          "maintainability"
+        ],
+        "runsSeen": 2
+      },
+      {
+        "lenses": [
+          "generative-art-palette-discipline",
+          "generative-art-print-fidelity"
+        ],
+        "runsSeen": 1
+      },
+      {
+        "lenses": [
+          "generative-art-schema-driven-correctness",
           "maintainability"
         ],
         "runsSeen": 1
