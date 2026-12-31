@@ -683,10 +683,12 @@ export const BEER_FIRST_YEAR = 2026;
 export const BEER_STASH_MAX = 400;
 // Beers on the bring-back list. All of them are one stored record, so the list has an end.
 export const BEER_MARKS_MAX = 400;
-// New stash entries, new stars and label reads one address may make in a day, so one address can
-// fill neither list and cannot spend everybody's label reads. Every phone in one house shares one address.
+// New stash entries, new stars, pours and label reads one address may make in a day, so one address can
+// fill neither list nor the board, and cannot spend everybody's label reads. Every phone in one house
+// shares one address. The 2026 night held 41 pours, so a pull with the admin's key goes past the share.
 export const BEER_NEW_STASH = 60;
 export const BEER_NEW_STARS = 60;
+export const BEER_NEW_POURS = 40;
 export const BEER_LABEL_SHARE = 80;
 export const BEER_SHARE_MS = 24 * 60 * 60 * 1000;
 // Changes that go to the beer log's lists rather than to this year's board.
@@ -1280,6 +1282,18 @@ export class BeerBoard {
     return true;
   }
 
+  // A pour put back gives its place in the day's share back to the address that pulled it, whoever puts it
+  // back. Only the newest pour can be put back, so one record of who pulled it is enough. A pour that was
+  // not counted leaves no record.
+  async pourBack(pid) {
+    const by = await this.storage.get("pouredBy");
+    if (!by || by.pid !== pid) return;
+    await this.storage.delete("pouredBy");
+    const key = "day:pour:" + by.ip;
+    const rec = await this.storage.get(key);
+    if (rec && rec.n > 0) await this.storage.put(key, { ...rec, n: rec.n - 1 });
+  }
+
   // The photo of a pour that was put back goes with it, and so do the ones it replaced. The spare copy is
   // noted here and deleted by the next scheduled copy.
   async dropPhotos(pid, where, now) {
@@ -1630,6 +1644,8 @@ export class BeerBoard {
     }
     // On a final night only the admin's own device can still fix a pour.
     const fixByAdmin = op.op === "edit" && !!op.admin && (await beerIsAdmin(this.env, op.admin, now));
+    // A pull from the admin's own device is not held to its address's share of the day.
+    const pourByAdmin = op.op === "pour" && !!op.admin && (await beerIsAdmin(this.env, op.admin, now));
     delete op.admin;
     const remember = async () => {
       if (!op.opId) return;
@@ -1733,6 +1749,15 @@ export class BeerBoard {
     if (op.op === "pour" && out.changed && (await this.storage.get("photo:" + op.pid))) {
       return json({ error: "That pour was already used. Pull again.", ...(await this.state(m, board)) }, 400);
     }
+    // A new pour counts against the address's share of the day, before anything is stored. The refusal is a
+    // 400, since the page holds a 429 and every later change behind it.
+    if (op.op === "pour" && out.changed) {
+      if (!pourByAdmin && !(await this.dayShare("pour", ip, now, BEER_NEW_POURS))) {
+        return json({ error: "Too many beers pulled from this address today. The admin can still pull one.", ...(await this.state(m, board)) }, 400);
+      }
+      if (ip && !pourByAdmin) await this.storage.put("pouredBy", { pid: op.pid, ip });
+      else await this.storage.delete("pouredBy");
+    }
     if (out.changed) {
       let seq = (await this.storage.get("seq")) || 0;
       if (out.archive) {
@@ -1745,6 +1770,7 @@ export class BeerBoard {
       }
       if (out.archive || out.removed) await this.storage.put("seq", seq);
       await this.storage.put("board:" + m.year, out.board);
+      if (op.op === "unpour") await this.pourBack(op.pid);
       if (op.op === "unpour" && board.pours.some(p => p.id === op.pid && p.photo)) await this.dropPhotos(op.pid, which, now);
       // The stash, the bring-back marks and the bans follow what a pour turned out to be.
       if (op.op === "reveal" || op.op === "edit" || op.op === "remove" || op.op === "clear") {

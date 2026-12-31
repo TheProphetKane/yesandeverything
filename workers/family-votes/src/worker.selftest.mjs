@@ -8,7 +8,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import familyVotes, { VoteBox, HouseMarks, PlanState, PLAN_ROUTE, PLAN_WRITES, PLAN_MAX_JOBS, PLAN_NEW_JOBS, callerOf, cleanDevice, cleanName, rateStep, ROUTE, KV_PREFIX, IP_NEW_DEVICES, IP_WINDOW_MS, HOUSE_ROUTE, HOUSE_WRITES, HOUSE_MAX_SLUGS, BeerBoard, BEER_ROUTE, BEER_LIVE_ROUTE, BEER_WRITES, BEER_MAX_POURS, BEER_ADMIN_FAILS, BEER_ADMIN_FAILS_ALL, BEER_LABEL_READS, BEER_COPY_WRITES, BEER_PHOTO_MAX, beerText, beerKey, beerAdminKey, beerIsAdmin, beerAdminPassword } from "./worker.js";
 import { knownName, beerApply, beerFresh, PLAN_LOG_KEEP, PLAN_LOG_SEND, BEER_LIVE_MAX, BEER_LIVE_PER_ADDRESS, BEER_PHOTO_WAS_KEEP, BEER_SNAPSHOT_RETRY_MS } from "./worker.js";
-import { PLAN_NEW_JOBS_MS, PLAN_NEW_JOBS_ALL, PLAN_NEW_JOBS_ALL_MS, BEER_MARKS_MAX, BEER_STASH_MAX, BEER_NEW_STASH, BEER_NEW_STARS, BEER_LABEL_SHARE, BEER_LABEL_DAY, BEER_SHARE_MS, BEER_LOG_KEEP, BEER_LOG_YOUNG_MS, BEER_LOG_MAX, BEER_LOG_SEND, BEER_SPARE_MS, beerLibApply } from "./worker.js";
+import { PLAN_NEW_JOBS_MS, PLAN_NEW_JOBS_ALL, PLAN_NEW_JOBS_ALL_MS, BEER_MARKS_MAX, BEER_STASH_MAX, BEER_NEW_STASH, BEER_NEW_STARS, BEER_NEW_POURS, BEER_LABEL_SHARE, BEER_LABEL_DAY, BEER_SHARE_MS, BEER_LOG_KEEP, BEER_LOG_YOUNG_MS, BEER_LOG_MAX, BEER_LOG_SEND, BEER_SPARE_MS, beerLibApply } from "./worker.js";
 
 // Every request below goes through here, so every answer the test provokes is held to both headers:
 // the noindex one, the second guard behind the robots.txt line that keeps an obedient crawler off these
@@ -1449,6 +1449,61 @@ const DAY = 24 * 60 * 60 * 1000;
   check("a full stash takes no more", beerLibApply(full, { op: "stash-add", sid: "onemore1", name: "One More" }, 2).error === "The stash is full.");
   full.stash[0].pouredYear = 2026;
   check("a beer already poured takes no place in the stash", beerLibApply(full, { op: "stash-add", sid: "onemore1", name: "One More" }, 2).changed === true);
+}
+
+// What one address may pull in a day, so it cannot fill the board and leave nobody a beer to pull.
+{
+  const env = makeEnv(new FakeKV());
+  const site = "https://yesandeverything.com" + BEER_ROUTE;
+  const key = await beerAdminKey(env, Date.now());
+  const one = "203.0.113.60", two = "198.51.100.60";
+  let n = 0;
+  const send = (body, ip) => worker.fetch(new Request(site + "?board=test", { method: "POST", headers: { "content-type": "application/json", "cf-connecting-ip": ip }, body: JSON.stringify({ opId: "pours00" + String(++n).padStart(8, "0"), ...body }) }), env).then(async r => ({ status: r.status, j: await r.json() }));
+  const pull = (pid, ip, more = {}) => send({ op: "pour", pid, ...more }, ip);
+  const put = (pid, ip) => send({ op: "unpour", pid }, ip);
+  const reveal = (pid, ip) => send({ op: "reveal", pid, name: "Beer " + pid }, ip);
+  const count = async ip => ((await env._beer.get("goldens-guzzlers-test").storage.get("day:pour:" + ip)) || { n: 0 }).n;
+
+  // A pull put back costs nothing, whoever puts it back, and only the address that pulled it gains.
+  await pull("slipped1", one);
+  await put("slipped1", one);
+  check("a pour put back gives its place in the day's share back", (await count(one)) === 0);
+  await pull("slipped2", one);
+  await pull("slipped3", two);
+  check("a second pull of one beer is not counted", (await count(one)) === 1 && (await count(two)) === 0);
+  await put("slipped2", two);
+  await put("slipped2", two);
+  check("a pour put back by another address gives the place to the one that pulled it, once", (await count(one)) === 0 && (await count(two)) === 0);
+  await pull("theirs01", two);
+  await reveal("theirs01", two);
+  await pull("theirs02", one);
+  await send({ op: "remove", pid: "theirs02", confirm: "DELETE", admin: key }, one);
+  await pull("theirs02", one, { admin: key });
+  await put("theirs02", one);
+  check("putting back a pull made with the admin's key gives no place back", (await count(one)) === 1 && (await count(two)) === 1);
+
+  const codes = [];
+  for (let i = 1; i < BEER_NEW_POURS; i++) {
+    const pid = "share" + String(i).padStart(3, "0");
+    codes.push((await pull(pid, one)).status, (await reveal(pid, one)).status);
+  }
+  let x = await pull("onemore1", one);
+  check("one address pulls its share of beers in a day, and the next is refused in words", codes.every(c => c === 200) && x.status === 400 && /today/.test(x.j.error) && x.j.board.pours.length === BEER_NEW_POURS && BEER_NEW_POURS * 2 <= BEER_MAX_POURS);
+  x = await pull("onemore2", one, { admin: "1900000000000." + "a".repeat(64) });
+  check("a made-up admin key does not go past the share", x.status === 400);
+  x = await pull("onemore3", one, { admin: key });
+  check("the admin's key goes past the share", x.status === 200 && x.j.changed === true && (await count(one)) === BEER_NEW_POURS);
+  await reveal("onemore3", one);
+  x = await pull("onemore4", two);
+  check("another address still pulls a beer", x.status === 200 && x.j.changed === true);
+  check("the board carries no address of who pulled", !/203\.0\.113|198\.51\.100/.test(JSON.stringify(x.j)));
+  await send({ op: "wipe", confirm: "wipe the test board" }, two);
+  x = await pull("onemore5", one);
+  check("a wipe of the test board does not give the share of pours back", x.status === 400 && x.j.board.pours.length === 0);
+  await later(BEER_SHARE_MS, async () => {
+    x = await pull("onemore6", one);
+    check("the next day the address pulls again", x.status === 200 && x.j.board.pours.length === 1);
+  });
 }
 
 // Label reads: a picture that is not one costs nothing, and one address cannot spend the table's day.

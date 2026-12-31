@@ -6,7 +6,7 @@
 <meta name="robots" content="noindex, nofollow">
 <meta name="color-scheme" content="dark">
 <meta name="theme-color" content="#070b17">
-<meta name="gg-build" content="2026-12-31-0325">
+<meta name="gg-build" content="2026-12-31-1035">
 <meta name="description" content="Golden&rsquo;s Guzzlers, the family's annual blind beer tasting: thumbs votes, reveals, standings and awards.">
 <title>Golden&rsquo;s Guzzlers · Beer Tasting Night</title>
 <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
@@ -1329,7 +1329,7 @@ Not quite beer|Hard Kombucha|kombucha
     if (op.pid && MOVED.has(op.pid)) op.pid = MOVED.get(op.pid);
     if (held) op.held = held;
     if (WHO) op.by = WHO;
-    if (ADMIN && (ADMIN_OPS.has(op.op) || op.op === 'vote' || op.op === 'guess' || op.op === 'edit')) op.admin = ADMIN;
+    if (ADMIN && (ADMIN_OPS.has(op.op) || op.op === 'vote' || op.op === 'guess' || op.op === 'edit' || op.op === 'pour')) op.admin = ADMIN;
     // A change to the night carries its year, so it can never land on another year's board.
     if (!LIB_OPS.has(op.op) && op.op !== 'newyear') op.y = S.year;
     outbox.push(op);
@@ -3077,7 +3077,9 @@ Not quite beer|Hard Kombucha|kombucha
       const p = h.p;
       rows.push([h.year, p.n, p.name, p.brewery, p.style, p.provider, h.t.u, h.t.s, h.t.d, beerPoints(h.t), (h.tie ? 'tied for ' : '') + h.rank + ' of ' + h.count, ...ROSTER.map(n => p.votes[n] || ''), isBack(h.key) ? 'yes' : '', isBanned(h.key) ? 'yes' : '']);
     });
-    const csv = rows.map(r => r.map(c => '"' + String(c == null ? '' : c).replace(/"/g, '""') + '"').join(',')).join('\r\n');
+    // A spreadsheet runs a cell that opens like a formula, so words that open that way get an apostrophe in front.
+    const cell = c => (typeof c === 'string' && /^[=+\-@\t]/.test(c) ? "'" + c : c);
+    const csv = rows.map(r => r.map(c => '"' + String(c == null ? '' : cell(c)).replace(/"/g, '""') + '"').join(',')).join('\r\n');
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8' }));
     a.download = 'goldens-guzzlers-every-year.csv';

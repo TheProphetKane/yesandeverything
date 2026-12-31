@@ -1868,5 +1868,37 @@ const clockPage = async (server, opts = {}) => {
   check(same(at, ["/goldens-guzzlers/?board=test"]), "fresh: the page's address became " + JSON.stringify(at));
 }
 
+// The spreadsheet of every year: words that open like a formula are kept as words, and numbers stay numbers.
+{
+  const files = [];
+  const server = makeBoard(night([
+    beer("aaaa", 1, { name: '=HYPERLINK("https://test.invalid","Princess Donut")', brewery: "+Maker", style: "-Pils", votes: { Nick: "up", Bill: "side" } }),
+    beer("bbbb", 2, { name: "@Home", brewery: "A=B Brewing" }),
+  ]));
+  const page = await openPage(server, { tweak: ctx => {
+    ctx.URL = class extends URL { static createObjectURL(blob) { files.push(blob); return "blob:x"; } static revokeObjectURL() {} };
+  } });
+  const btn = { ...element(), dataset: { act: "download" } };
+  btn.closest = sel => (sel === "[data-act]" ? btn : null);
+  for (const fn of page.events.click) await fn({ target: btn, preventDefault() {}, stopPropagation() {} });
+  await settle();
+  const text = files.length === 1 ? await files[0].text() : "";
+  const row = n => text.split("\r\n").find(r => r.startsWith(`"2026","${n}",`)) || "";
+  check(row(1).startsWith(`"2026","1","'=HYPERLINK(""https://test.invalid"",""Princess Donut"")","'+Maker","'-Pils","Bill",`), "download: a beer that opens like a formula went out as one: " + (row(1) || text));
+  check(row(2).startsWith(`"2026","2","'@Home","A=B Brewing","Pilsner","Bill",`), "download: a plain cell was changed, or an at sign was not guarded: " + row(2));
+  check(row(1).includes(`"Bill","1","1","0","1.5",`), "download: the thumbs and the points moved: " + row(1));
+  check(server.board.pours[0].name.startsWith("=HYPERLINK"), "download: the board's own name changed");
+}
+
+// The admin's pull carries the key, which takes it past the share of pours the board gives an address.
+for (const admin of [true, false]) {
+  const server = makeBoard(night([]));
+  const page = await openPage(server, { storage: new Map(admin ? [["goldens-guzzlers-admin", "1900000000000." + "a".repeat(64)]] : []) });
+  page.gg.newPour();
+  await settle();
+  const sent = server.posts.find(o => o.op === "pour");
+  check(!!sent && ("admin" in sent) === admin, `pull: a pull ${admin ? "from the admin's phone went out without the key" : "from any other phone carried a key"}`);
+}
+
 if (failed) { console.log(`family pages: ${failed} of ${checks} checks failed`); process.exit(1); }
 console.log(`family pages: ${checks} checks passed`);
