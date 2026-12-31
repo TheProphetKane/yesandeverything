@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex, nofollow">
 <meta name="description" content="The family&#x27;s plan for the new house: every job still to do, priced as the family does it.">
-<meta name="house-plan-build" content="a540ceb36786aeec">
+<meta name="house-plan-build" content="7d8e9f290ff850fe">
 <title>The house plan</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2306080b'/%3E%3Ctext x='16' y='22' text-anchor='middle' font-family='monospace' font-size='18' font-weight='600' fill='%23ff00ff'%3E%26%3C/text%3E%3C/svg%3E" />
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -642,8 +642,15 @@ details.changes ol { margin: 0.6rem 0 0; padding-left: 1.2rem; display: grid; ga
       })
       .catch(() => { /* a failed read says nothing about the build */ });
   }
-  // A change still on its way is answered before the page goes.
-  if (newer) newer.addEventListener('click', () => { queue.then(() => location.reload()); });
+  // A change still on its way is answered before the page goes. When it did not save, the message saying so
+  // lives in this page alone, so the page stays. The next press loads the newer version, since that message
+  // was already standing.
+  if (newer) newer.addEventListener('click', () => {
+    const standing = new Set(notes.values());
+    queue.then(() => {
+      if (![...notes.values()].some(n => n.about && !standing.has(n))) location.reload();
+    });
+  });
   cards.forEach(c => {
     const id = c.dataset.job;
     const box = c.querySelector('input.done-box');

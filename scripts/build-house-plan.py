@@ -669,8 +669,15 @@ PLAN_SCRIPT = r"""
       })
       .catch(() => { /* a failed read says nothing about the build */ });
   }
-  // A change still on its way is answered before the page goes.
-  if (newer) newer.addEventListener('click', () => { queue.then(() => location.reload()); });
+  // A change still on its way is answered before the page goes. When it did not save, the message saying so
+  // lives in this page alone, so the page stays. The next press loads the newer version, since that message
+  // was already standing.
+  if (newer) newer.addEventListener('click', () => {
+    const standing = new Set(notes.values());
+    queue.then(() => {
+      if (![...notes.values()].some(n => n.about && !standing.has(n))) location.reload();
+    });
+  });
   cards.forEach(c => {
     const id = c.dataset.job;
     const box = c.querySelector('input.done-box');

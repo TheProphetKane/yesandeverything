@@ -522,6 +522,26 @@ check(page.includes("Each total is rounded outward to the hundred on its own, so
   check(busy.clock.reloads === 0, "the button waits for a change still on its way");
   await busy.asked.at(-1).answer(plan({ [A]: { done: true } }));
   check(busy.clock.reloads === 1, "the newer version loads once the change is answered");
+
+  // A change that did not save keeps the page, so its message can be read. The next press loads.
+  for (const [how, reply, message] of [
+    ["refused", r => r.answer(FULL, 429), REFUSED(A)],
+    ["dropped", r => r.fail(), LATE(A)],
+    ["overruled", r => r.answer(plan({}, { stale: true })), STALE(A)],
+  ]) {
+    const lost = open();
+    await lost.asked[0].answer(plan());
+    await visit(lost, 1, built("aa11"));
+    await visit(lost, 11, built("aa11"));
+    await lost.tick(A, true);
+    lost.newer.fire("click");
+    await reply(lost.asked.at(-1));
+    check(lost.clock.reloads === 0, `a change that was ${how} keeps the page after the button is pressed`);
+    check(lost.note.textContent === message && !lost.note.hidden && !lost.newer.hidden, `a change that was ${how} leaves its message and the button showing`);
+    lost.newer.fire("click");
+    await settle();
+    check(lost.clock.reloads === 1, `the next press after a change that was ${how} loads the newer version`);
+  }
 }
 
 // 14. The pages call it the new house, so nothing on them may pick it out of a listing or a county record.

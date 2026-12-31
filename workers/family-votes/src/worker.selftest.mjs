@@ -8,7 +8,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import familyVotes, { VoteBox, HouseMarks, PlanState, PLAN_ROUTE, PLAN_WRITES, PLAN_MAX_JOBS, PLAN_NEW_JOBS, callerOf, cleanDevice, cleanName, rateStep, ROUTE, KV_PREFIX, IP_NEW_DEVICES, IP_WINDOW_MS, HOUSE_ROUTE, HOUSE_WRITES, HOUSE_MAX_SLUGS, BeerBoard, BEER_ROUTE, BEER_LIVE_ROUTE, BEER_WRITES, BEER_MAX_POURS, BEER_ADMIN_FAILS, BEER_ADMIN_FAILS_ALL, BEER_LABEL_READS, BEER_COPY_WRITES, BEER_PHOTO_MAX, beerText, beerKey, beerAdminKey, beerIsAdmin, beerAdminPassword } from "./worker.js";
 import { knownName, beerApply, beerFresh, PLAN_LOG_KEEP, PLAN_LOG_SEND, BEER_LIVE_MAX, BEER_LIVE_PER_ADDRESS, BEER_PHOTO_WAS_KEEP, BEER_SNAPSHOT_RETRY_MS } from "./worker.js";
-import { PLAN_NEW_JOBS_MS, PLAN_NEW_JOBS_ALL, PLAN_NEW_JOBS_ALL_MS, BEER_MARKS_MAX, BEER_STASH_MAX, BEER_NEW_STASH, BEER_NEW_STARS, BEER_NEW_POURS, BEER_LABEL_SHARE, BEER_LABEL_DAY, BEER_SHARE_MS, BEER_LOG_KEEP, BEER_LOG_YOUNG_MS, BEER_LOG_MAX, BEER_LOG_SEND, BEER_SPARE_MS, beerLibApply } from "./worker.js";
+import { PLAN_NEW_JOBS_MS, PLAN_NEW_JOBS_ALL, PLAN_NEW_JOBS_ALL_MS, BEER_MARKS_MAX, BEER_STASH_MAX, BEER_NEW_STASH, BEER_NEW_STARS, BEER_NEW_POURS, BEER_LABEL_SHARE, BEER_LABEL_DAY, BEER_SHARE_MS, BEER_LOG_KEEP, BEER_LOG_YOUNG_MS, BEER_LOG_MAX, BEER_LOG_SEND, BEER_SPARE_MS, BEER_TOTALS, BEER_TOTAL_MS, beerLibApply } from "./worker.js";
 
 // Every request below goes through here, so every answer the test provokes is held to both headers:
 // the noindex one, the second guard behind the robots.txt line that keeps an obedient crawler off these
@@ -1394,16 +1394,33 @@ const DAY = 24 * 60 * 60 * 1000;
   g = await read("Zed");
   check("a stranger reads the same rows without names", has(g, "job-office") && !/Jane|Donut/.test(JSON.stringify(g)));
 
-  // Records from before each job kept its own last change take it from the log.
+  // One job's untick stays in sight after a later move of the same job and a flood of changes to a made-up one.
+  env = makeEnv(new FakeKV());
+  send = poster(env, PLAN_ROUTE);
+  await send({ job: "job-office", field: "done", value: true, name: "Jane" });
+  await send({ job: "job-office", field: "done", value: false, name: "Donut" });
+  await send({ job: "job-office", field: "mark", value: "want", name: "Jane" });
+  for (let i = 0; i < PLAN_LOG_SEND; i++) await send({ job: "job-zz-0", field: "done", value: i % 2 === 1 });
+  g = await reader(env)("Jane");
+  const office = g.log.filter(e => e.job === "job-office").map(e => [e.field, e.from, e.to, e.name].join(" "));
+  check("a later move of the same job does not hide who unticked it", office.join() === "mark  want Jane,done true false Donut" && g.log.length === PLAN_LOG_SEND + 2);
+
+  // Records from before each job kept its own newest changes take them from the log.
   const old = new FakeStorage();
   await old.put("j:job-office", { done: true, sets: { done: 1 }, at: 1000 });
   await old.put("log:0000000001", { job: "job-office", field: "done", from: null, to: false, name: "Donut", at: 999 });
   await old.put("log:0000000002", { job: "job-office", field: "done", from: false, to: true, name: "Jane", at: 1000 });
-  await old.put("logseq", 2);
+  await old.put("log:0000000003", { job: "job-office", field: "mark", from: null, to: "want", name: "Donut", at: 1001 });
+  // This job's rows have left the log, and its record holds the single newest change kept before.
+  await old.put("j:job-deck-rebuild", { mark: "need", sets: { mark: 1 }, at: 900, last: { field: "mark", from: "want", to: "need", name: "Jane", at: 900, seq: 0 } });
+  await old.put("lastsAt", 1000);
+  await old.put("logseq", 3);
   const planOld = new PlanState({ storage: old });
   await planOld.fetch(new Request("https://planstate" + PLAN_ROUTE));
   const moved = await old.get("j:job-office");
-  check("a job stored before this keeps its newest change from the log, and its state", moved.last?.name === "Jane" && moved.last.to === true && moved.last.seq === 2 && moved.done === true && moved.at === 1000);
+  check("a job stored before this keeps the newest change to each field from the log, and its state", moved.lasts?.done?.name === "Jane" && moved.lasts.done.to === true && moved.lasts.done.seq === 2 && moved.lasts.mark?.name === "Donut" && moved.lasts.mark.seq === 3 && moved.done === true && moved.at === 1000);
+  const deck = await old.get("j:job-deck-rebuild");
+  check("and a single newest change the log no longer holds stays under its own field", deck.lasts?.mark?.name === "Jane" && deck.lasts.mark.seq === 0 && !deck.last && deck.mark === "need");
 }
 
 // What one address may add to the beer log's lists in a day, and what each list holds.
@@ -1438,6 +1455,36 @@ const DAY = 24 * 60 * 60 * 1000;
   check("one address stars its share of beers in a day, and the next is refused in words", stars.every(c => c === 200) && x.status === 400 && /today/.test(x.j.error) && Object.keys((await library()).marks.bringBack).length === BEER_NEW_STARS);
   check("a star already on the list and a star taken off are not counted", (await star(0, one)).status === 200 && (await star(1, one, false)).status === 200);
   check("another address still stars a beer", (await star(BEER_NEW_STARS, two)).status === 200);
+
+  // Over many days a total holds one address, below what either list holds.
+  env = makeEnv(new FakeKV());
+  const stashed = [], starred = [];
+  let lastAdd, lastStar;
+  for (let day = 0; day < 5; day++) await later(day * BEER_SHARE_MS, async () => {
+    let a = 0, s = 0;
+    for (let i = 0; i <= BEER_NEW_STASH; i++) {
+      lastAdd = await add(1000 + day * 100 + i, one, true);
+      if (lastAdd.status === 200) a++;
+    }
+    for (let i = 0; i <= BEER_NEW_STARS; i++) {
+      lastStar = await star(1000 + day * 100 + i, one);
+      if (lastStar.status === 200) s++;
+    }
+    stashed.push(a);
+    starred.push(s);
+  });
+  check("one address stops at its total of stash entries however many days it takes", stashed.join() === "60,60,60,20,0" && BEER_TOTALS.stash < BEER_STASH_MAX && lastAdd.status === 400 && !/today|tomorrow/.test(lastAdd.j.error) && (await library(true)).stash.length === BEER_TOTALS.stash);
+  check("and at its total of new stars", starred.join() === "60,60,60,20,0" && BEER_TOTALS.star < BEER_MARKS_MAX && lastStar.status === 400 && !/today|tomorrow/.test(lastStar.j.error));
+  const totals = async () => [...(await env._beer.get("goldens-guzzlers-test").storage.list({ prefix: "total:" })).keys()];
+  await later(5 * BEER_SHARE_MS, async () => {
+    check("another address still adds to both lists", (await add(1900, two, true)).status === 200 && (await star(1900, two)).status === 200);
+    await send({ op: "wipe", confirm: "wipe the test board" }, two, true);
+    check("a wipe of the test board does not give the total back", (await add(1901, one, true)).status === 400);
+    check("the totals carry no address", (await totals()).length === 2 && (await totals()).every(k => /^total:stash:[0-9a-f]{64}$/.test(k)));
+  });
+  await later(BEER_TOTAL_MS + 6 * BEER_SHARE_MS, async () => {
+    check("and a total goes once its window ends", (await add(1902, one, true)).status === 200 && (await totals()).length === 1);
+  });
 
   const full = { marks: { bringBack: {}, banned: {} }, stash: [] };
   for (let i = 0; i < BEER_MARKS_MAX; i++) full.marks.bringBack[beerKey("Beer " + i, "")] = { name: "Beer " + i, brewery: "", style: "", at: 1 };
@@ -1506,6 +1553,44 @@ const DAY = 24 * 60 * 60 * 1000;
   });
 }
 
+// What one address may pull in all, so two days of pulling cannot fill the board either.
+{
+  const env = makeEnv(new FakeKV());
+  const site = "https://yesandeverything.com" + BEER_ROUTE;
+  const key = await beerAdminKey(env, Date.now());
+  const one = "203.0.113.61", two = "198.51.100.61";
+  let n = 0;
+  const send = (body, ip) => worker.fetch(new Request(site, { method: "POST", headers: { "content-type": "application/json", "cf-connecting-ip": ip }, body: JSON.stringify({ opId: "totals0" + String(++n).padStart(8, "0"), ...body }) }), env).then(async r => ({ status: r.status, j: await r.json() }));
+  const pull = (pid, ip, more = {}) => send({ op: "pour", pid, ...more }, ip);
+  const reveal = (pid, ip) => send({ op: "reveal", pid, name: "Beer " + pid }, ip);
+  const pulled = [];
+  let x;
+  for (let day = 0; day < 3; day++) await later(day * BEER_SHARE_MS, async () => {
+    let ok = 0;
+    for (let i = 0; i <= BEER_NEW_POURS; i++) {
+      const pid = "day" + day + "n" + String(i).padStart(3, "0");
+      x = await pull(pid, one);
+      if (x.status !== 200) continue;
+      ok++;
+      // The last place is pulled, put back and pulled again, which the total must allow.
+      if (day === 1 && ok === BEER_TOTALS.pour - BEER_NEW_POURS) {
+        await send({ op: "unpour", pid }, two);
+        x = await pull(pid + "b", one);
+        check("a pour put back gives its place in the total back", x.status === 200 && x.j.changed === true);
+        await reveal(pid + "b", one);
+      } else await reveal(pid, one);
+    }
+    pulled.push(ok);
+  });
+  check("one address stops at its total of pours however many days it takes", pulled.join() === [BEER_NEW_POURS, BEER_TOTALS.pour - BEER_NEW_POURS, 0].join() && BEER_TOTALS.pour < BEER_MAX_POURS && x.status === 400 && !/today|tomorrow/.test(x.j.error) && x.j.board.pours.length === BEER_TOTALS.pour);
+  await later(2 * BEER_SHARE_MS, async () => {
+    x = await pull("others01", two);
+    await reveal("others01", two);
+    const y = await pull("admins01", one, { admin: key });
+    check("another address and the admin's key still pull", x.j.changed === true && y.status === 200 && y.j.changed === true);
+  });
+}
+
 // Label reads: a picture that is not one costs nothing, and one address cannot spend the table's day.
 {
   const env = makeEnv(new FakeKV());
@@ -1529,6 +1614,18 @@ const DAY = 24 * 60 * 60 * 1000;
   await later(base + 2 * IP_WINDOW_MS, async () => {
     check("one address stops at its share of the day's label reads", BEER_LABEL_SHARE < BEER_LABEL_DAY && codes.filter(c => c === 200).length === BEER_LABEL_SHARE && refused.status === 429 && /today/.test(refused.j.error) && !refused.j.snap && (await store.get(today())) === BEER_LABEL_SHARE);
     check("and another address still gets a read", (await read(jpeg, two)).status === 200);
+  });
+
+  // An address's share starts over with the table's count, so a read the day before buys no second share.
+  const envD = makeEnv(new FakeKV());
+  const label = ip => worker.fetch(new Request(site + "?read=label", { method: "POST", headers: { "content-type": "image/jpeg", "cf-connecting-ip": ip }, body: new Uint8Array(jpeg) }), envD).then(r => r.status);
+  await later(base, () => label(one));
+  let given = 0;
+  for (const hour of [23, 24]) await later(base + hour * IP_WINDOW_MS + 1000, async () => {
+    for (let i = 0; i < BEER_LABEL_READS; i++) if ((await label(one)) === 200) given++;
+  });
+  await later(base + 24 * IP_WINDOW_MS + 60000, async () => {
+    check("an address's share of label reads starts over with the table's day, not a day after its first read", given === BEER_LABEL_SHARE && (await label(two)) === 200);
   });
 }
 
@@ -1621,6 +1718,34 @@ const DAY = 24 * 60 * 60 * 1000;
   for (const from of ["Seventh", "Eighth", "Ninth"]) for (const name of [from, "Bomb", "Haze", from, "Haze"]) await rename(name);
   await rename("Tenth");
   check("nor does a round trip between two banned beers leave a trail", (await bans()) === "Bomb,Fifth,Good,Haze,Tenth" && start === 5);
+}
+
+// Two pours passed through one name must not leave a copied ban on a beer neither of them is any more.
+{
+  const env = makeEnv(new FakeKV());
+  const site = "https://yesandeverything.com" + BEER_ROUTE;
+  let n = 0;
+  const send = body => worker.fetch(new Request(site, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ opId: "twopour" + String(++n).padStart(8, "0"), ...body }) }), env).then(async r => ({ status: r.status, j: await r.json() }));
+  const bans = async () => Object.values((await worker.fetch(new Request(site + "?view=library"), env).then(r => r.json())).marks.banned).map(b => b.name).sort().join();
+  const k = (await send({ op: "admin-login", password: TEST_ADMIN_PASSWORD })).j.admin;
+  const rename = (pid, name) => send({ op: "edit", pid, name });
+  for (const [pid, name] of [["twopour1", "Bomb"], ["twopour2", "Clear"]]) {
+    await send({ op: "pour", pid });
+    await send({ op: "reveal", pid, name });
+  }
+  await send({ op: "ban", name: "Bomb", on: true, admin: k });
+  const seen = [];
+  for (const [mid, off] of [["Stray", "Dusk"], ["Second", "Ember"]]) {
+    await rename("twopour1", mid);
+    await rename("twopour2", mid);
+    await rename("twopour1", off);
+    seen.push(await bans());
+    await rename("twopour2", "Clear");
+    await send({ op: "bringback", name: mid, on: false });
+    await rename("twopour1", "Bomb");
+  }
+  check("a copied ban stays while the other pour is still that beer", seen.join(" ") === "Bomb,Stray Bomb,Second");
+  check("an edit back brings no copied ban to a beer no pour is any more", (await bans()) === "Bomb");
 }
 
 // The journal reads back past its newest lines, and a flood of changes deletes no young one.

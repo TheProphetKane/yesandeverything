@@ -6,7 +6,7 @@
 <meta name="robots" content="noindex, nofollow">
 <meta name="color-scheme" content="dark">
 <meta name="theme-color" content="#070b17">
-<meta name="gg-build" content="2026-12-31-1035">
+<meta name="gg-build" content="2026-12-31-1512">
 <meta name="description" content="Golden&rsquo;s Guzzlers, the family's annual blind beer tasting: thumbs votes, reveals, standings and awards.">
 <title>Golden&rsquo;s Guzzlers · Beer Tasting Night</title>
 <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
@@ -1284,7 +1284,8 @@ Not quite beer|Hard Kombucha|kombucha
     el.querySelector('span').textContent = words;
     // The pour view covers the line above, and the television view hides it, so each has a line of its own.
     const off = state.startsWith('offline');
-    $('#now-sync').textContent = off ? words : '';
+    // A tap that is only saving has no answer yet, so it leaves the card's line as it was.
+    if (state !== 'saving') $('#now-sync').textContent = off ? words : '';
     const tv = $('#tv-sync');
     tv.dataset.state = state;
     tv.textContent = off ? (boardRead ? 'Not connected. These standings may be old.' : 'Not connected.') : (state === 'connecting' ? words : '');
@@ -1485,6 +1486,8 @@ Not quite beer|Hard Kombucha|kombucha
         if (!res.ok) {
           // The changes to a pour the board never made were named in one message already.
           if (!LOST.has(sent.pid)) toast((body && body.error) || 'That change was not saved.');
+          // The changes behind a refused pull are refused too, and the pull's own reason stays on screen.
+          if (sent.op === 'pour') LOST.add(sent.pid);
           // A list change the board turned away comes back from the board's own copy.
           if (LIB_OPS.has(sent.op)) libStale = true;
           // A key the board no longer takes is dropped, and the delete buttons go with it.
@@ -2323,6 +2326,7 @@ Not quite beer|Hard Kombucha|kombucha
   function finalize(on) {
     if (!isAdmin()) { toast('Only the admin can finalize the night.'); return; }
     if (VIEW) return;
+    if (notRead()) return;
     if (outbox.length) { toast('One moment: the last change is still saving.'); return; }
     if (on) {
       if (current()) { toast('A beer is still in the coozie. Reveal it or put it back in the bucket first.'); return; }
@@ -2528,7 +2532,8 @@ Not quite beer|Hard Kombucha|kombucha
       if (j) j.replaceWith(toEl(justHTML(p)));
     }
   }
-  // A pull or a puller has to land on the real board, never on the empty one made up at the start.
+  // A pull or a puller has to land on the real board, never on the empty one made up at the start, and
+  // the copy, the recap, and the final standings have to come from it.
   function notRead() {
     if (!boardRead) toast(NOT_READ);
     return !boardRead;
@@ -2691,6 +2696,8 @@ Not quite beer|Hard Kombucha|kombucha
     return lines.join('\n');
   }
   async function copyStandings() {
+    // A past year is read from the kept lists, so it can be copied before this year's board loads.
+    if (!VIEW && notRead()) return;
     const text = standingsText(ranked());
     try {
       await navigator.clipboard.writeText(text);
@@ -3738,6 +3745,7 @@ Not quite beer|Hard Kombucha|kombucha
   }
   // The card opens in a dialog first, so the share sheet opens straight from a tap.
   async function openRecap() {
+    if (!VIEW && notRead()) return;
     const list = ranked();
     if (!list.length) { toast('The recap needs at least one revealed beer.'); return; }
     toast('Making the recap…');

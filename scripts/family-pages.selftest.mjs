@@ -264,6 +264,38 @@ const offlinePour = async page => {
   check(server.board.pours.at(-1).id === "bbbb", "pull: undoing a pull here took back another phone's pour");
 }
 
+// A pull the board refuses in words takes the votes behind it along, and its own reason is the one message.
+{
+  const why = "Too many beers pulled from this address today. The admin can still pull one.";
+  const server = makeBoard(night([beer("aaaa", 1)]));
+  const page = await openPage(server);
+  const real = server.post;
+  let refuse = true;
+  server.post = op => {
+    if (!refuse || op.op !== "pour") return real(op);
+    server.posts.push(op);
+    return [400, { error: why, ...server.state() }];
+  };
+  page.online = false;
+  page.gg.newPour();
+  await settle();
+  const id = page.gg.S.pours.at(-1).id;
+  await page.vote(id, "Nick", "up");
+  await page.vote(id, "Bill", "down");
+  check(page.gg.outbox.length === 3 && !page.toasts.length, "refused pull: the test could not leave a pull and two votes waiting");
+  await page.reconnect();
+  check(!page.gg.outbox.length && !page.stored().length, "refused pull: changes are still waiting");
+  check(same(page.toasts, [why]), "refused pull: its reason is not the only message: " + page.toasts.join(" | "));
+  check(server.board.pours.length === 1 && page.gg.S.pours.length === 1, "refused pull: the pour is still on a board");
+  // The next pull has an id of its own, so a change refused behind it still says why.
+  refuse = false;
+  page.gg.newPour();
+  await settle();
+  page.gg.send({ op: "vote", pid: page.gg.S.pours.at(-1).id, name: "Nick", v: "sideways" });
+  await settle();
+  check(server.board.pours.length === 2 && page.toasts.length === 2 && /A vote is up/.test(page.toasts[1]), "refused pull: a later refusal was silenced: " + page.toasts.join(" | "));
+}
+
 // The answer to a pour is lost once, so the board marks the second answer as a repeat.
 for (const folded of [true, false]) {
   const which = folded ? "a folded pour" : "a pour that landed";
@@ -1496,7 +1528,15 @@ for (const stalls of ["the post", "its answer", "the read before a late vote"]) 
 for (const kind of ["an empty board", "a beer in its coozie"]) {
   const server = makeBoard(night(kind === "an empty board" ? [] : [pour("aaaa", 1, { votes: { Bill: "up" } })]));
   const storage = new Map();
-  const page = await openPage(server, { storage, online: false });
+  const copied = [];
+  const clipboard = ctx => { ctx.navigator.clipboard = { writeText: async text => { copied.push(text); } }; };
+  const page = await openPage(server, { storage, online: false, tweak: clipboard });
+  const press = (p, data) => {
+    const b = element();
+    b.dataset = data;
+    b.closest = sel => (sel === "[data-act]" ? b : null);
+    p.events.click.forEach(fn => fn({ target: b, preventDefault() {}, stopPropagation() {} }));
+  };
   const now = () => page.el("#now-body").innerHTML;
   const unread = (p, when) => {
     const body = p.el("#now-body").innerHTML;
@@ -1506,14 +1546,30 @@ for (const kind of ["an empty board", "a beer in its coozie"]) {
   };
   unread(page, "at the start");
   page.gg.newPour();
-  page.events.click.forEach(fn => ["cycle-puller", "random-puller"].forEach(act => {
-    const b = element();
-    b.dataset = { act };
-    b.closest = sel => (sel === "[data-act]" ? b : null);
-    fn({ target: b });
-  }));
+  ["cycle-puller", "random-puller"].forEach(act => press(page, { act }));
   await settle();
   check(page.gg.S.pours.length === 0 && page.gg.outbox.length === 0 && page.gg.S.nextPuller === beerFresh().nextPuller && page.toasts.filter(t => /has not loaded/.test(t)).length === 3, "not read: a pull or a puller was taken: " + JSON.stringify(page.gg.outbox));
+  // The copy, the recap, and the final standings have nothing to say about a board nobody has read.
+  const admin = new Map([["goldens-guzzlers-admin", "1900000000000." + "a".repeat(64)]]);
+  const keeper = await openPage(server, { storage: admin, online: false, tweak: clipboard });
+  check(keeper.gg.isAdmin(), "not read: the test could not sign the admin in");
+  for (const act of ["copy", "recap", "final"]) {
+    keeper.toasts.length = 0;
+    press(keeper, { act });
+    await settle();
+    check(same(keeper.toasts, ["The board has not loaded yet."]), `not read: ${act} answered from the made-up board: ` + keeper.toasts.join(" | "));
+  }
+  check(!copied.length && !keeper.gg.outbox.length && !keeper.gg.S.final, "not read: the made-up standings were copied or made final: " + copied.join(" | "));
+  // A past year kept on this phone is a real board, so its copy and its recap still work.
+  const kept = new Map([["goldens-guzzlers-library", JSON.stringify({ boards: { 2025: night([beer("aaaa", 1, { votes: { Bill: "up" } })], { year: 2025 }) }, marks: { bringBack: {}, banned: {} }, stash: [] })]]);
+  const past = await openPage(server, { storage: kept, online: false, tweak: clipboard });
+  press(past, { act: "view-year", year: "2025" });
+  press(past, { act: "copy" });
+  await settle();
+  check(copied.length === 1 && /Beer 1/.test(copied[0]) && /copied/.test(past.toasts.at(-1) || ""), "not read: a past year could not be copied: " + past.toasts.join(" | "));
+  press(past, { act: "recap" });
+  await settle();
+  check(past.toasts.some(t => /Making the recap/.test(t)) && !past.toasts.some(t => /has not loaded/.test(t)), "not read: a past year's recap was turned away: " + past.toasts.join(" | "));
   // A list change still goes in the outbox, and never stores the made-up board.
   page.gg.send({ op: "bringback", name: "Beer 1", brewery: "Maker", style: "", on: true });
   await settle();
@@ -1572,6 +1628,26 @@ const clockPage = async (server, opts = {}) => {
   await page.gg.poll();
   await page.pass(16000);
   check(state() === "live", "silent read: an old read that failed after a newer answer turned the line to " + state());
+}
+
+// On a line that goes silent, a tap in the pour view leaves the card's line up while it waits for an answer.
+{
+  const server = makeBoard(night([pour("aaaa", 1)]));
+  const page = await clockPage(server);
+  const line = () => page.el("#now-sync").textContent;
+  page.gg.setFocus(true);
+  page.line.stall = () => true;
+  await page.vote("aaaa", "Nick", "up");
+  check(line() === "", "silent tap: a page that was connected shows a line while it saves: " + line());
+  await page.pass(21000);
+  check(line().startsWith("Not connected"), "silent tap: a vote with no answer is not named on the card: " + line());
+  await page.vote("aaaa", "Bill", "down");
+  check(page.el("#sync").dataset.state === "saving" && line().startsWith("Not connected"), "silent tap: a second vote took the line away: " + line());
+  page.line.stall = () => false;
+  await page.pass(21000);
+  await page.pass(16000);
+  check(page.gg.outbox.length === 0 && line() === "", "silent tap: the line stays after the board answers: " + line());
+  check(same(server.board.pours[0].votes, { Nick: "up", Bill: "down" }), "silent tap: a vote was lost, left " + JSON.stringify(server.board.pours[0].votes));
 }
 
 // A live connection that sends nothing back for two pings is let go and opened again.

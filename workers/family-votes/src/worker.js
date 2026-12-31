@@ -107,8 +107,9 @@ export const PLAN_NEW_JOBS_MS = 24 * 60 * 60 * 1000;
 // shutting out the jobs nobody has touched yet.
 export const PLAN_NEW_JOBS_ALL = 120;
 export const PLAN_NEW_JOBS_ALL_MS = 200 * 24 * 60 * 60 * 1000;
-// Change log entries kept, and how many of the newest the page is sent. Each job's own last change
-// is sent besides, so changes to one job never push another job's out of sight.
+// Change log entries kept, and how many of the newest the page is sent. Each job's newest tick
+// and newest move between Needed and Wanted are sent besides, so later changes to that job or to any
+// other never push them out of sight.
 export const PLAN_LOG_KEEP = 1000;
 export const PLAN_LOG_SEND = 60;
 
@@ -151,7 +152,7 @@ function planCount(names, entry, by) {
   if (n > 0) names[key] = n; else delete names[key];
 }
 
-// A job's newest change as its own record keeps it, with the number of its row in the log.
+// The newest change to one field of a job as the job's record keeps it, with the number of its row in the log.
 function planLast(e, seq) {
   return { field: e.field, from: e.from, to: e.to, name: e.name || "", at: e.at, seq };
 }
@@ -449,21 +450,25 @@ export class PlanState {
     return names;
   }
 
-  // Each job's record holds that job's newest change, numbered as the log numbers it. The records from
-  // before that take theirs from the log, once.
+  // Each job's record holds the newest change to each of its fields in lasts, numbered as the log numbers
+  // it. The records from before that take theirs from the log, once. One that held a single newest change,
+  // in last, keeps it for its own field when the log has dropped the row.
   async lastChanges() {
-    if (await this.storage.get("lastsAt")) return;
+    if (await this.storage.get("lastsByField")) return;
     const newest = new Map();
-    for (const [k, e] of await this.storage.list({ prefix: "log:" })) newest.set(e.job, { ...e, seq: Number(k.slice(4)) });
-    for (const [job, e] of newest) {
-      const rec = await this.storage.get("j:" + job);
-      if (rec && !rec.last) await this.storage.put("j:" + job, { ...rec, last: planLast(e, e.seq) });
+    for (const [k, e] of await this.storage.list({ prefix: "log:" })) {
+      newest.set(e.job, { ...newest.get(e.job), [e.field]: planLast(e, Number(k.slice(4))) });
     }
-    await this.storage.put("lastsAt", Date.now());
+    for (const [k, { last, ...rec }] of await this.storage.list({ prefix: "j:" })) {
+      const lasts = { ...(last ? { [last.field]: last } : {}), ...newest.get(k.slice(2)), ...rec.lasts };
+      if (last || Object.keys(lasts).length) await this.storage.put(k, { ...rec, lasts });
+    }
+    await this.storage.put("lastsByField", Date.now());
   }
 
-  // The log carries first names only for a reader whose own name is already in it, or on a job's last
-  // change. What is sent is the newest rows of the log and every job's last change, newest first.
+  // The log carries first names only for a reader whose own name is already in it, or on one of
+  // the changes a job's record keeps. What is sent is the newest rows of the log and every one of those
+  // changes, newest first.
   async view(viewer = "") {
     await this.lastChanges();
     const jobs = {}, lasts = [];
@@ -475,7 +480,7 @@ export class PlanState {
       if (rec.done !== undefined) out.done = rec.done;
       if (Object.keys(out).length) jobs[k.slice(2)] = out;
       if (rec.at > at) at = rec.at;
-      if (rec.last) lasts.push({ job: k.slice(2), ...rec.last });
+      for (const last of Object.values(rec.lasts || {})) lasts.push({ job: k.slice(2), ...last });
     }
     const names = await this.names();
     const want = viewer ? viewer.toLowerCase() : "";
@@ -549,7 +554,7 @@ export class PlanState {
     rec.at = now;
     const row = { job, field, from, to: value, name, at: now };
     let seq = (await this.storage.get("logseq")) || 0;
-    if (from !== value) rec.last = planLast(row, seq + 1);
+    if (from !== value) rec.lasts = { ...rec.lasts, [field]: planLast(row, seq + 1) };
     await this.storage.put(key, rec);
     if (from !== value) {
       // The tally of names follows the log: one more for this row, one fewer for each row dropped.
@@ -683,14 +688,19 @@ export const BEER_FIRST_YEAR = 2026;
 export const BEER_STASH_MAX = 400;
 // Beers on the bring-back list. All of them are one stored record, so the list has an end.
 export const BEER_MARKS_MAX = 400;
-// New stash entries, new stars, pours and label reads one address may make in a day, so one address can
-// fill neither list nor the board, and cannot spend everybody's label reads. Every phone in one house
-// shares one address. The 2026 night held 41 pours, so a pull with the admin's key goes past the share.
+// New stash entries, new stars, pours and label reads one address may make in a day, so one address cannot
+// spend everybody's label reads. Every phone in one house shares one address. The 2026 night held 41
+// pours, so a pull with the admin's key goes past the share. These counts start over each day, so for the
+// lists and the board they only slow a fill down.
 export const BEER_NEW_STASH = 60;
 export const BEER_NEW_STARS = 60;
 export const BEER_NEW_POURS = 40;
 export const BEER_LABEL_SHARE = 80;
 export const BEER_SHARE_MS = 24 * 60 * 60 * 1000;
+// New stash entries, new stars and pours one address may make in all over 200 days, each below what the
+// list or the board holds. This is what keeps one address from filling any of them.
+export const BEER_TOTALS = { stash: 200, star: 200, pour: 60 };
+export const BEER_TOTAL_MS = 200 * 24 * 60 * 60 * 1000;
 // Changes that go to the beer log's lists rather than to this year's board.
 export const BEER_LIB_OPS = new Set(["bringback", "stash-add", "stash-remove", "stash-edit", "ban"]);
 // Live connections: every open phone hears each change the moment it lands.
@@ -1014,12 +1024,15 @@ export function beerLibFollow(lib, was, now, op, year, others, byAdmin) {
     }
     const back = from !== null && Object.hasOwn(lib.moves || {}, after.id) ? lib.moves[after.id] : null;
     const undo = !!back && back.from === to;
+    const poured = key => [now, ...others].some(b => b.pours.some(p => p.revealed && beerKey(p.name, p.brewery) === key));
     if (undo) {
       const keys = [back.from, back.to];
       // The bans first, since a banned beer takes no star. A ban the admin's own edit moved stays on
-      // the other beer too, unless the admin is the one going back.
+      // the other beer too, unless the admin is the one going back. A copied ban comes back only while a
+      // revealed pour is still that beer.
       for (const key of keys) {
-        if (back.was[key].ban) marks.banned[key] = back.was[key].ban;
+        const ban = back.was[key].ban;
+        if (ban && (!ban.copied || poured(key))) marks.banned[key] = ban;
         else if (byAdmin || !back.byAdmin) delete marks.banned[key];
       }
       for (const key of keys) {
@@ -1031,7 +1044,7 @@ export function beerLibFollow(lib, was, now, op, year, others, byAdmin) {
     }
     // An edit straight back is finished here. One that comes back by way of a third beer still brings
     // along whatever mark that beer picked up.
-    const kept = from === null || (undo && back.to === from) || [now, ...others].some(b => b.pours.some(p => p.revealed && beerKey(p.name, p.brewery) === from));
+    const kept = from === null || (undo && back.to === from) || poured(from);
     const held = from === null ? null : { [from]: beerMarksOf(marks, from), [to]: beerMarksOf(marks, to) };
     if (!kept) {
       const words = { name: after.name, brewery: after.brewery, style: after.style };
@@ -1270,28 +1283,43 @@ export class BeerBoard {
   }
 
   // One more of something an address may do only so often in a day, each kind counted on its own.
-  // False once the day's share is spent. A request with no address is not counted.
-  async dayShare(kind, ip, now, limit) {
-    if (!ip) return true;
+  // The kinds in BEER_TOTALS also count toward a total that lasts, kept under a digest of the address, and
+  // neither count is stored unless both have room. Answers an empty string when there is room, and otherwise
+  // the word that ends the refusal. A request with no address is not counted.
+  async dayShare(kind, ip, digest, now, limit) {
+    if (!ip) return "";
+    const totalKey = "total:" + kind + ":" + digest;
+    const total = BEER_TOTALS[kind] ? rateStep(await this.storage.get(totalKey), now, BEER_TOTALS[kind], BEER_TOTAL_MS) : null;
+    if (total && !total.allowed) return " already";
     const key = "day:" + kind + ":" + ip;
-    const step = rateStep(await this.storage.get(key), now, limit, BEER_SHARE_MS);
-    if (!step.allowed) return false;
+    let mine = await this.storage.get(key);
+    // The table's own count of label reads starts over at midnight universal time, so an address's share
+    // of them does too.
+    if (kind === "read" && mine && Math.floor(mine.start / 86400000) < Math.floor(now / 86400000)) mine = undefined;
+    const step = rateStep(mine, now, limit, BEER_SHARE_MS);
+    if (!step.allowed) return " today";
     await this.storage.put(key, step.rec);
     const old = await this.storage.list({ prefix: "day:" });
     for (const [k, rec] of old) if (now - rec.start >= BEER_SHARE_MS) await this.storage.delete(k);
-    return true;
+    if (total) {
+      await this.storage.put(totalKey, total.rec);
+      const oldTotals = await this.storage.list({ prefix: "total:" });
+      for (const [k, rec] of oldTotals) if (now - rec.start >= BEER_TOTAL_MS) await this.storage.delete(k);
+    }
+    return "";
   }
 
-  // A pour put back gives its place in the day's share back to the address that pulled it, whoever puts it
-  // back. Only the newest pour can be put back, so one record of who pulled it is enough. A pour that was
-  // not counted leaves no record.
+  // A pour put back gives its place in the day's share and in the total back to the address that pulled it,
+  // whoever puts it back. Only the newest pour can be put back, so one record of who pulled it is enough. A
+  // pour that was not counted leaves no record.
   async pourBack(pid) {
     const by = await this.storage.get("pouredBy");
     if (!by || by.pid !== pid) return;
     await this.storage.delete("pouredBy");
-    const key = "day:pour:" + by.ip;
-    const rec = await this.storage.get(key);
-    if (rec && rec.n > 0) await this.storage.put(key, { ...rec, n: rec.n - 1 });
+    for (const key of ["day:pour:" + by.ip, "total:pour:" + by.digest]) {
+      const rec = await this.storage.get(key);
+      if (rec && rec.n > 0) await this.storage.put(key, { ...rec, n: rec.n - 1 });
+    }
   }
 
   // The photo of a pour that was put back goes with it, and so do the ones it replaced. The spare copy is
@@ -1475,6 +1503,9 @@ export class BeerBoard {
       return new Response(null, { status: 101, webSocket: client });
     }
     const url = new URL(request.url);
+    // Worked out before anything stored is read: waiting on it later would let another change in between.
+    const caller = request.method === "POST" ? request.headers.get("x-client-ip") : "";
+    const digest = caller ? await addressDigest(caller) : "";
     const m = await this.meta();
     if (request.method === "GET") {
       const snapId = url.searchParams.get("snap");
@@ -1525,7 +1556,7 @@ export class BeerBoard {
       if (ip) {
         const step = rateStep(await this.storage.get("a:" + ip), now, BEER_LABEL_READS, IP_WINDOW_MS);
         if (!step.allowed) return json({ error: "Too many labels read from this address. Type this one in." }, 429);
-        if (!(await this.dayShare("read", ip, now, BEER_LABEL_SHARE))) return json({ error: "Too many labels read from this address today. Type this one in." }, 429);
+        if (await this.dayShare("read", ip, "", now, BEER_LABEL_SHARE)) return json({ error: "Too many labels read from this address today. Type this one in." }, 429);
         await this.storage.put("a:" + ip, step.rec);
       }
       // The snap is kept first, so a picture search still works when the reader cannot help.
@@ -1644,7 +1675,7 @@ export class BeerBoard {
     }
     // On a final night only the admin's own device can still fix a pour.
     const fixByAdmin = op.op === "edit" && !!op.admin && (await beerIsAdmin(this.env, op.admin, now));
-    // A pull from the admin's own device is not held to its address's share of the day.
+    // A pull from the admin's own device is not held to its address's share of the day or its total.
     const pourByAdmin = op.op === "pour" && !!op.admin && (await beerIsAdmin(this.env, op.admin, now));
     delete op.admin;
     const remember = async () => {
@@ -1659,10 +1690,10 @@ export class BeerBoard {
         return json({ error: "Only the test board can be wiped.", ...(await this.state(m)) }, 400);
       }
       // Anyone may wipe the test board, so the counts that hold a stranger back outlast the wipe:
-      // wrong passwords, changes, photos and label reads by address, each address's shares of the day, and
-      // the day's reads and copies.
+      // wrong passwords, changes, photos and label reads by address, each address's shares of the day and
+      // its totals, and the day's reads and copies.
       const counts = [];
-      for (const prefix of ["adminFails", "fail:", "r:", "a:", "p:", "day:", "reads:", "copies"]) counts.push(...(await this.storage.list({ prefix })));
+      for (const prefix of ["adminFails", "fail:", "r:", "a:", "p:", "day:", "total:", "reads:", "copies"]) counts.push(...(await this.storage.list({ prefix })));
       await this.storage.deleteAll();
       for (const [k, rec] of counts) await this.storage.put(k, rec);
       const fresh = await this.meta();
@@ -1702,15 +1733,17 @@ export class BeerBoard {
       const before = await this.lib();
       const out = beerLibApply(before, op, now);
       if (out.error) return json({ error: out.error, ...(await this.state(m)) }, 400);
-      // A new stash entry or a new star counts against the address's share of the day, before anything is
-      // stored. The refusal is a 400, since the page holds a 429 and every later change behind it.
+      // A new stash entry or a new star counts against the address's share of the day and its total, before
+      // anything is stored. The refusal is a 400, since the page holds a 429 and every later change behind it.
       const key = beerKey(beerText(op.name, 80), beerText(op.brewery, 80));
       const newStar = op.op === "bringback" && op.on === true && !((before.marks && before.marks.bringBack) || {})[key];
-      if (out.changed && op.op === "stash-add" && !(await this.dayShare("stash", ip, now, BEER_NEW_STASH))) {
-        return json({ error: "Too many beers stashed from this address today. Try again tomorrow.", ...(await this.state(m)) }, 400);
+      const overStash = out.changed && op.op === "stash-add" ? await this.dayShare("stash", ip, digest, now, BEER_NEW_STASH) : "";
+      if (overStash) {
+        return json({ error: "Too many beers stashed from this address" + overStash + ".", ...(await this.state(m)) }, 400);
       }
-      if (out.changed && newStar && !(await this.dayShare("star", ip, now, BEER_NEW_STARS))) {
-        return json({ error: "Too many beers marked to bring back from this address today. Try again tomorrow.", ...(await this.state(m)) }, 400);
+      const overStars = out.changed && newStar ? await this.dayShare("star", ip, digest, now, BEER_NEW_STARS) : "";
+      if (overStars) {
+        return json({ error: "Too many beers marked to bring back from this address" + overStars + ".", ...(await this.state(m)) }, 400);
       }
       // A star or a ban set by hand stands, so no later edit undoes it.
       if (op.op === "ban" || op.op === "bringback") {
@@ -1749,13 +1782,14 @@ export class BeerBoard {
     if (op.op === "pour" && out.changed && (await this.storage.get("photo:" + op.pid))) {
       return json({ error: "That pour was already used. Pull again.", ...(await this.state(m, board)) }, 400);
     }
-    // A new pour counts against the address's share of the day, before anything is stored. The refusal is a
-    // 400, since the page holds a 429 and every later change behind it.
+    // A new pour counts against the address's share of the day and its total, before anything is stored. The
+    // refusal is a 400, since the page holds a 429 and every later change behind it.
     if (op.op === "pour" && out.changed) {
-      if (!pourByAdmin && !(await this.dayShare("pour", ip, now, BEER_NEW_POURS))) {
-        return json({ error: "Too many beers pulled from this address today. The admin can still pull one.", ...(await this.state(m, board)) }, 400);
+      const overPours = pourByAdmin ? "" : await this.dayShare("pour", ip, digest, now, BEER_NEW_POURS);
+      if (overPours) {
+        return json({ error: "Too many beers pulled from this address" + overPours + ". The admin can still pull one.", ...(await this.state(m, board)) }, 400);
       }
-      if (ip && !pourByAdmin) await this.storage.put("pouredBy", { pid: op.pid, ip });
+      if (ip && !pourByAdmin) await this.storage.put("pouredBy", { pid: op.pid, ip, digest });
       else await this.storage.delete("pouredBy");
     }
     if (out.changed) {

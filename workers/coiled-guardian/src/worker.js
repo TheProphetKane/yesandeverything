@@ -114,23 +114,35 @@ const READER_BODY_MAX = 1024 * 1024;     // characters
 // not in attempts.mjs, which is held byte for byte the same as the other gate's.
 const READER_WRITES_AN_HOUR = 120;       // one address
 const READER_WRITES_A_DAY = 400;         // one running copy, every reader together
+// Space the same posts may take up (2026-12-31). A post of three-byte characters runs to three
+// million bytes, and each new visit to the share link opens a key of its own, so the counts above
+// alone let one copy store over a gigabyte in a day, the free plan's whole allowance. One copy now
+// stores at most this many bytes of readers' notes in a day. What counts is how much a write makes
+// the store grow: the page posts its whole array every time, and what is already stored costs
+// nothing to send again.
+const READER_BYTES_A_DAY = 50 * 1000 * 1000;   // one running copy, every reader together
 const readerWrites = new Map();          // address to count; the day's limit keeps it small
-let readerHour = 0, readerDay = 0, readerDayCount = 0;
+let readerHour = 0, readerDay = 0, readerDayCount = 0, readerDayBytes = 0;
 
-/* Count one write against this caller. Returns 0 when it may go ahead, or the seconds until the
- * count that stopped it starts again. Nothing here awaits, so posts sent together each see the
- * ones before them. */
-function readerMustWait(req) {
+const storedBytes = (notes) => new TextEncoder().encode(JSON.stringify(notes)).length;
+
+/* Count one write against this caller, and the bytes it adds to the store. Returns 0 when it may
+ * go ahead, or the seconds until the count that stopped it starts again. Nothing here awaits, so
+ * posts sent together each see the ones before them. */
+function readerMustWait(req, grown) {
   const now = Math.floor(Date.now() / 1000);
   const hour = Math.floor(now / 3600), day = Math.floor(now / 86400);
-  if (day !== readerDay) { readerDay = day; readerDayCount = 0; }
+  if (day !== readerDay) { readerDay = day; readerDayCount = 0; readerDayBytes = 0; }
   if (hour !== readerHour) { readerHour = hour; readerWrites.clear(); }
   const caller = callerOf(req.headers.get("cf-connecting-ip"));
   const n = readerWrites.get(caller) || 0;
   if (n >= READER_WRITES_AN_HOUR) return (hour + 1) * 3600 - now;
-  if (readerDayCount >= READER_WRITES_A_DAY) return (day + 1) * 86400 - now;
+  if (readerDayCount >= READER_WRITES_A_DAY || readerDayBytes + grown > READER_BYTES_A_DAY) {
+    return (day + 1) * 86400 - now;
+  }
   readerWrites.set(caller, n + 1);
   readerDayCount++;
+  readerDayBytes += grown;
   return 0;
 }
 
@@ -677,10 +689,10 @@ const handlers = {
         // counted before it is made. The count is once for a post, however often it is retried.
         const same = (merged, held) => JSON.stringify(merged) === JSON.stringify(held);
         let counted = !authorIds;
-        const mustWait = () => {
+        const mustWait = (merged, held) => {
           if (counted) return 0;
           counted = true;
-          return readerMustWait(request);
+          return readerMustWait(request, Math.max(0, storedBytes(merged) - storedBytes(held)));
         };
         const tooMany = (wait) => html('{"error":"too many"}', 429, { ...jsonHeaders, "retry-after": String(wait) });
         let result = null;
@@ -690,7 +702,7 @@ const handlers = {
           if (same(merged, before.notes)) { result = merged; break; }
           const after = await readNotesStore(env, notesKey);
           if (after.v !== before.v) continue;   // something else wrote between our two reads; retry
-          const wait = mustWait();
+          const wait = mustWait(merged, before.notes);
           if (wait) return tooMany(wait);
           const nextV = after.v + 1;
           await putStored(env, notesKey, { v: nextV, notes: merged });
@@ -703,7 +715,7 @@ const handlers = {
           const before = await readNotesStore(env, notesKey);
           result = mergeOnto(before.notes);
           if (!same(result, before.notes)) {
-            const wait = mustWait();
+            const wait = mustWait(result, before.notes);
             if (wait) return tooMany(wait);
             await putStored(env, notesKey, { v: before.v + 1, notes: result });
           }

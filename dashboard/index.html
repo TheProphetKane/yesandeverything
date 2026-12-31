@@ -2089,9 +2089,10 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
   function coreUnit() { return VIEW === "cost" ? "EST COST TODAY" : VIEW === "cache" ? "CACHE TODAY" : VIEW === "health" ? "FINDINGS OPEN" : "TOKENS TODAY"; }
   // The number in the middle of the core. A withheld project sends no daily rows, so its day is a
   // word and not a zero, and so is a day the collector has not reached. The health view counts no
-  // day: it prints the open findings of a reviewed project, and a word for one with no review.
+  // day: it prints the open findings of a reviewed project, and a word for one with no review or
+  // while no card is in.
   function coreCentre(value, fmt) {
-    var n = CORE.centerT, word = VIEW === "health" ? (findingsWord(FILTER) ? "--" : "") : dayWord(FILTER);
+    var n = CORE.centerT, word = VIEW === "health" ? (cardGap("ALL") || findingsWord(FILTER) ? "--" : "") : dayWord(FILTER);
     if (!word) { countUp(n, value, fmt, ""); return; }
     n.__cuRun = (n.__cuRun || 0) + 1; // or a count still running writes over the word
     n.__cu = null;
@@ -2378,8 +2379,14 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
       legend.appendChild(l2);
     }
     if (r.hollow) legend.appendChild(hollowKey("span", ""));
-    var gone = missingCards().map(function (p) { return p.tag; }).join(", ");
-    if (gone) legend.appendChild(el("span", { text: "no status card for " + gone, title: "the collector sent no card for it, so its figures are unknown and are in no count over every project" }));
+    var gone = goneKey("span", "");
+    if (gone) legend.appendChild(gone);
+  }
+  // Names the projects whose cards did not arrive, for a view that leaves them out. Null when none is
+  // missing, and when all are, because the view then says so in place of its drawing.
+  function goneKey(tag, cls) {
+    var gone = cardGap("ALL") ? "" : missingCards().map(function (p) { return p.tag; }).join(", ");
+    return gone ? el(tag, { className: cls, text: "no status card for " + gone, title: "the collector sent no card for it, so its figures are unknown and are in no count over every project" }) : null;
   }
 
   // The key to the hollow dots, under the small radar and under the enlarged one.
@@ -2423,8 +2430,8 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
   function renderLensGrid() {
     var box = $("lensgrid"), key = $("lens-key");
     box.innerHTML = ""; key.innerHTML = "";
-    var rows = lensProjects();
-    if (!rows.length) { box.appendChild(el("div", { className: "list-meta", text: cardGap("ALL") || "no lens scores collected yet" })); return; }
+    var rows = lensProjects(), gone = goneKey("span", "");
+    if (!rows.length) { if (gone) key.appendChild(gone); box.appendChild(el("div", { className: "list-meta", text: cardGap("ALL") || "no lens scores collected yet" })); return; }
     box.className = "lensgrid" + (FILTER === "ALL" ? "" : " dimrow");
     box.style.gridTemplateColumns = "74px repeat(" + CORE_LENSES.length + ", 1fr)";
     rows.forEach(function (p) {
@@ -2450,6 +2457,7 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
       sp.appendChild(i); sp.appendChild(txt(k[0]));
       key.appendChild(sp);
     });
+    if (gone) key.appendChild(gone);
   }
   function swatch(hue) {
     var sw = el("span", { className: "sw" });
@@ -2483,7 +2491,9 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
         grid.appendChild(c);
       });
     });
-    outer.appendChild(grid);
+    outer.appendChild(rows.length ? grid : el("div", { className: "list-meta", text: cardGap("ALL") || "no lens scores collected yet" }));
+    var gone = goneKey("div", "list-meta");
+    if (gone) outer.appendChild(gone);
     var dom = el("div", { className: "lensdomain" });
     dom.appendChild(el("div", { className: "band-title", text: "domain lenses, worst first" }));
     var coreSet = {};
@@ -2677,7 +2687,7 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
     if (last.audit) bits.push(last.audit + " from the nightly audit");
     svg.setAttribute("aria-label", "health history for " + metaFor(projId).displayName + ", " + held.length + " days, " + (lost ? lostWords + ", " : "") + "latest " + last.d + ": " + bits.join(", ") + "; peak " + peakOpen + " open");
     var axis = el("div", { className: "axis-note" });
-    axis.appendChild(el("span", { text: bits.join(" \u00b7 "), title: last.live ? "the figures now, from the project cards" : "the newest row in the health history" }));
+    axis.appendChild(el("span", { text: bits.join(" \u00b7 "), title: last.live ? "the figures now, from the project cards" + (last.audit ? auditDated(auditFor(projId), projId) : "") : "the newest row in the health history" }));
     axis.appendChild(el("span", { text: "peak " + peakOpen + " open", title: "the open-findings curve is scaled to its own busiest day" }));
     var edge = el("span", { title: "one row per day, written by the data sync; the file keeps 90 days and the chart draws the last 30" });
     edge.appendChild(tableButton(projId, ["day", "open", "closed", "health"], function () {
@@ -3219,11 +3229,12 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
     /* (all-time-title:start) The title follows the view on screen. The enrichment script below adds
        to baseTitle, so it is set with the title or the last view's figures come back. The line it
        added stays, since picking a project does not run it again. */
-    function allTimeTitle(i, title) {
+    function tileTitle(i, title) {
       var tile = TOT[i].n.parentNode, added = tile.title.indexOf("  |  ");
-      tile.dataset.baseTitle = title + frozenNote(FILTER) + " · click for the full stats view";
+      tile.dataset.baseTitle = title + " · click for the full stats view";
       tile.title = tile.dataset.baseTitle + (added < 0 ? "" : tile.title.slice(added));
     }
+    function allTimeTitle(i, title) { tileTitle(i, title + frozenNote(FILTER)); }
     var bf = backfillFor(FILTER), upTo = frozenTag(FILTER) + scopeTag;
     if (noUsage()) {
       // the estimate alone would pass for the whole
@@ -3245,6 +3256,9 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
     /* (all-time-title:end) */
     var rate = burnRate(tToday);
     dayCell(5, rate == null ? "--" : rate, fmtBurn, rate == null ? "" : "/1M", "burn rate today");
+    // the four tiles that count today say why they have no figure
+    var dayWhy = word === "--" ? dayGap() : "";
+    [[0, TIPS.tokensToday], [1, TIPS.costToday], [2, TIPS.vsYesterday], [5, TIPS.burnRate]].forEach(function (d) { tileTitle(d[0], dayWhy || d[1]); });
     setCell(6, actionsOpen == null ? "--" : actionsOpen, function (n) { return String(Math.round(n)); }, actionsOpen == null ? "" : "open", "review actions" + scopeTag);
     TOT[6].n.parentNode.title = TIPS.reviewActions + uncounted(FILTER) + " \u00b7 click for the detail behind it";
     setCell(7, usage && usage.generatedAt ? fmtAgo(usage.generatedAt) : usage ? "never" : "--", null, "", "last collected");
@@ -3336,10 +3350,11 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
     var since = new Date(c.generatedAt).getTime();
     if (!isFinite(since)) return null;
     var sinceDay = dayFmt.format(new Date(since));
-    var open = 0, closed = 0, n = 0;
-    (c.projects || Object.keys(st)).forEach(function (name) {
+    var open = 0, closed = 0, n = 0, missing = [], scored = c.projects || Object.keys(st);
+    scored.forEach(function (name) {
       var pm = projByLoose(name);
       var s = st[pm.id] || st[name];
+      if (!s) missing.push(pm.id === "ALL" ? name : pm.tag); // a name this page does not know keeps its own
       if (!s || !s.barRaise) return;
       n++;
       if (s.barRaise.actionsOpen != null) open += s.barRaise.actionsOpen;
@@ -3351,7 +3366,7 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
         closed += Array.isArray(row.ids) ? row.ids.length : 1;
       });
     });
-    return n ? { open: open, closed: closed, projects: n } : null;
+    return n ? { open: open, closed: closed, projects: n, scored: scored.length, missing: missing } : null;
   }
   /* (rollup-counts:end) */
   /* (band-rows:start) */
@@ -3422,8 +3437,8 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
     sub.innerHTML = "";
     if (opened != null) sub.appendChild(txt(opened + " open / " + (closedC != null ? closedC : "?") + " closed"));
     sub.title = (live
-      ? opened + " review actions open right now across the " + live.projects + " projects the rollup scored, and " + closedC +
-        " closed since it ran, both counted live from the status files. The rollup itself said " +
+      ? opened + " review actions open right now across " + (live.missing.length ? live.projects + " of " : "") + "the " + (live.missing.length ? live.scored : live.projects) + " projects the rollup scored, and " + closedC +
+        " closed since it ran, both counted live from the status files" + (live.missing.length ? "; not counting " + live.missing.join(", ") : "") + ". The rollup itself said " +
         c.totalOpenActions + " open / " + c.totalClosedSinceLastConstellation + " closed when it ran. "
       : (opened != null ? opened + " open against " + closedC + " closed since the previous rollup. " : "")) +
       (c.generatedAt ? "Rolled up " + fmtAgo(c.generatedAt) + "." : "");
@@ -3837,7 +3852,11 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
         });
         if (quiet.length) bodyEl.appendChild(el("div", { className: "list-meta", text: "nothing open in " + quiet.join(", ") }));
       }
-      if (!bodyEl.firstChild) bodyEl.appendChild(el("div", { className: "list-empty", text: cardGap(scope) || "nothing here" + (scope !== "ALL" ? " for " + metaFor(scope).tag : "") }));
+      // the queue tab's note stands first in the body, so a body that holds something can still be short of a card
+      var gap = cardGap(scope), gone = scope === "ALL" ? goneKey("div", "list-meta") : null;
+      if (bodyEl.firstChild) { if (gap) bodyEl.appendChild(el("div", { className: "list-meta", text: gap })); }
+      else bodyEl.appendChild(el("div", { className: "list-empty", text: gap || "nothing here" + (scope !== "ALL" ? " for " + metaFor(scope).tag : "") }));
+      if (gone) bodyEl.appendChild(gone);
     }
     METRICS.forEach(function (mt) {
       var t = el("button", { className: "list-tab", text: mt[1] }); t.setAttribute("data-k", mt[0]);
@@ -3875,6 +3894,7 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
   function openCoreBig() {
     if (!LAST) return;
     var fmt = VIEW === "cost" ? fmtUSD : fmtTok;
+    var gap = VIEW === "health" ? cardGap("ALL") : dayGap(); // why the figure in the middle is unknown
     var rows = coreRows(LAST.usage).sort(function (a, b) { return b.val - a.val; });
     var sum = rows.reduce(function (s, r) { return s + r.val; }, 0);
     var box = el("div", { className: "bigviz" });
@@ -3912,7 +3932,7 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
     });
     var ct = svgEl("text", { x: CX, y: CY - 4, "text-anchor": "middle", "font-size": 34, "font-weight": 700, fill: "#ecf0f5", "font-family": "inherit" });
     // this view is of every project, so the wheel's choice has no say in the word
-    ct.textContent = VIEW !== "health" && dayGap() ? "--" : fmt(sum);
+    ct.textContent = gap ? "--" : fmt(sum);
     svg.appendChild(ct);
     var cl = svgEl("text", { x: CX, y: CY + 22, "text-anchor": "middle", "font-size": 11, "letter-spacing": 2, fill: "#8b95a3", "font-family": "inherit" });
     cl.textContent = coreUnit();
@@ -3928,7 +3948,9 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
       var bits = [];
       bits.push(Math.round((sum > 0 ? r.val / sum : 0) * 100) + (VIEW === "health" ? "% of the open findings" : "% of the published day"));
       if (VIEW === "flow") bits.push("in " + fmtTok(r.inT) + " / out " + fmtTok(r.outT));
-      bits.push(fmtUSD(costT) + " est" + (VIEW === "health" ? " today" : ""));
+      // the findings rows are drawn on a day with no usage too, whose cost is unknown and not 0
+      var noCost = VIEW === "health" && dayWord(r.id);
+      bits.push(noCost ? "today " + noCost : fmtUSD(costT) + " est" + (VIEW === "health" ? " today" : ""));
       if (st && st.barRaise && st.barRaise.verdict) bits.push(el("b", { text: st.barRaise.verdict }));
       if (st && st.lastReleaseAt) bits.push("pushed " + fmtAgo(st.lastReleaseAt));
       var row = keyRow(r.hue, r.retired ? "retired projects" : metaFor(r.id).displayName, sum > 0 ? r.val / sum : 0, fmt(r.val), bits);
@@ -3936,7 +3958,9 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
       spotlightRow(row, "kr-link", r.id, metaFor(r.id).displayName); // the retired row has no slot, so it stays plain
       keys.appendChild(row);
     });
-    if (!rows.length) keys.appendChild(el("div", { text: VIEW === "health" ? "no open findings" : dayGap() || "nothing burned yet today" }));
+    if (!rows.length) keys.appendChild(el("div", { text: gap || (VIEW === "health" ? "no open findings" : "nothing burned yet today") }));
+    var gone = VIEW === "health" && goneKey("div", "list-meta");
+    if (gone) keys.appendChild(gone);
     var apart = VIEW === "health" ? [] : PROJECTS.filter(function (p) { return isWithheld(p.id); });
     if (apart.length) keys.appendChild(el("div", { className: "list-meta", text: "not counted, daily figures private: " + apart.map(function (p) { return p.displayName; }).join(", ") }));
     var wrap2 = el("div", { className: "bigviz-split" });
@@ -4181,10 +4205,10 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
     else if (bfS) mini3("all-time tokens" + upTo, tAll.tok + bfS.estTokens, fmtTok, "tok est", "measured " + fmtTok(tAll.tok) + " + ~" + fmtTok(bfS.estTokens) + estimateWords(bfS) + upToTip);
     else mini3("all-time tokens" + upTo, tAll.tok, fmtTok, "tok", "every token tracked, all time" + upToTip);
     var tokThisWeek = tokSeries.slice(7).reduce(function (a, b) { return a + b; }, 0);
-    mini3("tokens this week", weekOnly(tokThisWeek), fmtTok, weekUnit("tok"), "input, output, cache reads and cache writes over the last 7 days, today included" + missed);
-    mini3("cost this week", weekOnly(costThisWeek), fmtUSD, weekUnit("est"), "estimated cost over the last 7 days" + missed);
+    mini3("tokens this week", weekOnly(tokThisWeek), fmtTok, weekUnit("tok"), none ? dayGap() : "input, output, cache reads and cache writes over the last 7 days, today included" + missed);
+    mini3("cost this week", weekOnly(costThisWeek), fmtUSD, weekUnit("est"), none ? dayGap() : "estimated cost over the last 7 days" + missed);
     var rate = burnRate(tToday);
-    mini3("burn rate today", dayOnly(rate == null ? "--" : rate), fmtBurn, rate == null ? "" : dayUnit("/1M tok"), TIPS.burnRate);
+    mini3("burn rate today", dayOnly(rate == null ? "--" : rate), fmtBurn, rate == null ? "" : dayUnit("/1M tok"), word === "--" ? dayGap() : TIPS.burnRate);
     grid.appendChild(row3);
     // bottom row, full width: sessions · review actions · last collected
     var brow = el("div", { className: "bigstat" });
@@ -4738,7 +4762,7 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
       mh.appendChild(el("span", { className: "mtok", text: dayWord(id) || fmtTok(todayTok), title: held ? noDays : dayGap() || "tokens burned today" + privateNote(id) }));
       mini.appendChild(mh);
       var svg = svgEl("svg", { viewBox: "0 0 100 22", preserveAspectRatio: "none" });
-      var t30 = svgEl("title"); t30.textContent = held ? noDays : noUsage() ? dayGap() : TIPS.spark; svg.appendChild(t30);
+      var t30 = svgEl("title"); t30.textContent = held ? noDays : noUsage() ? dayGap() : TIPS.spark + missedNote(DAYS); svg.appendChild(t30);
       var pts = series.map(function (v, k) { return [(k / (DAYS - 1)) * 100, 20 - (v / smax) * 18]; });
       // the drawing stays, empty, because the centre card's second line goes in before it
       if (!held && !noUsage()) svg.appendChild(svgEl("path", { d: smoothPath(pts), fill: "none", stroke: meta.hue, "stroke-width": 1.2, opacity: 0.85 }));
@@ -5396,10 +5420,12 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
 
   // The feed carries a row only for a day with use, so a week is seven calendar days and never
   // seven rows, and a streak breaks where a date is missing. A project whose rows are withheld
-  // and a retired one are left out of the mover and the quietest.
+  // and a retired one are left out of the mover and the quietest. A feed made before yesterday is
+  // short of whole days, which would count as days of no use, so no week is then set against another.
   function compute(d) {
     var pr = d.projects || {}, ids = Object.keys(pr);
     var today = dayFmt.format(new Date()), skip = (d.dailyCurvesWithheld || []).concat(window.__YAE_RETIRED__ || []);
+    var made = new Date(d.generatedAt || NaN), behind = isFinite(made.getTime()) && dayFmt.format(made) < dayBefore(today, 1);
     var port = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, allTime: 0, sessions: 0, cost: 0 };
     var life = { input: 0, cacheRead: 0, cacheWrite: 0 }; // the daily rows hold thirty days, and none for a withheld project
     var per = {}, mover = null, quiet = null;
@@ -5421,7 +5447,7 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
       });
       var last7 = 0, prev7 = 0;
       for (var i = 0; i < 7; i++) { last7 += costOn[dayBefore(today, i)] || 0; prev7 += costOn[dayBefore(today, i + 7)] || 0; }
-      var wow = prev7 > 0 ? (last7 - prev7) / prev7 * 100 : (last7 > 0 ? 100 : 0);
+      var wow = behind ? null : prev7 > 0 ? (last7 - prev7) / prev7 * 100 : (last7 > 0 ? 100 : 0);
       var chr = cacheHit(sum);
       // p.allTime is an OBJECT ({input,output,cacheRead,cacheWrite,costUSD}), always
       // truthy, so `p.allTime || fallback` picked the object itself every time (never the
@@ -5433,7 +5459,7 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
       var all = p.allTime || sum;
       life.input += all.input || 0; life.cacheRead += all.cacheRead || 0; life.cacheWrite += all.cacheWrite || 0;
       port.allTime += allTime; port.sessions += (p.sessions || 0);
-      if (skip.indexOf(id) >= 0) return;
+      if (behind || skip.indexOf(id) >= 0) return;
       if (!mover || wow > mover.wow) mover = { id: id, wow: wow };
       if (!quiet || last7 < quiet.last7) quiet = { id: id, last7: last7 };
     });
@@ -5451,11 +5477,12 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
       // segment instead of appending a new copy every cycle
       if (t.dataset.baseTitle == null) t.dataset.baseTitle = t.getAttribute("title") || "";
       var base = t.dataset.baseTitle;
-      t.setAttribute("title", (base ? base + "  |  " : "") + extra);
+      t.setAttribute("title", base + (base && extra ? "  |  " : "") + extra);
     }
     addTip(3, "lifetime cache-hit " + port.lifeChr.toFixed(1) + "% over " + M.ids.length + " projects, " + port.sessions + " transcripts");
     addTip(4, "cache reads hold the effective rate down; portfolio cache-hit " + port.chr.toFixed(1) + "% over 30 days");
-    if (M.mover && M.quiet) addTip(5, "biggest mover wk/wk: " + nameFor(M.mover.id) + " " + pctStr(M.mover.wow) + "  |  quietest: " + nameFor(M.quiet.id));
+    // with neither, an empty part takes off the one an earlier run added
+    addTip(5, M.mover && M.quiet ? "biggest mover wk/wk: " + nameFor(M.mover.id) + " " + pctStr(M.mover.wow) + "  |  quietest: " + nameFor(M.quiet.id) : "");
 
     // Reactive stale badge: appears past 24h, updates its count, and REMOVES
     // itself when fresh data lands (the old version was add-only, so a badge
@@ -5494,7 +5521,7 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
       // the figures follow it; a strip card's title gives way to them
       var said = node.getAttribute("title") || "";
       if (said.indexOf("cache-hit") < 0) {
-        node.setAttribute("title", (node.classList.contains("mini") ? nameFor(id) + ": " : said ? said + "  |  " : "") + "cache-hit " + m.chr.toFixed(0) + "% over 30 days, wk/wk " + pctStr(m.wow) +
+        node.setAttribute("title", (node.classList.contains("mini") ? nameFor(id) + ": " : said ? said + "  |  " : "") + "cache-hit " + m.chr.toFixed(0) + "% over 30 days" + (m.wow == null ? "" : ", wk/wk " + pctStr(m.wow)) +
           ", active " + m.active + "d (best streak " + m.best + "), peak " + (m.maxDay.d || "-") + " " + fUSD(m.maxDay.c));
       }
       if (m.last7 <= 0 && m.allTime <= 0) node.classList.add("is-empty");

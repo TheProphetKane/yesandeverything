@@ -23,7 +23,8 @@
 //   a note's id, kind, stamps, and place hold the shape the page writes, on either session, so
 //     none of them can write a line of its own into the author's ledger or stop his sort
 //   a reader's note keeps the page's fields alone, a post that changes nothing is not written,
-//     and a flood of a reader's posts is slowed while the author's still land
+//     and a flood of a reader's posts is slowed, by count and by size, while the author's
+//     still land
 //   the form ties its message to the field, and marks the field wrong only for a refused phrase
 
 import { readdirSync, readFileSync } from "node:fs";
@@ -600,6 +601,60 @@ console.log("what a reader's posts may cost");
     now += 86400000;
     reader = await signIn("nell-reader-phrase");
     is((await send(reader, "192.0.2.60", fresh())).status, 200, "and the next day starts again");
+
+    // Size, on a day of its own. Each large post holds twenty-six notes at the full length of
+    // three-byte characters, a little over 3.1 million bytes, so sixteen fit under fifty million.
+    now += 86400000;
+    reader = await signIn("nell-reader-phrase");
+    const his = await signIn("the-author-phrase");
+    const long = "\u20ac".repeat(20000);
+    const large = () => Array.from({ length: 26 }, () => ({ ...fresh()[0], anchor: long, text: long }));
+    const linkKeys = () => [...store.keys()].filter((k) => k.startsWith("cg:review:link-"));
+    const clear = () => linkKeys().forEach((k) => store.delete(k));
+    const largeFlood = async (ip, n) => {
+      let landed = 0;
+      for (let j = 0; j < n; j++) if ((await send(await minted(), ip, large())).status === 200) landed++;
+      return landed;
+    };
+    clear();
+    is(await largeFlood("192.0.2.70", 20), 16, "large posts stop at the day's size, long before the count of writes");
+    const bytes = linkKeys().reduce((sum, k) => sum + Buffer.byteLength(JSON.stringify(JSON.parse(store.get(k)).notes)), 0);
+    is(bytes > 49e6 && bytes <= 50e6, true, "with just under fifty million bytes stored");
+    puts = 0;
+    const heavy = await send(await minted(), "192.0.2.71", large());
+    is(heavy.status + "|" + puts, "429|0", "one from another address is refused too, and nothing is written");
+    is(heavy.headers.get("retry-after"), "82799", "with the time to the next day");
+    is((await send(his, "192.0.2.70", large())).status, 200, "the author's large post still lands");
+    is((await send(reader, "192.0.2.70", fresh())).status, 200, "and so does a small one that fits in what is left");
+    // Every version check fails here, so the write after the five tries is the one reached.
+    const realGet = env.GATED_DOCS.get;
+    const racer = await minted();
+    let turn = 0;
+    puts = 0;
+    env.GATED_DOCS.get = async (k) => k.startsWith("cg:review:link-") ? JSON.stringify({ v: ++turn, notes: [] }) : realGet(k);
+    try {
+      is((await send(racer, "192.0.2.74", large())).status + "|" + turn + "|" + puts, "429|11|0", "a large post that lost five races is held to the size too");
+    } finally {
+      env.GATED_DOCS.get = realGet;
+    }
+
+    // The page posts its whole array every time. Twenty posts of a large stored list, each with one
+    // small note more, spend twenty small notes, so sixteen large posts still fit that day.
+    now += 86400000;
+    reader = await signIn("nell-reader-phrase");
+    clear();
+    const list = large();
+    store.set("cg:review:nell", JSON.stringify({ v: 1, notes: list }));
+    let kept = 0;
+    for (let j = 0; j < 20; j++) {
+      list.push(...fresh());
+      if ((await send(reader, "192.0.2.72", list)).status === 200) kept++;
+    }
+    is(kept, 20, "a reader with a large stored list adds twenty notes on a new day");
+    is(await largeFlood("192.0.2.73", 17), 16, "and they spend only their own size");
+    clear();
+    store.set("cg:review:nell", JSON.stringify({ v: 1, notes: [] }));
+    store.set("cg:notes", JSON.stringify({ v: 1, notes: [] }));
   } finally {
     env.GATED_DOCS.put = realPut;
     Date.now = realNow;
