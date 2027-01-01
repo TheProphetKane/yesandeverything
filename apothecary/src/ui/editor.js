@@ -813,9 +813,17 @@ export function mountEditor(root, ctx) {
   // back from the status line. The offer lasts until the next edit, another
   // status message, or UNDO_MS, whichever comes first. ctx.onUndoReset puts
   // the kept label back for either.
+  // A Load or Reset that lands while an offer is still open, with no edit in
+  // between, keeps the label the first one replaced. A double-click on Load,
+  // a second Load, or a Load after a Reset would otherwise keep a label that
+  // is already on screen, and the one from before would be gone. The open
+  // offer is `kept`: the label it gives back and the label it left on screen.
   const UNDO_MS = 30000;
   let dropUndo = null;
+  let kept = null;
   function offerUndo(message, before, focusAfter) {
+    if (kept && before && labelUnchanged(kept.left, before)) before = kept.before;
+    kept = null;
     if (dropUndo) dropUndo();
     statusMsg.textContent = message;
     statusMsg.className = 'status-msg ok';
@@ -826,7 +834,7 @@ export function mountEditor(root, ctx) {
     undo.textContent = 'Undo';
     statusMsg.append(' ', undo);
     let unsubscribe = null;
-    const timer = setTimeout(() => dropUndo && dropUndo(), UNDO_MS);
+    const timer = setTimeout(() => { kept = null; if (dropUndo) dropUndo(); }, UNDO_MS);
     dropUndo = () => {
       clearTimeout(timer);
       if (unsubscribe) unsubscribe();
@@ -834,6 +842,7 @@ export function mountEditor(root, ctx) {
       dropUndo = null;
     };
     undo.addEventListener('click', () => {
+      kept = null;
       if (dropUndo) dropUndo();
       ctx.onUndoReset(before);
       statusMsg.textContent = 'Label restored.';
@@ -841,6 +850,7 @@ export function mountEditor(root, ctx) {
       focusAfter();
     });
     const offeredAt = state.get();
+    kept = { before, left: offeredAt };
     unsubscribe = state.subscribe((s) => {
       if (labelUnchanged(offeredAt, s)) return;
       if (dropUndo) dropUndo();
