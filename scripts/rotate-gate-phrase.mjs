@@ -34,7 +34,8 @@
 //
 // Usage:
 //   node scripts/rotate-gate-phrase.mjs --check           report what each page uses, and fail on
-//                                                         a gate's phrase in clear text on any page
+//                                                         a gate's phrase in clear text on any page,
+//                                                         or when it finds no page to read
 //   node scripts/rotate-gate-phrase.mjs --harden          hash the phrase already in use
 //   node scripts/rotate-gate-phrase.mjs --set "<phrase>"  rotate every page to a new one
 //
@@ -84,16 +85,16 @@ function sitePages() {
   return r.stdout.split("\0").filter(Boolean).map((rel) => join(ROOT, rel)).filter((file) => existsSync(file));
 }
 
-/** Pages that hold, between quotes, text whose digest is one a page here compares against. The
- *  Budget launcher kept the design pages' phrase in an array and has no gateForm, so the test for
- *  a gate below never read it. Text between any two quotes of one kind is tried, because an
- *  apostrophe in the prose shifts which quote opens and which one closes. */
+/** How many site pages were read, and those that hold, between quotes, text whose digest is one a
+ *  page here compares against. The Budget launcher kept the design pages' phrase in an array and
+ *  has no gateForm, so the test for a gate below never read it. Text between any two quotes of one
+ *  kind is tried, because an apostrophe in the prose shifts which quote opens and which one closes. */
 function phraseInClear() {
   const sources = sitePages().map((file) => ({ rel: relative(ROOT, file), src: readFileSync(file, "utf8") }));
   const digests = new Set(sources.flatMap(({ src }) => [...src.matchAll(/["'`]([a-f0-9]{64})["'`]/g)].map((m) => m[1])));
   const holds = (src) => ["'", '"', "`"].some((q) =>
     src.split(q).slice(1, -1).some((text) => text && text.length <= 200 && digests.has(sha256(text))));
-  return sources.filter(({ src }) => holds(src)).map(({ rel }) => rel);
+  return { read: sources.length, inClear: sources.filter(({ src }) => holds(src)).map(({ rel }) => rel) };
 }
 
 const pages = [];
@@ -127,13 +128,15 @@ if (mode === "check") {
   if (cleartext.length) {
     console.log("Run with --harden to hash the phrase already in use, changing nothing for the person typing it.");
   }
-  const inClear = phraseInClear();
+  const { read, inClear } = phraseInClear();
+  console.log(`${read} site page${read === 1 ? "" : "s"} read for a gate's phrase in clear text.`);
+  if (!read) console.log("That is a fault in the list of pages, so nothing was checked.");
   if (inClear.length) {
     console.log(`\n${inClear.length} page${inClear.length === 1 ? " holds" : "s hold"} a gate's phrase in clear text:`);
     for (const f of inClear) console.log(`    ${f}`);
     console.log("--harden does not reach these. Replace the phrase by hand with its digest.");
   }
-  process.exit(cleartext.length || inClear.length ? 1 : 0);
+  process.exit(cleartext.length || inClear.length || !read ? 1 : 0);
 }
 
 let changed = 0;

@@ -21,12 +21,22 @@ const ok = (name, cond) => {
 };
 
 // A key-value stand-in. `broken` makes every call throw, which is the outage case.
+// A write must name its life in whole seconds, 60 or more, which is the least the real store
+// takes. `lives` keeps that life by key.
 function store({ broken = false } = {}) {
   const m = new Map();
+  const lives = new Map();
   return {
     m,
+    lives,
     get: async (k) => { if (broken) throw new Error("kv down"); return m.has(k) ? m.get(k) : null; },
-    put: async (k, v) => { if (broken) throw new Error("kv down"); m.set(k, v); },
+    put: async (k, v, options) => {
+      if (broken) throw new Error("kv down");
+      const life = options?.expirationTtl;
+      if (!Number.isInteger(life) || life < 60) throw new Error(`kv refused a life of ${life}`);
+      m.set(k, v);
+      lives.set(k, life);
+    },
     delete: async (k) => { if (broken) throw new Error("kv down"); m.delete(k); },
   };
 }
@@ -45,6 +55,17 @@ const req = (ip = "203.0.113.7") => new Request("https://example.invalid/x/login
   for (let i = 0; i < ATTEMPT_MAX; i++) n = await recordFailure(kv, "doc", req());
   ok(`${ATTEMPT_MAX} wrong passwords count up to the allowance`, n === ATTEMPT_MAX);
   ok("and the caller is locked out at the allowance", (await lockedOut(kv, "doc", req())) === true);
+}
+
+// --- a stored count expires, and not before its window does -----------------------
+// A write the store refuses is counted as 0 and logged nowhere, and one with no life is kept
+// for good under a key that names the caller's address.
+{
+  const kv = store();
+  ok("the store takes the write of a first wrong password",
+    (await recordFailure(kv, "doc", req("192.0.2.60"))) === 1 && kv.m.size === 1);
+  const [life] = kv.lives.values();
+  ok("and keeps the count for at least the attempt window", life >= ATTEMPT_WINDOW_S);
 }
 
 // --- one caller's count is their own -----------------------------------------
@@ -166,7 +187,7 @@ const req = (ip = "203.0.113.7") => new Request("https://example.invalid/x/login
     Date.now = () => now;
     const kv = store();
     let puts = 0;
-    const counted = { ...kv, put: async (k, v) => { puts++; return kv.put(k, v); } };
+    const counted = { ...kv, put: async (k, v, options) => { puts++; return kv.put(k, v, options); } };
     let compared = 0;
     let last = 0;
     let ninth = 0;

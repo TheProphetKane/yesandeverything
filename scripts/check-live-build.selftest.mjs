@@ -89,8 +89,12 @@ const ask = async (answers, { home = true } = {}) => {
   const flow = readFileSync(join(here, "..", ".github/workflows/deploy-pages.yml"), "utf8");
   const stage = flow.indexOf("stage-site.mjs _site"), write = flow.indexOf("_site/build.json"), upload = flow.indexOf("upload-pages-artifact@");
   check(stage > 0 && write > stage && upload > write, "the workflow writes build.json after staging and before the upload");
-  const release = readFileSync(join(here, "release.ps1"), "utf8");
-  check(/check-live-build\.mjs"\) --commit \$pushedCommit/.test(release), "the release hands the pushed commit to the check");
+  // Comments are left out, so only the call itself counts.
+  const release = readFileSync(join(here, "release.ps1"), "utf8").split(/\r?\n/).filter((l) => !/^\s*#/.test(l)).join("\n");
+  const call = /check-live-build\.mjs"\) --commit \$pushedCommit[^\n]*\n/.exec(release);
+  check(call, "the release hands the pushed commit to the check");
+  // PowerShell does not stop on a program's exit code, so the line after the call has to.
+  check(call && /^\s*if \(\$LASTEXITCODE -ne 0\) \{\n(?:[^}\n]*\n)*?\s*(?:throw|exit 1)\b/.test(release.slice(call.index + call[0].length)), "the release stops when the live check fails");
 }
 
 console.log(failed ? `${failed} fault(s) in the live check` : "  ok    the live check passes on the pushed build and fails on the one before");

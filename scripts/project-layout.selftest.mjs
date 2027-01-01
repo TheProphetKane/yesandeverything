@@ -2,13 +2,14 @@
 //
 //   node scripts/project-layout.selftest.mjs
 //
-// Four faults found on 2026-12-23, each held shut here:
+// Four faults found on 2026-12-23 and a fifth a slip could bring, each held shut here:
 //   1. the design pages pressed their own first tab on load, which wrote #overview into the
 //      address. The browser then went to that panel, past the title and the skip link, and the
 //      phrase field lost the cursor on the pages that have one;
 //   2. on a short window, a tab pressed part way down opened the new panel in its middle;
 //   3. a breadcrumb with no spaces round its slashes could not wrap, so a page scrolled sideways;
-//   4. nine Budget links left off the closing slash and took a redirect on every press.
+//   4. nine Budget links left off the closing slash and took a redirect on every press;
+//   5. a tab whose name matches no panel opens an empty page.
 // The tab script of each design page is run here against a stand-in for the page, never a browser.
 
 import { execFileSync } from "node:child_process";
@@ -72,7 +73,7 @@ function openPage(html, hash) {
   });
   const open = () => panels.filter((p) => p.classes.has("on")).map((p) => p.id).join();
   const chosen = () => tabs.filter((t) => t.getAttribute("aria-selected") === "true").map((t) => t.dataset.panel).join();
-  return { seen, tabs, open, chosen };
+  return { seen, tabs, panels, open, chosen };
 }
 
 const designPages = readdirSync(join(root, "projects")).map((d) => `projects/${d}/design.html`).filter((p) => existsSync(join(root, p)));
@@ -90,6 +91,16 @@ for (const name of designPages) {
 
   const shared = openPage(html, "#" + last);
   if (shared.open() !== last || shared.chosen() !== last) fail(name, `a shared #${last} address does not open that tab`);
+
+  // Every tab, on a page of its own, so the address and scroll counts below stay as they are.
+  const all = openPage(html, "");
+  const names = all.tabs.map((t) => t.dataset.panel).join(), ids = all.panels.map((p) => p.id).join();
+  if (names !== ids) fail(name, `its tabs are ${names} and its panels are ${ids}`);
+  for (const tab of all.tabs) {
+    const want = tab.dataset.panel;
+    tab.click();
+    if (all.open() !== want || all.chosen() !== want) fail(name, `pressing the tab "${want}" opens "${all.open()}"`);
+  }
 
   page.tabs.at(-1).click();
   if (page.open() !== last || page.chosen() !== last) fail(name, "pressing a tab does not open its panel");

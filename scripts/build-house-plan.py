@@ -395,6 +395,7 @@ PLAN_SCRIPT = r"""
   if (!cards.length) return;
   const API = '/house-plan/api/state';
   const NAME = 'house-search-name';
+  const UNSENT = 'house-plan-unsent';
   const LABEL = { need: 'Needed', want: 'Wanted', fail: 'When it fails' };
   const note = document.getElementById('plan-note');
   const saving = document.getElementById('plan-saving');
@@ -566,7 +567,7 @@ PLAN_SCRIPT = r"""
     warn('load', '');
     clearTimeout(retry);
     wait = RETRY;
-    [...notes].forEach(([k, { about }]) => { if (about && savedValue(about.id, about.field) === about.value) warn(k, ''); });
+    [...notes].forEach(([k, { about }]) => { if (about && savedValue(about.id, about.field) === about.value) { warn(k, ''); forget(about); } });
   }
   // Each request gets twenty seconds for its whole answer, body included. It fails when that runs out, when
   // the line drops, or when the body cannot be read.
@@ -578,39 +579,69 @@ PLAN_SCRIPT = r"""
       .then(r => r.json().then(j => ({ ok: r.ok, j })))
       .finally(() => clearTimeout(limit));
   }
+  // A phone can drop the page before a change is answered, so each one is kept on the phone until it is.
+  // A request cut off by sleep or by leaving the page fails like a lost one, so a failure is no answer.
+  // The list is read again at every write, because two open copies of the page share it.
+  function unsent() {
+    try {
+      const kept = JSON.parse(localStorage.getItem(UNSENT) || '[]');
+      return Array.isArray(kept) ? kept.filter(e => e && typeof e === 'object') : [];
+    } catch (err) { return []; }
+  }
+  function keep(entries) {
+    try { localStorage.setItem(UNSENT, JSON.stringify(entries)); } catch (err) { /* this page still holds them */ }
+  }
+  const forget = c => keep(unsent().filter(e => !(e.job === c.id && e.field === c.field && e.set === c.set)));
+  // A kept change goes out again only for a job still on the page, with a value its control can set, and
+  // within a day of the tap.
+  const KEPT_FOR = 86400000;
+  const resendable = e => !!byId[e.job] && !!cleanName(e.name) && e.set > Date.now() - KEPT_FOR
+    && (e.field === 'done' ? typeof e.value === 'boolean'
+      : e.field === 'mark' && base[e.job] !== 'fail' && (e.value === 'need' || e.value === 'want'));
   let unsure = false;
   function change(id, field, value) {
     const who = askName(false);
     if (!who) { render(); return; }
-    const mine = { id, field, value }, owner = id + ' ' + field;
+    const entry = { job: id, field, value, name: who, set: Date.now() };
+    // The newest tap on a control is the one to keep.
+    keep([...unsent().filter(e => !(e.job === id && e.field === field)), entry]);
+    post(entry);
+  }
+  function post(entry) {
+    const { job: id, field, value } = entry;
+    const mine = { id, field, value, set: entry.set }, owner = id + ' ' + field;
     const settle = () => { waiting = waiting.filter(w => w !== mine); draw(); };
     const what = byId[id].dataset.name + (field === 'done' ? ' (Done)' : ' (Needed or Wanted)');
     newest = ++turns;
     warn(owner, '');
     waiting.push(mine);
     draw();
-    const body = JSON.stringify({ job: id, field, value, name: who, set: Date.now() });
+    const body = JSON.stringify(entry);
     queue = queue.then(() => ask({ method: 'POST', headers: { 'content-type': 'application/json' }, body })
       .then(({ ok, j }) => {
         if (!ok && j && typeof j.error === 'string' && j.error) {
+          forget(mine);
           settle();
           warn(owner, 'Not saved: ' + what + '. ' + j.error + ' Try it again.', mine);
           return;
         }
         if (!ok) throw new Error('The save was refused without a reason.');
         take(j);
+        forget(mine);
         settle();
         // A stale answer means the Worker kept a change stamped later than this one.
         warn(owner, j.stale && savedValue(id, field) !== value ? 'Somebody changed ' + what + ' more recently. Check it and tap again.' : '', mine);
       })
       .catch(() => {
         // Only a refusal in the Worker's own words says the change was not stored. After any other failure
-        // it may have been, so the message says so and the shared state is read again.
+        // it may have been, so the message says so and the shared state is read again. The phone keeps the
+        // change, and the next page sends it under its first time, which cannot undo a later tap.
         unsure = true;
         settle();
         warn(owner, 'No answer came for ' + what + ', so that change may not have saved. Check it, and tap again if it did not.', mine);
       })
-      .then(() => { if (unsure && !waiting.length) { unsure = false; load(); } }));
+      // A page that opened with kept changes put its first read off, and the controls wait on that read.
+      .then(() => { if ((unsure || !loaded) && !waiting.length) { unsure = false; load(); } }));
   }
   // While a failed read's message stands and the page is in view, it reads again by itself: after thirty
   // seconds, then after twice as long each time, up to five minutes. There is never more than one timer.
@@ -692,6 +723,9 @@ PLAN_SCRIPT = r"""
   showWho();
   render();
   if (typeof fetch === 'function') {
+    const left = unsent().filter(resendable);
+    if (unsent().length) keep(left);
+    left.forEach(post);
     load();
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState !== 'visible') { clearTimeout(retry); return; }
@@ -699,7 +733,7 @@ PLAN_SCRIPT = r"""
       checkBuild();
     });
     window.addEventListener('online', () => load());
-    // A change not yet answered lives in this page alone, so leaving asks first.
+    // A change not yet answered goes out again only when this page is next opened, so leaving asks first.
     window.addEventListener('beforeunload', e => {
       if (!waiting.length) return;
       e.preventDefault();

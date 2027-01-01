@@ -14,6 +14,7 @@
 //   6. a self-test that failed stopped the release with what it had printed thrown away;
 //   7. the release took no message, so its commit said only how many files moved;
 //   8. it committed an older status copy the publisher had held back, over the newer one on origin.
+// One more case guards a fault it has not had: a push the origin refuses must end the release.
 
 import { spawnSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -134,10 +135,12 @@ try {
   const lift = (pattern) => (text.match(pattern) || ["", ""])[1];
   const params = lift(/^(param\([\s\S]*?^\))$/m);
   const loop = lift(/^( {4}foreach \(\$t in @\([\s\S]*?^ {4}\)\) \{[\s\S]*?^ {4}\})$/m);
-  const ship = lift(/Step 5\/6[^\n]*\n([\s\S]*?^ {4}\})$/m);
+  // The push, with everything up to the line that reads which commit went out, so the lines that
+  // read the push's exit code are in the piece.
+  const ship = lift(/Step 5\/6[^\n]*\n([\s\S]*?)^ {4}\$pushedCommit = /m);
   check(params && loop && ship, "the parameters, the self-test loop, and the push are found in release.ps1");
-  const piece = (name, folder, body) => {
-    writeFileSync(join(scratch, name), `${params}\n$ErrorActionPreference = "Stop"\n$here = '${folder}'\n$ownWrite = @()\n${body}\nexit $LASTEXITCODE\n`);
+  const piece = (name, folder, body, end = "exit $LASTEXITCODE") => {
+    writeFileSync(join(scratch, name), `${params}\n$ErrorActionPreference = "Stop"\n$here = '${folder}'\n$ownWrite = @()\n${body}\n${end}\n`);
     return (...a) => script(join(scratch, name), ...a);
   };
 
@@ -150,13 +153,20 @@ try {
   check(stopped.status === 1 && /FAIL {2}one jar has no lid\s+Aborting release: scripts\\lids\.selftest\.mjs failed/.test(stopped.stdout), "what a failed self-test printed is shown above the line that names it\n" + stopped.stdout + stopped.stderr);
   check(stopped.stdout.split("scripts\\full.selftest.mjs").length === 2 && !/every jar is full/.test(stopped.stdout), "a self-test that passes takes one line, and none runs after a failure\n" + stopped.stdout + stopped.stderr);
 
-  const push5 = piece("push.ps1", join(dir, "scripts"), ship);
+  // Ends on 0, as the release does, so only the release's own lines can report a failed push.
+  const push5 = piece("push.ps1", join(dir, "scripts"), ship, "exit 0");
   const subject = () => run("git", ["-C", origin, "log", "-1", "--format=%s", "main"]).stdout.trim();
   for (const [given, ...scope] of [['Beer board: the "late pour" list opens by itself'], ["Notes: the second draft", "-Path", "notes.txt"]]) {
     writeFileSync(join(dir, "notes.txt"), given + "\n");
     const shipped = push5("-Message", given, ...scope);
     check(shipped.status === 0 && subject() === given, `the message is the commit's subject on the origin${scope.length ? " under -Path" : ""}, got "${subject()}"\n` + shipped.stdout + shipped.stderr);
   }
+  const before = subject();
+  mkdirSync(join(origin, "hooks"), { recursive: true });
+  writeFileSync(join(origin, "hooks", "pre-receive"), "#!/bin/sh\necho no room on the shelf\nexit 1\n", { mode: 0o755 });
+  writeFileSync(join(dir, "notes.txt"), "a third draft\n");
+  const turned = push5("-Message", "Notes: the third draft");
+  check(turned.status !== 0 && /no room on the shelf/.test(turned.stdout + turned.stderr) && subject() === before, `a push the origin refuses ends the release with a failure, got exit ${turned.status}\n` + turned.stdout + turned.stderr);
 } finally {
   rmSync(scratch, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
 }

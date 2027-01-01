@@ -170,15 +170,17 @@ try {
     }
   }
 
-  // The commit hook, run by itself. Its later checks need files and tools outside this scratch
-  // repository, so only what the secret scan prints is read.
+  // The commit hook, run by itself. The index check is a stand-in that always passes, left
+  // unstaged, and every sample goes under status/data/, where the prose check is skipped. So the
+  // secret scan alone decides the exit code, and the bare commit name below proves that it can be 0.
   {
     const r = makeRepo("hook"), hooks = join(here, "hooks").replace(/\\/g, "/");
-    const said = (text) => {
-      r.write("page.txt", text);
-      r.git("add", "page.txt");
+    r.write("scripts/check-index-state.py", "raise SystemExit(0)\n");
+    const said = (text, more) => {
+      r.write("status/data/sample.json", text);
+      r.git("add", "status/data/sample.json");
       // Git starts the hook with its own shell and sends what it prints to the error stream.
-      return r.git("-c", "core.hooksPath=" + hooks, "hook", "run", "pre-commit");
+      return run("git", ["-C", r.dir, "-c", "core.hooksPath=" + hooks, "hook", "run", "pre-commit"], more);
     };
     const lower = said(hexKey), upper = said(hexKey.toUpperCase());
     check(lower.status === 1 && /carries a secret shape/.test(lower.stderr), "the commit hook refuses a hexadecimal key behind a secret name", lower);
@@ -194,7 +196,9 @@ try {
       check(out.status === 1 && /carries a secret shape/.test(out.stderr), "the commit hook refuses " + kind, out);
     }
     const plain = said("built from commit " + "0123456789abcdef".repeat(3).slice(0, 40) + "\n");
-    check(plain.status !== null && !/carries a secret shape/.test(plain.stderr), "the commit hook passes a bare commit name", plain);
+    check(plain.status === 0 && !/carries a secret shape/.test(plain.stderr), "the commit hook passes a bare commit name", plain);
+    const override = said(hexKey, { GUARD_OVERRIDE: "1" });
+    check(override.status === 0 && /carries a secret shape/.test(override.stderr), "GUARD_OVERRIDE=1 lets a secret shape through the commit hook, and the hook still names it", override);
   }
 
   // ---- 5. a run that cannot ship is refused before it stages or commits --------------------

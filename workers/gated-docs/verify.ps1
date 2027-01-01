@@ -1,9 +1,9 @@
 # Does the gate actually withhold the document?
 #
 # The old arrangement passed every test you could write about the login form and still shipped
-# the whole document to anyone who viewed source. So this checks the thing that matters: what
-# an UNAUTHENTICATED request can see, measured in bytes and searched for content that should
-# only exist behind the gate.
+# the whole document to anyone who viewed source. So this checks what an
+# UNAUTHENTICATED request can see: the size of the answer, that it is the sign-in form, and that
+# it carries none of the variables the old pages held the document and its phrases in.
 $ErrorActionPreference = "Continue"
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
@@ -14,8 +14,8 @@ function Check($label, $cond, $detail) {
 }
 
 foreach ($doc in @(
-    @{ path = '/hordes/';          name = 'Hordes';          marker = 'Here Be Hordes' },
-    @{ path = '/brackish-rising/'; name = 'Brackish Rising'; marker = 'Brackish Rising' }
+    @{ path = '/hordes/';          name = 'Hordes' },
+    @{ path = '/brackish-rising/'; name = 'Brackish Rising' }
 )) {
     $url = "https://yesandeverything.com" + $doc.path
     Write-Host ""
@@ -99,6 +99,8 @@ foreach ($doc in @(
         }
         if ($null -eq $deepBody) { $deepBody = '' }
         Check "$($doc.name): a deeper path does not bypass the gate" ($deepBody.Length -lt 8000) "got $($deepBody.Length) bytes"
+        # Small is not enough: an error page, or a short piece of the document, is small too.
+        Check "$($doc.name): a deeper path answers with the sign-in form" ([int]$deep.StatusCode -eq 200 -and $deepBody -match 'name="password"') "got $([int]$deep.StatusCode), $($deepBody.Length) bytes, and no password field or the wrong status"
     }
 }
 

@@ -395,10 +395,10 @@ const readRules = (text, media) => {
   }
 };
 readRules(css, "");
-const winner = (selectors, prop, width) => {
+const winner = (selectors, prop, width, touch) => {
   let best = { weight: -1, value: null };
   for (const r of rules) {
-    if (r.media) { const m = /^@media \(max-width: (\d+)px\)$/.exec(r.media); if (!m || width > Number(m[1])) continue; }
+    if (r.media && !(touch && r.media === "@media (pointer: coarse)")) { const m = /^@media \(max-width: (\d+)px\)$/.exec(r.media); if (!m || width > Number(m[1])) continue; }
     for (const s of r.head.split(",").map((x) => x.trim())) {
       if (!selectors.includes(s)) continue;
       const weight = (s.match(/\./g) || []).length;
@@ -420,6 +420,28 @@ await group("narrow layouts", () => {
     check(winner([".strip"], "grid-template-columns", px) === columns, "with its columns at " + px + " pixels (" + winner([".strip"], "grid-template-columns", px) + ")");
     check(winner([".strip"], "overflow", px) === "visible" && winner([".strip"], "mask-image", px) === "none" && winner([".strip"], "-webkit-mask-image", px) === "none", "and nothing cut off or faded at " + px + " pixels");
   }
+});
+
+await group("the chart's tip on a phone", () => {
+  // it is as wide as its longest line, about 780 pixels, and was centred on the finger in a card that clips
+  const tip = (prop, px) => winner([".flow .tip"], prop, px);
+  for (const px of [980, 360]) check(tip("white-space", px) === "normal" && tip("max-width", px) === "100%" && tip("left", px) === "0 !important" && tip("transform", px) === "none", "the tip wraps inside the chart at " + px + " pixels (" + ["white-space", "max-width", "left", "transform"].map((k) => tip(k, px)).join(", ") + ")");
+  check(tip("white-space", 1920) === "nowrap" && tip("left", 1920) === null && tip("transform", 1920) === "translate(-50%, 0)", "on a wide screen it is one line a figure, centred on the pointer");
+});
+await group("the dialog's head on a phone", () => {
+  const head = (prop, px) => winner([".glass-head"], prop, px);
+  for (const px of [980, 360]) {
+    check(head("position", px) === "sticky" && head("top", px) === "0" && head("background", px) === "var(--ink-2)", "the close button stays in reach at " + px + " pixels (" + head("position", px) + ")");
+    check(/^0 /.test(winner([".glass"], "padding", px)), "with no strip of the list showing above it (" + winner([".glass"], "padding", px) + ")");
+  }
+  check(head("position", 1920) === null && winner([".glass"], "padding", 1920) === "24px 30px 28px", "a wide screen's dialog is as it was");
+});
+await group("room for a finger", () => {
+  const px = (v) => parseFloat(v), row = (touch) => winner([".band-act"], "padding", 360, touch);
+  check(px(winner([".ptab"], "line-height", 360, true)) >= 30 && px(winner([".ptabs"], "gap", 360, true)) >= 8, "the radar and lenses tabs are 30 pixels tall and 8 apart (" + winner([".ptab"], "line-height", 360, true) + ")");
+  check(px(winner([".panel .ptitle"], "margin-bottom", 360, true)) >= 8 && winner(["#panel-radar .ptitle"], "display", 360, true) === "flow-root", "and stand clear of the panel under them, which opens a dialog");
+  check(px(row(true)) >= 10, "a row of the first actions has 10 pixels above and below its line (" + row(true) + ")");
+  check(row() === "1px 0" && winner([".ptab"], "line-height", 1920) === "15px", "a mouse keeps the short ones the one-screen board needs");
 });
 
 // 11. Every control answers the keyboard.
@@ -582,6 +604,14 @@ await group("wheel moves", async () => {
     setHash() {}, resetAuto() {}, updateSelectionChrome() {}, renderSpotlight() {}, setTimeout: (fn) => later.push(fn) });
   p.world.buildInner = () => { const card = new Node("div"); card.className = "spot-inner"; const name = new Node("h2"); name.className = "name"; card.appendChild(name); card.appendChild(new Node("button")); return card; };
   p.run(cut("wheel-move"));
+  // the card on a board in one column, under a stuck header of 100 pixels in a window of 800
+  const header = { offsetHeight: 100 }, layout = { position: "sticky" }, spot = p.world.$("spotlight"), shown = [];
+  p.world.document.querySelector = (q) => (q === "header.page" ? header : null);
+  p.world.getComputedStyle = (n) => (n === header ? layout : {});
+  p.world.window.innerHeight = 800;
+  spot.scrollIntoView = (how) => shown.push(how.block);
+  const cardAt = (top, bottom) => { spot.getBoundingClientRect = () => ({ top, bottom }); }, scrolls = (code) => { shown.length = 0; p.run(code); settled(); return shown.join(); };
+  cardAt(200, 700);
   const stage = p.world.$("spot-stage"), dot = p.world.$("dot"), said = () => p.world.$("said").textContent;
   stage.querySelector = (q) => (/leaving/.test(q) ? stage.kids.find((k) => !k.classList.contains("leaving")) : null) || null;
   const settled = () => { later.splice(0).forEach((fn) => fn()); };
@@ -595,16 +625,54 @@ await group("wheel moves", async () => {
   check(Node.focused === dot && said() === "Gnosis, 3 of 3", "focus outside the card stays where it is (" + said() + ")");
   p.run("advance(1)"); settled();
   check(p.world.SEL === 0 && said() === "Gnosis, 3 of 3", "the auto wheel says nothing");
+  // A row pressed a screen away from the card turned it out of sight and showed nothing.
+  cardAt(900, 1500);
+  check(scrolls("jumpTo(1)") === "start", "a jump brings a card below the window into view");
+  check(scrolls("jumpTo(1)") === "start", "and so does a jump to the project already chosen");
+  cardAt(-600, 90);
+  check(scrolls("jumpTo(2)") === "start", "a card that ends behind the stuck header is out of sight too");
+  check(scrolls("advance(1)") === "" && scrolls("turn(-1)") === "", "the auto wheel and the arrows move no page");
+  cardAt(-600, 110);
+  check(scrolls("jumpTo(1)") === "", "a card partly in view stays where it is");
+  cardAt(900, 1500); layout.position = "static";
+  check(scrolls("jumpTo(2)") === "", "and a wide board never scrolls");
+  p.run("jumpTo(0)"); settled();
   p.world.REDUCED = true;
   stage.kids[0].kids[1].focus(); p.run("turn(1)");
   check(Node.focused === stage.kids[0].kids[0], "the same holds with reduced motion");
-  check(/setInterval\(function \(\) \{ if \(!hoverHold && !spinning && \$\("overlay"\)\.hidden && !\$\("spotlight"\)\.querySelector\(":focus-visible"\)\) advance\(1\); \}/.test(html), "the auto wheel calls advance alone");
+  check(/setInterval\(function \(\) \{ if \(!hoverHold && !fingerDown && !spinning && \$\("overlay"\)\.hidden && !\$\("spotlight"\)\.querySelector\(":focus-visible"\)\) advance\(1\); \}/.test(html), "the auto wheel calls advance alone");
   check(/el\("h2", \{ className: "name", tabindex: "-1" \}\)/.test(html), "the card's name can take focus and is no tab stop");
+});
+
+// A pinch was read as a swipe: the second finger's place was measured against the first one's.
+await group("fingers on the card", () => {
+  const p = makeWorld("2026-12-23T18:00:00Z", { turns: [] });
+  p.world.turn = (dir) => p.world.turns.push(dir);
+  p.run("(" + fnText("swipe") + ")()");
+  const at = (x) => ({ clientX: x, clientY: 100 }), card = p.world.$("spotlight");
+  const down = (...xs) => card.on.touchstart.forEach((fn) => fn({ touches: xs.map(at) }));
+  const up = (x, ...left) => card.on.touchend.forEach((fn) => fn({ changedTouches: [at(x)], touches: left.map(at) }));
+  const turned = () => p.world.turns.splice(0).join();
+  down(200); up(140);
+  check(turned() === "1", "one finger moved 60 pixels turns the wheel once");
+  down(100); down(100, 220); up(220, 100); up(100);
+  check(turned() === "", "two fingers 120 apart turn nothing when the second lifts first");
+  down(100); down(100, 220); up(30, 220); up(290);
+  check(turned() === "", "nor when the first does");
+  down(140); up(200);
+  check(turned() === "-1", "and the next swipe works");
+  p.world.window.visualViewport = { scale: 2 };
+  down(200); up(100);
+  check(turned() === "", "a finger moving about a card that is zoomed in turns nothing");
+  p.world.window.visualViewport = { scale: 1 };
+  down(200); up(100);
+  check(turned() === "1", "and does again at the plain size");
+  check(winner([".spotlight"], "touch-action", 360) === "pan-y pinch-zoom", "the card lets two fingers zoom the page");
 });
 
 // 16. Tab stays in an open dialog.
 await group("the dialog", () => {
-  const p = boardWorld({ hoverHold: false, touchHold: false });
+  const p = boardWorld({ hoverHold: false, touchHold: false, fingerDown: false });
   p.world.document.body = { style: {} };
   p.run(cut("overlay"));
   const app = p.world.$("app"), overlay = p.world.$("overlay"), opener = new Node("button");
@@ -649,6 +717,18 @@ await group("the dialog", () => {
   check(turned() === 0, "and so does one that came after a tap had moved off the card");
   // Keyboard focus in the card holds it too. A browser matches :focus-visible, not a mouse click.
   pointer("mouseleave");
+  // A finger at rest has sent no mouseenter yet, so the first touch on the chart held nothing.
+  const onWindow = {};
+  p.world.addEventListener = (ev, fn) => { onWindow[ev] = fn; };
+  for (const line of html.match(/^  (?:addEventListener\("touchstart"|\["touchend", "touchcancel"\]).*$/gm)) p.run(line);
+  onWindow.touchstart({ touches: [1] });
+  check(turned() === 0, "a finger down holds the wheel");
+  onWindow.touchstart({ touches: [1, 2] }); onWindow.touchend({ touches: [1] });
+  check(turned() === 0, "and so does the one left of two");
+  onWindow.touchend({ touches: [] });
+  check(turned() === 1, "the last one lifted lets it go");
+  onWindow.touchstart({ touches: [1] }); onWindow.touchcancel({ touches: [] });
+  check(turned() === 1, "and so does a touch the browser takes over");
   const spot = p.world.$("spotlight"), chip = new Node("button");
   spot.appendChild(chip);
   spot.querySelector = (q) => (q === ":focus-visible" && Node.focused && spot.contains(Node.focused) ? Node.focused : null);
@@ -723,6 +803,20 @@ await group("page parts", () => {
   }
 });
 
+// The stand-in page above makes any element it is asked for, so a page whose markup had lost one
+// drew nothing and passed every check here.
+await group("every element asked for", () => {
+  const lost = (page) => {
+    const script = page.indexOf("<script>"), markup = page.slice(0, script).replace(/<!--[\s\S]*?-->/g, ""), code = page.slice(script);
+    const names = [...new Set([...code.matchAll(/\$\("([\w-]+)"\)/g)].map((m) => m[1]))];
+    return { names, gone: names.filter((id) => !markup.includes(' id="' + id + '"') && !new RegExp('\\bel\\("\\w+", \\{[^}]*\\bid: "' + id + '"').test(code)) };
+  };
+  const now = lost(html);
+  check(now.names.length >= 40, "the names asked for were found (" + now.names.length + ")");
+  check(now.gone.length === 0, "each one is in the markup or made by the script (" + now.gone.join() + ")");
+  check(lost(html.replace(' id="collector-notice"', ' id="collector-note"')).gone.join() === "collector-notice", "and one renamed in the markup alone is caught");
+});
+
 // 20. Phone widths: the message has its own line, and no chip is cut.
 await group("phone rows", () => {
   for (const px of [640, 320]) {
@@ -750,6 +844,8 @@ await group("contrast", () => {
   check(!/style\.color = (?:p|r|m|meta)\.hue/.test(html), "no project colour is set as a text colour");
   const svgText = [...html.matchAll(/svgEl\("text", \{[\s\S]*?\}\)/g)].map((m) => m[0]);
   check(svgText.length > 5 && !svgText.some((t) => /\.hue/.test(t)), "nor drawn as text in a chart");
+  const bands = [...new Set(fnText("lensColor").match(/#[0-9a-f]{6}/g))], score = winner([".lensgrid.big .lg-cell"], "color", 360);
+  check(bands.length === 5 && bands.every((b) => score && ratio(score, b) >= 4.5), "a score printed in its cell clears 4.5 on all five band colours (" + bands.map((b) => score && ratio(score, b).toFixed(2)).join() + ")");
   check(!/style\.color = lensColor/.test(html) && !/it\.style\.opacity/.test(html), "a score's colour is on its border, and a parked row is not faded");
   check(winner([".gate input"], "outline", 1920) === null, "the gate field keeps its focus ring");
 });
@@ -894,6 +990,14 @@ await group("key rows", () => {
   check(line.querySelectorAll("img").length === 0 && line.querySelectorAll("b").length === 1, "no tag in a label or a verdict becomes a node");
   check(p.run("keyRow('#fff', 'Gnosis', 0.5, '5', [])").querySelector(".ksub") === null, "a row with no parts has no line for them");
   check(!/innerHTML/.test(fnText("keyRow")) && [fnText("openCoreBig"), fnText("openRadarBig")].every((f) => /keyRow\(/.test(f) && !/bits\.join|"<b>"/.test(f)), "both enlarged views hand over their parts and no markup");
+});
+
+await group("key rows on a phone", () => {
+  for (const sel of [".keyrow .ksub", ".readout .rk"]) {
+    for (const px of [980, 360]) check(winner([sel], "white-space", px) === "normal" && winner([sel], "overflow", px) === "visible", sel + " wraps and is whole at " + px + " pixels");
+    check(winner([sel], "white-space", 1920) === "nowrap", sel + " stays one line on a wide screen");
+  }
+  check(winner([".keyrow .kname"], "width", 360) === null, "a project's name has the whole of its column");
 });
 
 // 29. The band's list of first actions sits in the wide column, not under the 150 pixel verdict.
@@ -1924,6 +2028,25 @@ await group("the radar and the lens grid follow the wheel", () => {
   p.pick("ALL");
   check(seen() === "1,1,1 / 2.6,2.6,2.6 / 1,1,1 / ", "all projects fades nothing (" + seen() + ")");
   check(p.world.$("radar").kids[0] === drawing, "and the radar is never drawn again");
+});
+
+// A score was a colour and a hover title, and a tap on its cell turned the wheel.
+await group("lens scores without a pointer", () => {
+  const p = chromeOf({ Gnosis: reviewed(1, 0), Rising: { ...reviewed(1, 0), barRaise: { ...reviewed(1, 0).barRaise, lensScores: { architecture: 100 } } } });
+  const jumps = [];
+  p.world.jumpTo = (at) => jumps.push(p.world.CYCLE[at]);
+  const small = () => { p.run("renderLensGrid()"); return p.world.$("lensgrid").querySelectorAll(".lg-cell"); };
+  const mouse = small();
+  check(mouse.length === 4 && mouse.every((c) => c.textContent === ""), "the small grid is colours alone");
+  const e = mouse[0].press();
+  check(jumps.join() === "Gnosis" && e.stopped, "a click on one of its cells turns the wheel (" + jumps.join() + ")");
+  p.world.window.matchMedia = (q) => ({ matches: q === "(pointer: coarse)" });
+  check(small().every((c) => !c.on.click), "on a touch screen its cells have no click of their own, so a tap opens the enlarged grid");
+  for (const name of ["swatch", "tensionsOf", "openLensBig"]) p.run(fnText(name));
+  p.run("openLensBig()");
+  const big = p.world.shown.querySelectorAll(".lg-cell");
+  check(big.map((c) => c.textContent).join() === "80,70,100,", "the enlarged grid prints each score, and nothing where there is none (" + big.map((c) => c.textContent).join() + ")");
+  check(big[0].title === "Gnosis \u00b7 architecture: 80", "and keeps the title (" + big[0].title + ")");
 });
 
 await group("stopped projects on the radar and the lens grids", () => {

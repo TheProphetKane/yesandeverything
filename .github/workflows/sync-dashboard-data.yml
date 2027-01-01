@@ -124,7 +124,7 @@ jobs:
         run: |
           & ./scripts/check-status-json.ps1 -UsageOnly
           if ($LASTEXITCODE -ne 0) {
-            Write-Host "::error::the data guard refused the live payload, so the usage files stay as they were; its reasons are printed above"
+            Write-Host "::error::the data guard refused the live payload, so the usage files stay as they were; its reasons are printed above. The live feed still serves this payload to everybody, so the collector must be fixed and run again to replace it"
             exit 1
           }
 
@@ -221,7 +221,7 @@ jobs:
         env:
           REFUSED: ${{ steps.putback.outputs.refused }}
         run: |
-          echo "::error::the live usage payload was refused and the usage files were left as they were ($REFUSED); the reason is in the step that failed"
+          echo "::error::the live usage payload was refused and the usage files were left as they were ($REFUSED); the reason is in the step that failed, and the live feed still serves that payload"
           exit 1
 
       - name: Fail the run when the health trend row was not written

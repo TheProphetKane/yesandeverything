@@ -109,8 +109,9 @@ const list = document => {
 const cardTags = [...page.matchAll(/<article [^>]*data-job="[^>]*>/g)].map(m => m[0]);
 
 // Opens the page. Every request waits in `asked` until the test answers it.
-const open = ({ storedName = "Jane", withList = false, typed = "Jane" } = {}) => {
-  const pages = [], clock = { now: 1e12, reloads: 0 };
+// `store` is the phone's storage, so two pages opened on one store are the same phone.
+const open = ({ storedName = "Jane", withList = false, typed = "Jane", store = new Map(), at = 1e12 } = {}) => {
+  const pages = [], clock = { now: at, reloads: 0 };
   const asked = [], cards = [], boxes = {}, switches = {}, tags = {}, timers = new Map();
   let timerId = 0;
   const tiles = [...page.matchAll(/ data-g="([^"]*)">([^<]*)</g)].map(([, g, text]) => Object.assign(element(), { dataset: { g }, textContent: text }));
@@ -145,7 +146,10 @@ const open = ({ storedName = "Jane", withList = false, typed = "Jane" } = {}) =>
     setTimeout: (fn, ms) => { timers.set(++timerId, { fn, at: clock.now + ms }); return timerId; },
     clearTimeout: id => { timers.delete(id); },
     location: { pathname: "/house-plan/", reload: () => { clock.reloads++; } },
-    localStorage: { getItem: () => storedName, setItem() {} },
+    localStorage: {
+      getItem: k => (k === "house-search-name" ? storedName : store.has(k) ? store.get(k) : null),
+      setItem: (k, v) => { store.set(k, String(v)); },
+    },
     fetch: (url, opts = {}) => new Promise((resolve, reject) => {
       const cut = new Promise((_, no) => opts.signal?.addEventListener("abort", () => no(new Error("The user aborted a request."))));
       cut.catch(reject);
@@ -570,7 +574,15 @@ check(page.includes("Each total is rounded outward to the hundred on its own, so
     check(!/report number|\bserial\b|\bproposal\s+(?:number\s+|no\.?\s*|#\s*)?\d/i.test(text), `${at}: no reference number off a private paper`);
     check(!/\brun by [A-Z][a-z]+ [A-Z][a-z]+ of\b/.test(text), `${at}: the radon test names its company and no person`);
     check(!/media folder/i.test(text), `${at}: no private folder is named`);
+    check(!/signed contract|earnest money/i.test(text), `${at}: nothing dates the contract`);
+    // A yearly saving beside the tax bill lets a reader work out the price paid, so an appeal has no figure.
+    const blocks = parts.at(-1).endsWith(".md") ? text.split("\n") : text.match(/<(tr|li|article)\b[\s\S]*?<\/\1>/g) || [];
+    check(!blocks.some(b => /\bappeal/i.test(b) && /\$\s?\d/.test(b)), `${at}: an appeal carries no dollar figure`);
   }
+  // The annex is public too. It gives no directions to what left the repository, and no day for the contract.
+  const annex = readFileSync(join(root, "docs", "HANDLER_ANNEX.md"), "utf8").replace(/\s+/g, " ");
+  check(!/\bdata\/house|scripts\/[\w-]*search|sale history moved/i.test(annex), "the annex names no deleted search file and no page that held the sale history");
+  check(!/under contract on/i.test(annex), "the annex gives no contract day");
   // The drawings show on the same pages, so neither a drawing nor its page quotes a size off the county record.
   for (const dir of ["floors", "basement", "bins", "dnd-room"]) {
     for (const n of readdirSync(join(root, "house-plan", dir)).filter(n => /\.(svg|html)$/.test(n)))
@@ -875,6 +887,85 @@ for (const [how, lose] of [
   await p.hide();
   await p.asked[0].fail();
   check(p.timers.size === 0, "a read that fails out of sight sets no timer");
+}
+
+// 28. A change the page was still waiting on when the phone dropped it goes out the next time the page opens,
+// under its first time and name, and the phone forgets it once it is answered.
+{
+  const KEPT = "house-plan-unsent", store = new Map(), kept = () => JSON.parse(store.get(KEPT) || "[]");
+  const first = open({ store });
+  await first.asked[0].answer(plan());
+  await first.tick(A, true);
+  await first.flip(B);
+  check(kept().length === 2 && first.asked.length === 2, "two changes wait on the phone while one is on its way");
+  const body = first.asked[1].body;
+  const p = open({ store, storedName: "Princess", at: 1e12 + 3600000 });
+  await settle();
+  check(p.asked.length === 1 && p.asked[0].post && JSON.stringify(p.asked[0].body) === JSON.stringify(body), "a dropped change is sent again as it was first sent");
+  check(p.boxes[A].checked && p.saving.textContent === "Saving 2 changes. Keep this page open.", "a dropped change is drawn and counted while it waits");
+  check(p.controls.hidden, "the controls wait for the shared plan");
+  await p.asked[0].answer(plan({ [A]: { done: true } }));
+  check(p.asked.length === 2 && p.asked[1].body?.job === B && p.asked[1].body.field === "mark" && p.asked[1].body.value === "want" && kept().length === 1, "the next one follows and the answered one is forgotten");
+  await p.asked[1]?.answer(plan({ [A]: { done: true }, [B]: { mark: "want" } }));
+  check(kept().length === 0 && p.saving.hidden, "the phone keeps nothing once every change is answered");
+  check(p.asked.length === 3 && !p.asked[2].post, "the plan is read once the kept changes are in");
+  await p.asked[2]?.answer(plan({ [A]: { done: true }, [B]: { mark: "want" } }));
+  check(!p.controls.hidden && p.boxes[A].checked, "the controls show after that read");
+}
+// A refusal is an answer, so that change is not sent again.
+{
+  const store = new Map(), p = open({ store });
+  await p.asked[0].answer(plan());
+  await p.tick(A, true);
+  await p.asked[1].answer(FULL, 429);
+  const next = open({ store });
+  await settle();
+  check(next.asked.length === 1 && !next.asked[0].post, "a refused change is not sent again by the next page");
+}
+// A phone that sleeps, or leaves the page, cuts the request off. That is no answer, so the change goes out again.
+{
+  const KEPT = "house-plan-unsent", store = new Map(), kept = () => JSON.parse(store.get(KEPT) || "[]");
+  const p = open({ store });
+  await p.asked[0].answer(plan());
+  await p.tick(A, true);
+  await p.asked[1].fail();
+  check(kept().length === 1, "a change whose request was cut off stays on the phone");
+  const next = open({ store });
+  await settle();
+  check(next.asked.length === 1 && next.asked[0].post && JSON.stringify(next.asked[0].body) === JSON.stringify(p.asked[1].body), "the next page sends it again as it was first sent");
+  // The change had landed after all: the read that shows it clears the copy.
+  await p.asked[2].answer(plan({ [A]: { done: true } }));
+  check(kept().length === 0, "a read that shows the change saved drops the copy");
+}
+// Only the newest tap on a control is kept, so an older one cannot go out after it.
+{
+  const store = new Map(), p = open({ store });
+  await p.asked[0].answer(plan());
+  await p.tick(A, true);
+  await p.asked[1].fail();
+  await p.asked[2].answer(plan());
+  p.clock.now += 1000;
+  await p.tick(A, true);
+  await p.tick(A, false);
+  const kept = JSON.parse(store.get("house-plan-unsent"));
+  check(kept.length === 1 && kept[0].value === false, "a later tap on the same control replaces the kept one");
+}
+// What the phone holds is checked before it is sent: the job, the value, the name, and the age.
+{
+  const now = 1e12, good = { job: A, field: "done", value: true, name: "Jane", set: now - 1000 };
+  const fixed = cardTags.map(t => [/data-job="([^"]*)"/.exec(t)[1], (/data-mark="([^"]*)"/.exec(t) || [])[1]]).find(([, m]) => m === "fail")?.[0];
+  const bad = [null, 7, { ...good, job: "gone" }, { ...good, set: now - 86400000 }, { ...good, set: undefined }, { ...good, value: "yes" },
+    { ...good, field: "mark", value: "fail" }, { ...good, field: "cost" }, { ...good, name: "" }, ...(fixed ? [{ ...good, job: fixed, field: "mark", value: "need" }] : [])];
+  const store = new Map([["house-plan-unsent", JSON.stringify([...bad, good])]]);
+  const p = open({ store });
+  await settle();
+  check(p.asked.length === 1 && p.asked[0].post && p.asked[0].body.job === A, "only the change that still fits is sent");
+  check(JSON.parse(store.get("house-plan-unsent")).length === 1, "the changes that no longer fit are forgotten");
+  for (const junk of ["{", "7", '{"a":1}']) {
+    const q = open({ store: new Map([["house-plan-unsent", junk]]) });
+    await settle();
+    check(q.asked.length === 1 && !q.asked[0].post, `the page opens over ${junk}`);
+  }
 }
 
 if (failed) { console.log(`house-plan self-test: ${failed} of ${ran} checks failed`); process.exit(1); }

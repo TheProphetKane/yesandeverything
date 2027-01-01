@@ -2039,5 +2039,222 @@ for (const admin of [true, false]) {
   check(!!sent && ("admin" in sent) === admin, `pull: a pull ${admin ? "from the admin's phone went out without the key" : "from any other phone carried a key"}`);
 }
 
+// What is typed in the reveal form and the stash form outlives the page, as when a phone drops it behind the camera.
+const typed = async (page, form, words, type = "input") => {
+  form.fields = { name: "", brewery: "", style: "", provider: "", ...words };
+  form.matches = sel => sel === "." + form.className;
+  const t = { ...element(), closest: sel => (sel === "form" ? form : null) };
+  page.events[type].forEach(fn => fn({ target: t }));
+  await settle();
+};
+const shows = (page, id, name) => page.el(id).controls().find(c => c.tagName === "INPUT" && c.name === name)?.value;
+{
+  const KEY = "goldens-guzzlers-words", WORDS = { name: "Lake Fog Pils", brewery: "Bramblewood", style: "Pilsner", provider: "Bill" };
+  const server = makeBoard(night([beer("aaaa", 1), pour("bbbb", 2)])), storage = new Map();
+  const kept = () => JSON.parse(storage.get(KEY) || "{}");
+  const first = await treePage(server, { storage });
+  check(!first.find("#now .reveal-form"), "typed: a page with nothing kept opened the reveal form");
+  await first.press('#now [data-act="open-reveal"]');
+  await typed(first, first.find("#now .reveal-form"), WORDS);
+  const again = await treePage(server, { storage });
+  check(!!again.find("#now .reveal-form") && again.gg.UI.mode === "reveal", "typed: a dropped page came back without the reveal form");
+  check(["name", "brewery", "style"].every(n => shows(again, "#now-body", n) === WORDS[n]) && /value="Bill" checked/.test(again.el("#now-body").innerHTML),
+    "typed: the reveal form came back without its words: " + ["name", "brewery", "style"].map(n => shows(again, "#now-body", n)));
+  await again.gg.poll();
+  check(!!again.find("#now .reveal-form"), "typed: the next read closed the reveal form");
+  // Back to the votes keeps the words, and a page opened after it does not show the blind beer's name.
+  await again.press('#now [data-act="close-reveal"]');
+  check(!again.find("#now .reveal-form"), "typed: Back to the votes left the form open");
+  const third = await treePage(server, { storage });
+  check(!third.find("#now .reveal-form") && !third.el("#now-body").innerHTML.includes(WORDS.name), "typed: a page opened after Back to the votes showed the beer");
+  await third.press('#now [data-act="open-reveal"]');
+  check(shows(third, "#now-body", "name") === WORDS.name, "typed: Back to the votes emptied the reveal form");
+  const fourth = await treePage(server, { storage });
+  check(!!fourth.find("#now .reveal-form"), "typed: a form opened again was not kept open");
+  // A form emptied by hand is not kept, and neither is one that was saved.
+  await typed(fourth, fourth.find("#now .reveal-form"), {}, "change");
+  check(!kept().reveal, "typed: an emptied form was kept");
+  const form = fourth.find("#now .reveal-form");
+  await typed(fourth, form, WORDS);
+  check(kept().reveal?.name === WORDS.name, "typed: a change after an emptied form was not kept");
+  fourth.events.submit.forEach(fn => fn({ target: form, preventDefault() {} }));
+  await settle();
+  check(server.board.pours[1].name === WORDS.name && !kept().reveal, "typed: words that reached the board are still kept");
+}
+{
+  // Another phone reveals the beer, or its pour is deleted: the words kept here go.
+  for (const op of [{ op: "reveal", pid: "bbbb", name: "Theirs", brewery: "", style: "", provider: "" }, { op: "remove", pid: "bbbb", confirm: "DELETE" }]) {
+    const server = makeBoard(night([beer("aaaa", 1), pour("bbbb", 2)])), storage = new Map();
+    const page = await treePage(server, { storage });
+    await page.press('#now [data-act="open-reveal"]');
+    await typed(page, page.find("#now .reveal-form"), { name: "Ours" });
+    check(/Ours/.test(storage.get("goldens-guzzlers-words")), "typed: the test could not keep a word");
+    server.apply(op);
+    await page.gg.poll();
+    check(!/Ours/.test(storage.get("goldens-guzzlers-words")), `typed: after a ${op.op} on another phone the words are still kept`);
+  }
+}
+{
+  const storage = new Map(), server = makeBoard(night([beer("aaaa", 1)]));
+  const first = await treePage(server, { storage });
+  await first.press('#log-body [data-act="tab"][data-tab="stash"]');
+  await first.press('#log-body [data-act="stash-open"]');
+  await typed(first, first.find("#log-body .stash-form"), { name: "Lake Fog Pils", brewery: "Bramblewood", style: "Pilsner" });
+  const again = await treePage(server, { storage });
+  check(!!again.find("#log-body .stash-form") && shows(again, "#log-body", "name") === "Lake Fog Pils" && shows(again, "#log-body", "brewery") === "Bramblewood" && shows(again, "#log-body", "style") === "Pilsner",
+    "typed: a dropped page came back without the stash form's words");
+  await again.press('#log-body [data-act="stash-close"]');
+  await again.press('#log-body [data-act="stash-open"]');
+  check(shows(again, "#log-body", "name") === "", "typed: Cancel left the stash form's words behind");
+  await typed(again, again.find("#log-body .stash-form"), { name: "Lake Fog Pils" });
+  again.gg.addToStash(again.find("#log-body .stash-form"));
+  await settle();
+  const third = await treePage(server, { storage });
+  check(!third.find("#log-body .stash-form"), "typed: a beer added to the stash opened the form again");
+}
+// Words kept in a shape this page does not know, or for a pour that is gone, do not stop the board opening.
+for (const junk of ["[1]", "7", '"x"', "{", '{"reveal":{"pid":"gone","name":"Old"}}']) {
+  const page = await treePage(makeBoard(night([pour("bbbb", 1)])), { storage: new Map([["goldens-guzzlers-words", junk]]) });
+  check(!!page.find('#now [data-act="open-reveal"]'), "typed: the board did not open over " + junk);
+}
+
+// A press beside an open form says to save or cancel it, and leaves it alone.
+{
+  const server = makeBoard(night([beer("aaaa", 1), beer("bbbb", 2)]));
+  const page = await treePage(server);
+  const said = re => re.test(page.toasts.at(-1) || "");
+  await page.press('#board-list [data-act="toggle-row"][data-pid="aaaa"]');
+  await page.press('#board-list [data-act="edit"]');
+  let form = page.find("#board-list .editor");
+  page.gg.UI.draft.votes.Nick = "up";
+  for (const pid of ["bbbb", "aaaa"]) {
+    page.toasts.length = 0;
+    await page.press(`#board-list [data-act="toggle-row"][data-pid="${pid}"]`);
+    check(form.isConnected && page.gg.UI.draft?.votes.Nick === "up" && said(/^Save or cancel the fix first\.$/), `beside a form: a tap on ${pid === "aaaa" ? "its own" : "another"} row threw the fix away`);
+  }
+  await page.press('#board-list [data-act="cancel-edit"]');
+  await page.press('#board-list [data-act="toggle-row"][data-pid="bbbb"]');
+  check(page.gg.UI.open === "bbbb", "beside a form: with the fix closed a row does not open");
+
+  await page.press('#log-body [data-act="log-edit"][data-id="aaaa"]');
+  form = page.find("#log-body .log-edit");
+  for (const sel of ['[data-act="tab"][data-tab="stash"]', '[data-act="log-edit"][data-id="bbbb"]']) {
+    page.toasts.length = 0;
+    await page.press("#log-body " + sel);
+    check(form.isConnected && page.gg.LOG.tab === "all" && page.gg.LOG.editing === "aaaa" && said(/^Save or cancel the open form first\.$/), `beside a form: ${sel} threw the log fix away`);
+  }
+  // The search box keeps its words, says so once, and shows what it found when the form closes.
+  const search = async q => {
+    page.events.input.forEach(fn => fn({ target: { ...element(), id: "log-q", value: q } }));
+    await settle();
+  };
+  page.toasts.length = 0;
+  for (const q of ["B", "Be", "Beer 2"]) await search(q);
+  check(form.isConnected && page.toasts.length === 1 && said(/^Save or cancel the open form first\.$/), "beside a form: a search threw the log fix away, or said so more than once: " + page.toasts.join(" | "));
+  await page.press('#log-body [data-act="log-edit-cancel"]');
+  const found = page.el("#log-body").innerHTML;
+  check(!page.find("#log-body .log-edit") && found.includes("Poured before") && found.includes("Beer 2"), "beside a form: closing it did not show what the search found");
+  await search("Nothing like it");
+  const offer = '#log-body [data-act="stash-open"]';
+  check(!!page.find(offer), "beside a form: with no form open the search does not draw");
+  await page.press(offer);
+  check(page.gg.LOG.adding && shows(page, "#log-body", "name") === "Nothing like it", "beside a form: a beer nobody poured does not start the stash form");
+  await page.press('#log-body [data-act="stash-close"]');
+}
+// The add button of the stash, pressed while a stash entry is being fixed.
+{
+  const stash = [{ id: "stash001", name: "Lake Fog Pils", brewery: "", style: "", at: 1 }];
+  const page = await treePage(makeBoard(night([beer("aaaa", 1)]), { boards: {}, marks: { bringBack: {} }, stash, years: [2026], libRev: 0 }));
+  await page.gg.loadLibrary();
+  await page.press('#log-body [data-act="tab"][data-tab="stash"]');
+  await page.press('#log-body [data-act="log-edit"][data-id="stash001"]');
+  const form = page.find("#log-body .log-edit");
+  await page.press('#log-body [data-act="stash-open"]');
+  check(form?.isConnected && !page.gg.LOG.adding && /Save or cancel/.test(page.toasts.at(-1) || ""), "beside a form: Add a beer to the stash threw an open stash fix away");
+}
+
+// A double tap on a thumb is one vote. A later tap on it still clears the vote.
+for (const where of ["card", "editor"]) {
+  const server = makeBoard(night([where === "card" ? pour("aaaa", 1) : beer("aaaa", 1)]));
+  const page = await treePage(server);
+  const host = where === "card" ? "#now" : "#board-list";
+  if (where === "editor") {
+    await page.press('#board-list [data-act="toggle-row"]');
+    await page.press('#board-list [data-act="edit"]');
+  }
+  const tap = async (v, timeStamp) => {
+    const b = page.find(`${host} [data-act="vote"][data-name="Nick"][data-v="${v}"]`);
+    page.events.click.forEach(fn => fn({ target: b, timeStamp }));
+    await settle();
+  };
+  const vote = () => (where === "card" ? server.board.pours[0] : page.gg.UI.draft).votes.Nick;
+  await tap("up", 1000);
+  await tap("up", 1100);
+  check(vote() === "up", `double tap: on the ${where} the second tap took the vote back`);
+  await tap("up", 2000);
+  check(!vote(), `double tap: on the ${where} a later tap no longer clears the vote`);
+  await tap("down", 3000);
+  await tap("side", 3100);
+  check(vote() === "side", `double tap: on the ${where} a quick change to another thumb was dropped`);
+}
+
+// The return key in the reveal form moves on, and only the button puts the beer on the board.
+{
+  const server = makeBoard(night([pour("aaaa", 1)]));
+  const page = await treePage(server);
+  await page.press('#now [data-act="open-reveal"]');
+  const form = page.find("#now .reveal-form");
+  const moved = [], boxes = {};
+  const box = (name, type) => Object.assign(element(), { name, type, focus: () => moved.push(name), blur: () => moved.push("left " + name),
+    matches: sel => sel === '.reveal-form input:not([type="file"])' ? type !== "file" : sel === 'input[name="style"]' && name === "style",
+    closest: sel => (sel === ".reveal-form" || sel === "form" ? form : null), getAttribute: () => "sg-r" });
+  for (const n of ["name", "brewery", "style"]) boxes[n] = box(n, "text");
+  form.querySelector = sel => boxes[(/name="(\w+)"/.exec(sel) || [])[1]] || null;
+  const press = (target, more = {}) => {
+    const e = { target, key: "Enter", defaultPrevented: false, preventDefault() { e.defaultPrevented = true; }, ...more };
+    page.events.keydown.forEach(fn => fn(e));
+    return e.defaultPrevented;
+  };
+  check(["name", "brewery", "style"].every(n => press(boxes[n])) && press(box("provider", "radio")), "return key: a field of the reveal form still submits it");
+  check(same(moved, ["brewery", "style", "left style"]), "return key: it went to " + moved.join(", "));
+  check(!press(box("photo", "file")) && !press(boxes.name, { isComposing: true }) && !press(boxes.name, { key: "a" }), "return key: the camera button or an ordinary key was stopped");
+  check(!press(Object.assign(element(), { name: "name", matches: () => false })), "return key: another form's field no longer submits it");
+  check(!page.gg.S.pours[0].revealed && form.isConnected, "return key: the pour is no longer blind");
+  const markup = page.el("#now-body").innerHTML;
+  check((markup.match(/enterkeyhint="next"/g) || []).length === 2, "return key: the name and the brewery do not say next");
+}
+
+// The bar for a newer page waits for an open form, and for the pour view to close.
+{
+  const at = [];
+  const page = await treePage(makeBoard(night([beer("aaaa", 1), pour("bbbb", 2)])), { tweak: ctx => { ctx.location.replace = url => at.push(url); } });
+  const reload = async () => {
+    const b = { ...element(), dataset: { act: "reload-page" } };
+    b.closest = sel => (sel === "[data-act]" ? b : null);
+    page.toasts.length = 0;
+    page.events.click.forEach(fn => fn({ target: b }));
+    await settle();
+  };
+  const held = () => at.length === 0 && /^Save or cancel the open form first\.$/.test(page.toasts.at(-1) || "");
+  await page.press('#now [data-act="open-reveal"]');
+  await reload();
+  check(held(), "newer page: the bar threw an open reveal away");
+  await page.press('#now [data-act="close-reveal"]');
+  await page.press('#board-list [data-act="toggle-row"]');
+  await page.press('#board-list [data-act="edit"]');
+  await reload();
+  check(held(), "newer page: the bar threw an open fix away");
+  await page.press('#board-list [data-act="cancel-edit"]');
+  await page.press('#log-body [data-act="log-edit"][data-id="aaaa"]');
+  await reload();
+  check(held(), "newer page: the bar threw an open log fix away");
+  await page.press('#log-body [data-act="log-edit-cancel"]');
+  await reload();
+  check(at.length === 1 && /^\/goldens-guzzlers\/\?fresh=\d+$/.test(at[0]), "newer page: with no form open the bar did not load it: " + at);
+  const style = html.slice(html.indexOf("<style>"), html.indexOf("</style>"));
+  check(/^body\.pour-mode \.update-bar \{ display: none; \}/m.test(style), "newer page: the bar lies over Back to the board in the pour view");
+  check(/^\.update-bar \{[^}]*width: max-content; max-width: calc\(100vw - 32px\);/m.test(style), "newer page: the bar is squeezed to half the screen");
+}
+
 if (failed) { console.log(`family pages: ${failed} of ${checks} checks failed`); process.exit(1); }
 console.log(`family pages: ${checks} checks passed`);

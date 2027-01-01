@@ -1,6 +1,7 @@
-// Self-test for seven blocks of check-dashboard-live.ps1: the sync with origin, the family-votes
-// build stamp, the gate on the design documents, the cards in the live status feed, the release each
-// card named some hours ago, the age of the health history, and the beer board's copy.
+// Self-test for eight blocks of check-dashboard-live.ps1: the sync with origin, the family-votes
+// build stamp, the gate on the design documents, private rows in the live usage feed, the cards in
+// the live status feed, the release each card named some hours ago, the age of the health history,
+// and the beer board's copy.
 //
 //   node scripts/check-dashboard-live.selftest.mjs
 //
@@ -47,7 +48,8 @@ const block = (name, root, before = [], after = []) => {
 };
 
 try {
-  // The sync with origin: a clone with nothing to push or pull, then the same clone with origin gone.
+  // The sync with origin: a clone with nothing to push or pull, then commits of a known age on one
+  // side or both, then the first clone again with origin gone.
   {
     const origin = join(scratch, "origin.git"), root = join(scratch, "clone");
     git("init", "-q", "--bare", "-b", "main", origin);
@@ -58,6 +60,36 @@ try {
 
     const good = block("sync", root);
     ok(good.fail.length === 0 && good.note.some((n) => /0 ahead and 0 behind/.test(n)), "a fetch that works adds no failure", good);
+
+    // The oldest commit sets the age, so a folder stuck for days is caught however new the last one is.
+    const base = spawnSync("git", ["-C", root, "rev-parse", "main"], { encoding: "utf8", env }).stdout.trim();
+    const commit = (h, what) => {
+      const at = new Date(Date.now() - h * 3600000).toISOString().slice(0, 19) + "Z";
+      const r = spawnSync("git", ["-C", root, "-c", "user.name=Test", "-c", "user.email=test@example.invalid", "-c", "commit.gpgsign=false", "commit", "-q", "--allow-empty", "-m", what],
+        { encoding: "utf8", env: { ...env, GIT_AUTHOR_DATE: at, GIT_COMMITTER_DATE: at } });
+      if (r.status !== 0) throw new Error("git commit: " + r.stderr);
+    };
+    const back = () => git("-C", root, "update-ref", "refs/heads/main", base);
+    const push = () => git("-C", root, "push", "-q", "--force", "origin", "main");
+
+    commit(30, "stuck");
+    commit(1, "landed since");
+    let r = block("sync", root);
+    ok(r.fail.length === 1 && /holds 2 commit\(s\) not pushed to origin\/main, the oldest 30\.\d hours old \(limit 6\); push them/.test(r.fail[0]),
+      "two commits not pushed are as old as the older one, and that is a failure", r);
+    push();
+    back();
+    r = block("sync", root);
+    ok(r.fail.length === 1 && /is 2 commit\(s\) behind origin\/main, the oldest 30\.\d hours old \(limit 6\); pull them/.test(r.fail[0]),
+      "the same two on origin alone are a failure to pull", r);
+    commit(1, "theirs");
+    push();
+    back();
+    commit(1, "ours");
+    r = block("sync", root);
+    ok(r.fail.length === 0 && r.note.some((n) => /1 ahead and 1 behind/.test(n)), "a commit an hour old on each side is still in flight", r);
+    back();
+    push();
 
     renameSync(origin, origin + ".gone");
     const bad = block("sync", root);
@@ -133,6 +165,37 @@ try {
 
     const gone = gate("gone", null);
     ok(gone.fail.length === 1 && /verify\.ps1 is missing/.test(gone.fail[0]), "a missing gate check is a failure", gone);
+  }
+
+  // Private rows in the live usage feed: the block is handed the payload and reads the roster from
+  // the guard beside it. Donut is private by the payload's own list, Skylight by the roster alone.
+  {
+    const day = { d: "2026-12-30", input: 5 };
+    let n = 0;
+    const feed = (usage, roster = true) => {
+      const root = join(scratch, "private" + ++n);
+      mkdirSync(join(root, "scripts"), { recursive: true });
+      if (roster) copyFileSync(join(here, "check-status-json.ps1"), join(root, "scripts", "check-status-json.ps1"));
+      return block("private", root, [`$usage = ConvertFrom-Json '${JSON.stringify({ dailyCurvesWithheld: ["Donut"], ...usage })}'`]);
+    };
+    const clean = { Jars: { daily: [day, day] }, Donut: { allTime: { input: 5 } }, Skylight: { daily: [] } };
+
+    let r = feed({ projects: clean, spendAnomalies: [{ project: "Jars" }] });
+    ok(r.fail.length === 0 && r.note.some((x) => /serves no private project's rows/.test(x)), "a feed with no private rows adds a note and no failure", r);
+    r = feed({ projects: { ...clean, Donut: { daily: [day] } } });
+    ok(r.fail.length === 1 && /serves 1 day row\(s\) of Donut, .*fix the collector and run it again/.test(r.fail[0]) && r.note.length === 0,
+      "one day row of a project on the withheld list is a failure that says how to replace the payload", r);
+    r = feed({ dailyCurvesWithheld: [], projects: { ...clean, Skylight: { daily: [day, day] } } });
+    ok(r.fail.length === 1 && /serves 2 day row\(s\) of Skylight, /.test(r.fail[0]), "so are the rows of a project on the guard's roster that the list leaves out", r);
+    r = feed({ projects: clean, spendAnomalies: [{ project: "Jars" }, { project: "Skylight" }] });
+    ok(r.fail.length === 1 && /serves 1 spend anomaly row\(s\) of a private project \(Skylight\)/.test(r.fail[0]), "a spend anomaly of a private project is a failure", r);
+    r = feed({ projects: { ...clean, Donut: { daily: [day] } } }, false);
+    ok(r.fail.length === 2 && /no private roster could be read/.test(r.fail[0]) && /of Donut/.test(r.fail[1]), "a roster that cannot be read is a failure, and the list still counts", r);
+
+    const sync = readFileSync(join(here, "..", ".github", "workflows", "sync-dashboard-data.yml"), "utf8");
+    const errors = sync.split(/\r?\n/).filter((l) => /::error::.*(data guard refused|live usage payload was refused)/.test(l));
+    ok(errors.length === 2 && errors.every((l) => /live feed still serves/.test(l)) && /collector must be fixed and run again/.test(errors[0]),
+      "both errors of a refused sync say the live feed still serves the payload", errors);
   }
 
   // The live status feed: the block is handed the feed, the registry, and the site's own cards.

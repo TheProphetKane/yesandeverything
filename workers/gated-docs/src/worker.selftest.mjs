@@ -4,6 +4,7 @@
 // It drives the real fetch handler with a stand-in store and made-up phrases, so the sign-in,
 // the session cookie and the document read are exercised together. What it holds down:
 //   no cookie, a forged signature, an expired cookie or a made-up role gets the sign-in form
+//   an address below a document is behind the same form as its front page
 //   a session for one document is not a session for the other, whatever its cookie is called
 //   a viewer cannot become an editor by editing the cookie
 //   the viewer and the editor phrase each open the document, stamped with their own access mode
@@ -77,6 +78,9 @@ function fieldOf(body) {
 console.log("a stranger");
 is(isForm(await get("/hordes/")), true, "Hordes answers with the sign-in form and nothing else");
 is(isForm(await get("/brackish-rising/")), true, "and so does Rising");
+for (const p of ["/hordes/index.html", "/hordes/a/b", "/brackish-rising/index.html"]) {
+  is(isForm(await get(p)), true, p + " is behind the same form");
+}
 is((await get("/hordesx")).status, 404, "a path that only starts like a document is nothing");
 
 console.log("the right phrase and a wrong one");
@@ -103,6 +107,7 @@ const [exp, role, sig] = value.split(".");
 is(role, "viewer", "the cookie carries the viewer role");
 const forged = (sig[0] === "A" ? "B" : "A") + sig.slice(1);
 is(isForm(await get("/hordes/", `${name}=${exp}.${role}.${forged}`)), true, "a forged signature gets the form");
+is(isForm(await get("/hordes/index.html", `${name}=${exp}.${role}.${forged}`)), true, "at a deeper address too");
 is(isForm(await get("/hordes/", `${name}=${exp}.editor.${sig}`)), true, "a viewer cannot rename itself an editor");
 is(isForm(await get("/hordes/", `${name}=${Number(exp) + 1000}.${role}.${sig}`)), true, "nor give itself longer");
 is(isForm(await get("/brackish-rising/", `gd_rising=${value}`)), true, "a Hordes cookie renamed for Rising gets the form");
@@ -122,8 +127,14 @@ is(isForm(await get("/hordes/", viewer.cookie, { ...env, SESSION_SECRET: "rotate
 
 console.log("signing out, and a document that is not there");
 const cleared = (await get("/hordes/logout", viewer.cookie)).headers.get("set-cookie");
-is(cleared.includes("Max-Age=0"), true, "signing out clears the cookie");
+is(/;\s*Max-Age=0(;|$)/.test(cleared), true, "signing out clears the cookie");
 is(/;\s*SameSite=Lax(;|$)/.test(cleared), true, "with the same site rule it was set under");
+{
+  // A browser drops a cookie only when the name and the path are the ones it was set under.
+  const pathOf = (c) => (c.match(/;\s*Path=([^;]*)/) || [])[1];
+  is(pathOf(cleared), pathOf(viewer.full), "on the path it was set for");
+  is(cleared.split(";")[0], viewer.cookie.split("=")[0] + "=", "under the name it was set with, and empty");
+}
 {
   const bare = makeEnv();
   bare.store.delete("hordes");

@@ -6,7 +6,9 @@
 Every pull runs in a scratch clone of a scratch origin, and a stand-in takes the projector's
 place, because the real one writes to the main hub folder. A pull once left the status copies it
 set aside at their committed text, and the next release stopped on them. A failed pull went on
-doing it after that was fixed for a good one. The backup folders were never removed either.
+doing it after that was fixed for a good one. The backup folders were never removed either. One case
+brings in a commit that changes the same generated files that are dirty here, which is the collision
+the script exists to prevent.
 """
 import contextlib
 import importlib.util
@@ -50,12 +52,14 @@ def write(folder, rel, text):
         f.write(text)
 
 
-def run(dirty, is_hub=True, code=0, remote="origin", worktree=False, backups=None, conflict=False):
+def run(dirty, is_hub=True, code=0, remote="origin", worktree=False, backups=None, conflict=False,
+        incoming=None):
     """Pull with the files in `dirty` changed on disk. `backups` is a list of folder names to lay
     under pull-safe-backup first, and it holds the names found there afterwards. `conflict` commits
-    a file here that the incoming commit also adds, so the rebase stops partway. Returns the exit
-    code, the arguments of each projector call, what was printed, and whether the new commit
-    arrived."""
+    a file here that the incoming commit also adds, so the rebase stops partway. `incoming` is a dict
+    whose keys are generated files the incoming commit sets to 3, and it holds the number found in
+    each afterwards, or None for a file that no longer parses. Returns the exit code, the arguments
+    of each projector call, what was printed, and whether the new commit arrived."""
     with tempfile.TemporaryDirectory(prefix="yae-pull-safe-", ignore_cleanup_errors=True) as tree:
         tree = os.path.realpath(tree)
         first, hub = os.path.join(tree, "first"), os.path.join(tree, "hub")
@@ -69,6 +73,8 @@ def run(dirty, is_hub=True, code=0, remote="origin", worktree=False, backups=Non
         git(tree, "clone", "-q", "--bare", first, origin)
         git(tree, "clone", "-q", origin, hub)
         write(first, "new.txt", "two\n")
+        for rel in incoming or {}:
+            write(first, rel, '{ "n": 3 }\n')
         git(first, "add", "-A")
         git(first, "commit", "-q", "-m", "two")
         git(first, "push", "-q", origin, "main")
@@ -101,6 +107,12 @@ def run(dirty, is_hub=True, code=0, remote="origin", worktree=False, backups=Non
             result = mod.main(["--repo", repo, "--remote", remote])
         if backups is not None:
             backups[:] = sorted(os.listdir(store))
+        for rel in incoming or {}:
+            try:
+                with io.open(os.path.join(repo, *rel.split("/")), encoding="utf-8") as f:
+                    incoming[rel] = json.load(f)["n"]
+            except ValueError:
+                incoming[rel] = None
         log = os.path.join(tree, "projector", "calls.jsonl")
         calls = []
         if os.path.exists(log):
@@ -114,6 +126,13 @@ STATUS = ["status/data/Alpha.json"]
 code, calls, out, pulled = run(STATUS + ["dashboard/data/usage.json"])
 ok(code == 0 and pulled and calls == [["Alpha.json"]],
    "the status copy set aside is projected again, by name, and nothing else is", "exit %s, calls %s\n%s" % (code, calls, out))
+
+both = STATUS + ["dashboard/data/usage.json"]
+found = dict.fromkeys(both)
+code, calls, out, pulled = run(both, incoming=found)
+ok(code == 0 and pulled and calls == [["Alpha.json"]] and found == dict.fromkeys(both, 3),
+   "a commit that changes the same generated files lands, and its copies are the ones on disk",
+   "exit %s, calls %s, found %s\n%s" % (code, calls, found, out))
 
 code, calls, out, pulled = run(["status/data/Beta.json", "status/data/Alpha.json"])
 ok(code == 0 and calls == [["Alpha.json", "Beta.json"]], "two status copies go in one call", "exit %s, calls %s\n%s" % (code, calls, out))

@@ -6,7 +6,9 @@
 // a vote. The script once took the second for a gate, and --harden broke its whole script. Every
 // phrase here is invented for the test, and no message prints one. The Budget launcher once kept
 // the design pages' phrase in an array, with no gate form, and --check passed it. So --check runs
-// on the repository's own pages too, and the launcher's script runs with invented digests.
+// on the repository's own pages too, and the launcher's script runs with invented digests. The
+// list of pages comes from git in a repository and from a folder walk outside one, so the array
+// case runs both ways, and an empty list fails.
 
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, copyFileSync, rmSync } from "node:fs";
 import { createHash } from "node:crypto";
@@ -81,13 +83,26 @@ try {
   // A second page that keeps the phrase in an array, with an apostrophe ahead of it in the prose.
   const launcher = join(tree, "board", "launcher.html");
   const holding = (phrase) => `<!doctype html>\n<p>It's a bookmark.</p>\n<script>\nvar WORDS = ['other', '${phrase}']; // the launcher's\n</script>\n`;
-  writeFileSync(launcher, holding(FIRST));
-  const stray = run("--check");
-  ok(stray.status === 1 && /1 page holds a gate's phrase/.test(stray.out) && /launcher\.html/.test(stray.out),
-    "--check fails on a page that keeps the phrase in an array and has no gate form", `exit ${stray.status}`);
-  writeFileSync(launcher, holding(SECOND));
-  ok(run("--check").status === 0, "--check passes a page whose quoted words open no gate");
+  const arrayCase = (where) => {
+    writeFileSync(launcher, holding(FIRST));
+    const stray = run("--check");
+    ok(stray.status === 1 && /3 site pages read/.test(stray.out) && /1 page holds a gate's phrase/.test(stray.out) && /launcher\.html/.test(stray.out),
+      `--check fails on a page that keeps the phrase in an array and has no gate form, ${where}`, `exit ${stray.status}`);
+    writeFileSync(launcher, holding(SECOND));
+    ok(run("--check").status === 0, `--check passes a page whose quoted words open no gate, ${where}`);
+  };
+  arrayCase("outside a repository");
+
+  // Git lists a new page that is not ignored, so these need no commit.
+  const init = spawnSync("git", ["init", "-q", tree], { encoding: "utf8" });
+  ok(init.status === 0, "the temporary folder becomes a repository", init.stderr);
+  arrayCase("inside a repository");
   rmSync(launcher);
+
+  // Every page ignored: git answers, and the list is empty.
+  writeFileSync(join(tree, ".gitignore"), "*.html\n");
+  const none = run("--check");
+  ok(none.status === 1 && /0 site pages read/.test(none.out), "--check fails when git lists no page", `exit ${none.status}`);
 
   const set = run("--set", SECOND);
   const rotated = readFileSync(gated, "utf8");
@@ -99,6 +114,8 @@ try {
 
 const own = spawnSync(process.execPath, [join(HERE, "rotate-gate-phrase.mjs"), "--check"], { encoding: "utf8" });
 ok(own.status === 0, "no page of this site holds a gate's phrase in clear text", (own.stdout + own.stderr).trim());
+const ownRead = Number(own.stdout.match(/(\d+) site pages? read/)?.[1] ?? 0);
+ok(ownRead >= 20, "--check reads this site's pages", `${ownRead} read`);
 
 // The launcher's own script, on a page of stand-in elements, with invented digests for its list.
 {

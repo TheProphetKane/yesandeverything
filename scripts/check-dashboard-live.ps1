@@ -22,7 +22,8 @@
 #   1. usage.json is reachable and parses
 #   2. its generatedAt stamp is younger than -MaxAgeHours
 #   3. the newest day present in it is today or yesterday, so a fresh stamp on an
-#      empty payload cannot pass
+#      empty payload cannot pass. Day rows or spend anomaly rows of a private project in it fail
+#      too: the sync workflow keeps them out of the repository, and the Worker still serves them
 #   4. statuses.json is reachable, parses, and holds exactly the cards data/projects.json calls
 #      public: every id without usageOnly, and no other name. A card whose lastReleaseAt is older
 #      than the one the site itself serves fails too, once that release is more than -MaxAgeHours
@@ -132,6 +133,43 @@ if ($usage) {
     }
   }
 }
+
+# The sync workflow refuses a payload with a private project's rows, but that protects only the
+# committed copy. The Worker serves whatever the collector last published. The roster is read from
+# the guard the workflow runs, so there is no second list to keep in step.
+# scripts/check-dashboard-live.selftest.mjs runs the lines between the two markers alone.
+# block:private:begin
+if ($usage) {
+  $privateNames = @()
+  try {
+    $guardText = Get-Content -LiteralPath (Join-Path $PSScriptRoot "check-status-json.ps1") -Raw -Encoding UTF8 -ErrorAction Stop
+    if ($guardText -match '(?m)^\$PrivateRoster = @\(([^)]*)\)') {
+      $privateNames = @([regex]::Matches($Matches[1], '"([^"]+)"') | ForEach-Object { $_.Groups[1].Value })
+    }
+  } catch { }
+  if ($privateNames.Count -eq 0) {
+    $fail += "no private roster could be read from scripts/check-status-json.ps1, so the live usage.json was held to its own withheld list alone"
+  }
+  $privateNames += @($usage.dailyCurvesWithheld | Where-Object { $_ })
+  $privateFix = "anyone can read them, so fix the collector and run it again to replace the live payload"
+  $privateLeaks = 0
+  if ($usage.projects) {
+    foreach ($p in $usage.projects.PSObject.Properties) {
+      $privateRows = @($p.Value.daily | Where-Object { $_ }).Count
+      if ($privateRows -eq 0 -or $privateNames -notcontains $p.Name) { continue }
+      $privateLeaks++
+      $fail += "the live usage.json serves $privateRows day row(s) of $($p.Name), a private project; $privateFix"
+    }
+  }
+  $privateSpikes = @($usage.spendAnomalies | Where-Object { $_.project -and $privateNames -contains $_.project })
+  if ($privateSpikes.Count -gt 0) {
+    $privateLeaks++
+    $spikeNames = @($privateSpikes | ForEach-Object { $_.project } | Sort-Object -Unique) -join ", "
+    $fail += "the live usage.json serves $($privateSpikes.Count) spend anomaly row(s) of a private project ($spikeNames); $privateFix"
+  }
+  if ($privateLeaks -eq 0) { $note += "the live usage.json serves no private project's rows" }
+}
+# block:private:end
 
 # ----- 4: the statuses bundle ------------------------------------------------
 $statuses = $null

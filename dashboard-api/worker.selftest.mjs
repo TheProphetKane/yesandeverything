@@ -21,7 +21,24 @@ const ok = (name, cond) => {
   if (!cond) failures++;
 };
 
-const env = (values) => ({ DASHBOARD: { get: async (k) => (k in values ? values[k] : null) } });
+// The store hands back the kind of value it is asked for, as the real one does: text unless the
+// second argument, a word or an object with a type, names another. A stand-in that always answered
+// text would hide a read whose entity tag is the same for every payload.
+const KINDS = {
+  text: (v) => v,
+  json: (v) => JSON.parse(v),
+  arrayBuffer: (v) => new TextEncoder().encode(v).buffer,
+  stream: (v) => new Blob([v]).stream(),
+};
+const env = (values) => ({
+  DASHBOARD: {
+    get: async (k, how) => {
+      const kind = (typeof how === "string" ? how : how && how.type) || "text";
+      if (!Object.hasOwn(KINDS, kind)) throw new TypeError(`the store has no "${kind}" read`);
+      return k in values ? KINDS[kind](values[k]) : null;
+    },
+  },
+});
 const get = (headers = {}) => new Request("https://usage.invalid/usage.json", { headers });
 
 const PAYLOAD = JSON.stringify({ days: [{ d: "2026-09-22", in: 1, out: 2 }] });
@@ -73,6 +90,21 @@ ok("and the tag is exposed to a cross-origin reader",
   const r = await worker.fetch(get({ "if-none-match": tag }), env({}));
   ok("a missing key still answers 404, never 304", r.status === 404);
   ok("and a miss is never held", r.headers.get("cache-control") === "no-store");
+}
+
+// --- the queue address has one answer, whatever the store holds ---------------------
+{
+  const ask = (headers = {}) => new Request("https://usage.invalid/queue.json", { headers });
+  const rows = JSON.stringify({ items: [{ title: "Feed Princess Donut" }] });
+  for (const [what, store] of [["rows", env({ queue: rows })], ["nothing", env({})]]) {
+    const r = await worker.fetch(ask(), store);
+    ok(`with ${what} in the store, the queue answers 200`, r.status === 200);
+    ok("and the private mark alone", (await r.text()) === '{"private":true}');
+    ok("open to the dashboard page", r.headers.get("access-control-allow-origin") === "*");
+    const queueTag = r.headers.get("etag");
+    const again = await worker.fetch(ask({ "if-none-match": queueTag }), store);
+    ok("and its own tag answers 304", typeof queueTag === "string" && again.status === 304);
+  }
 }
 
 // --- the browser's permission request ---------------------------------------------

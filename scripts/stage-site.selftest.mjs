@@ -19,8 +19,9 @@ const repo = mkdtempSync(join(tmpdir(), "stage-site-"));
 // the real one.
 const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.toUpperCase().startsWith("GIT_")));
 
-let failed = 0;
+let failed = 0, cases = 0;
 const expect = (what, ok, detail) => {
+  cases++;
   if (ok) console.log("  ok    " + what);
   else { failed++; console.log("  FAIL  " + what + (detail ? ": " + detail.trim() : "")); }
 };
@@ -71,6 +72,15 @@ try {
   expect("the copy leaves an untracked file out",
     r.code === 0 && existsSync(join(repo, "_site", "index.html")) && !existsSync(join(repo, "_site", "projects")), r.text);
 
+  expect("the copy leaves a tracked private folder and file out",
+    !existsSync(join(repo, "_site", "scripts")) && !existsSync(join(repo, "_site", ".gitignore")), "a private entry is in the copy");
+
+  put("status/tool.ps1", "x\n");
+  r = stage("--check");
+  expect("a source file inside a public folder fails and is named",
+    r.code === 1 && r.text.includes("status/tool.ps1: source file inside a public folder"), r.text || "passed");
+  rmSync(join(repo, "status"), { recursive: true, force: true });
+
   put("new-folder/page.html", "<!doctype html>\n");
   r = stage("--check");
   expect("an untracked folder on neither list fails", r.code === 1 && r.text.includes("new-folder"), r.text);
@@ -91,5 +101,5 @@ try {
     !listed || /\n          include-hidden-files: true(?:\n|$)/.test(upload), upload);
 }
 
-console.log(failed ? `${failed} check(s) failed` : "stage-site: 9 checks pass");
+console.log(failed ? `${failed} check(s) failed` : `stage-site: ${cases} checks pass`);
 process.exit(failed ? 1 : 0);

@@ -3,7 +3,9 @@
 One row per calendar day (Central time), one entry per public project card, numbers only:
 review health, open and closed findings, completion, gates, backlog, the age of the oldest
 open finding, and the audit finding total. Nothing here is not already in the public status
-JSON under status/data, which is also the privacy filter: a private project has no card there.
+JSON under status/data. A card there is not enough to get an entry: the first mode below takes only
+the projects that data/projects.json lists without usageOnly, and stops when it cannot read that
+file. A stray card for a private project would otherwise stay in the series for 90 days.
 
 Two modes, one row shape:
 
@@ -43,9 +45,10 @@ from zoneinfo import ZoneInfo
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = os.path.join(REPO, "dashboard", "data", "health-trend.json")
 STATUS = "status/data"
+REGISTRY = os.path.join(REPO, "data", "projects.json")
 SKIP = {"constellation", "backlog-trend"}
-# The same list the collector applied. The cards under status/data already leave these out,
-# so this only matters if one ever slips in.
+# The same list the collector applied, as a second stop: these stay out even if the registry
+# ever lists one without usageOnly.
 PRIVATE = {"Counselor", "Skylight", "SignalRD", "Guardian", "Architecture"}
 KEEP_DAYS = 90
 CENTRAL = ZoneInfo("America/Chicago")
@@ -100,6 +103,18 @@ def entry(st, at):
     }
 
 
+def public_projects():
+    """The projects that publish a status card, from the one project registry."""
+    try:
+        with open(REGISTRY, encoding="utf-8") as f:
+            listed = json.load(f)["projects"]
+        public = {p["id"] for p in listed if not p.get("usageOnly")}
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
+        sys.exit("data/projects.json could not be read, so nothing says which cards are public; "
+                 "the series was left as it was (%s: %s)" % (type(e).__name__, e))
+    return public - PRIVATE
+
+
 def load():
     if not os.path.exists(OUT):
         return []
@@ -140,7 +155,7 @@ def save(rows, old_rows):
     return True
 
 
-def today_row():
+def today_row(public):
     """Today's row, and the names of the cards that could not be read."""
     now = datetime.now(CENTRAL)
     projects = {}
@@ -148,7 +163,7 @@ def today_row():
     folder = os.path.join(REPO, *STATUS.split("/"))
     for name in sorted(os.listdir(folder)):
         pid, ext = os.path.splitext(name)
-        if ext != ".json" or pid in SKIP or pid in PRIVATE:
+        if ext != ".json" or pid in SKIP or pid not in public:
             continue
         try:
             with open(os.path.join(folder, name), encoding="utf-8") as f:
@@ -258,7 +273,7 @@ def backfill(rows):
     return rows
 
 
-def settle_yesterday(rows, today):
+def settle_yesterday(rows, today, public):
     """Replace yesterday's stored row with the cards as they stood at the end of that day.
 
     A run writes only its own day, so a card published after a day's last run was missing from
@@ -268,7 +283,7 @@ def settle_yesterday(rows, today):
     if not any(r["d"] == key for r in rows):
         return rows
     try:
-        row, unreadable = row_from_git(day, status_commits(), shown_projects(rows), {})
+        row, unreadable = row_from_git(day, status_commits(), shown_projects(rows) & public, {})
     except (OSError, subprocess.CalledProcessError) as e:
         print("%s: git could not be read, so the stored row stays as it was (%s)" % (key, e))
         return rows
@@ -292,11 +307,12 @@ def main():
             sys.exit("backfill needs an existing series to know which projects it shows")
         rows = backfill(rows)
     else:
-        row, unreadable = today_row()
+        public = public_projects()
+        row, unreadable = today_row(public)
         if not row["projects"]:
             sys.exit("no readable status cards under status/data; leaving the series untouched")
         said = keep_unread(row, unreadable, rows)
-        rows = settle_yesterday([r for r in rows if r["d"] != row["d"]] + [row], row["d"])
+        rows = settle_yesterday([r for r in rows if r["d"] != row["d"]] + [row], row["d"], public)
     save(rows, old)
     if said:
         sys.exit("\n".join(said))

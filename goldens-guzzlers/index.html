@@ -6,7 +6,7 @@
 <meta name="robots" content="noindex, nofollow">
 <meta name="color-scheme" content="dark">
 <meta name="theme-color" content="#070b17">
-<meta name="gg-build" content="2026-12-31-1940">
+<meta name="gg-build" content="2027-01-01-0045">
 <meta name="description" content="Golden&rsquo;s Guzzlers, the family's annual blind beer tasting: thumbs votes, reveals, standings and awards.">
 <title>Golden&rsquo;s Guzzlers · Beer Tasting Night</title>
 <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
@@ -621,7 +621,9 @@ body.pour-mode { overflow: hidden; }
 #now.focus::before { display: none; }
 #now.focus > * { max-width: 820px; margin-left: auto; margin-right: auto; }
 .focus-btn { flex: none; }
-.update-bar { position: fixed; top: 12px; left: 50%; z-index: 70; transform: translateX(-50%); padding: 12px 20px; border: 0; border-radius: 999px; font-weight: 700; color: var(--navy); background: linear-gradient(180deg, #fff3c4, #ffd84d 45%, #f2b705); box-shadow: 0 10px 30px rgba(0, 0, 0, .5); }
+.update-bar { position: fixed; top: 12px; left: 50%; z-index: 70; width: max-content; max-width: calc(100vw - 32px); transform: translateX(-50%); padding: 12px 20px; border: 0; border-radius: 999px; font-weight: 700; color: var(--navy); background: linear-gradient(180deg, #fff3c4, #ffd84d 45%, #f2b705); box-shadow: 0 10px 30px rgba(0, 0, 0, .5); }
+/* the bar would land on Back to the board, so it waits until the pour view closes */
+body.pour-mode .update-bar { display: none; }
 .fld input.guess { border-style: dashed; border-color: rgba(255, 204, 51, .95); background: rgba(255, 204, 51, .07); }
 /* a tablet keeping score for the table: bigger targets for fingers */
 @media (min-width: 700px) and (pointer: coarse) {
@@ -949,6 +951,7 @@ a.btn-ghost { display: inline-block; text-decoration: none; }
   const CACHE_KEY = 'goldens-guzzlers-board' + (TEST ? '-test' : '');
   const OUTBOX_KEY = 'goldens-guzzlers-outbox' + (TEST ? '-test' : '');
   const LIB_KEY = 'goldens-guzzlers-library' + (TEST ? '-test' : '');
+  const WORDS_KEY = 'goldens-guzzlers-words' + (TEST ? '-test' : '');
   const LIB_OPS = new Set(['bringback', 'stash-add', 'stash-remove', 'stash-edit', 'ban']);
   // Deleting, banning a beer, and starting a new year need the admin's key; the board turns them away without it.
   const ADMIN_OPS = new Set(['remove', 'stash-remove', 'clear', 'newyear', 'ban', 'final']);
@@ -1166,7 +1169,12 @@ Not quite beer|Hard Kombucha|kombucha
   const META = { year: S.year, years: [S.year], libRev: -1 };
   // A past year being looked at, read only: {year, board}. Null shows this year's night.
   let VIEW = null;
-  const LOG = { q: '', tab: 'all', adding: false, prefill: '', editing: null, opened: null };
+  // `told` is true once the search box has said that an open form holds the list still.
+  const LOG = { q: '', tab: 'all', adding: false, prefill: '', editing: null, opened: null, told: false };
+  // What is typed in the reveal form and the stash form: { reveal: { pid, name, ... }, stash: { name, ... } }.
+  // It stays on this phone until it is saved, because a phone can drop the page while the camera is open.
+  let TYPED = readJSON(WORDS_KEY, null);
+  if (!TYPED || typeof TYPED !== 'object' || Array.isArray(TYPED)) TYPED = {};
   // Folding (Kane, 2026-11-26): a section folds to its heading, the standings and the beer log show
   // ten until all are asked for, and a profile's tables open on a tap. Kept on this phone.
   const FOLD_KEY = 'goldens-guzzlers-folds';
@@ -1569,6 +1577,7 @@ Not quite beer|Hard Kombucha|kombucha
     S = board;
     boardRead = true;
     writeJSON(CACHE_KEY, S);
+    sweepWords();
     if (moved) {
       // A new year started: show its night, and the year before joins the log.
       VIEW = null;
@@ -1681,6 +1690,30 @@ Not quite beer|Hard Kombucha|kombucha
   // It looks for the form itself: LOG.editing can stay set after a tab change with no form showing.
   const logBusy = () => busyIn('#log-body') || !!$('#log-body .log-edit, #log-body .stash-form');
 
+  /* ---------- words typed and not saved yet ---------- */
+  function setWords(kind, words) {
+    if (!words && !TYPED[kind]) return;
+    if (words) TYPED[kind] = words; else delete TYPED[kind];
+    writeJSON(WORDS_KEY, TYPED);
+  }
+  function keepWords(form) {
+    if (!form || !form.matches) return;
+    const kind = form.matches('.reveal-form') ? 'reveal' : form.matches('.stash-form') ? 'stash' : '';
+    if (!kind) return;
+    const f = readFields(form);
+    setWords(kind, f.name || f.brewery || f.style || f.provider ? { ...f, pid: form.dataset.pid || '' } : null);
+  }
+  const revealWords = p => (TYPED.reveal && TYPED.reveal.pid === p.id ? TYPED.reveal : null);
+  // The reveal's words follow a pour the board folded into another phone's, and go once their pour is
+  // revealed or deleted.
+  function sweepWords() {
+    const w = TYPED.reveal;
+    if (!w) return;
+    if (MOVED.has(w.pid)) setWords('reveal', { ...w, pid: MOVED.get(w.pid) });
+    const p = byId(TYPED.reveal.pid);
+    if (!p || p.revealed) setWords('reveal', null);
+  }
+
   /* ---------- style search ---------- */
   function osa(a, b) {
     const m = a.length, n = b.length;
@@ -1752,6 +1785,7 @@ Not quite beer|Hard Kombucha|kombucha
   function pickSug(input, li) {
     input.value = li.dataset.style;
     closeSug(input);
+    keepWords(input.closest('form'));
   }
   function comboKey(e) {
     const input = e.target, ul = listFor(input);
@@ -1882,9 +1916,11 @@ Not quite beer|Hard Kombucha|kombucha
     return `<div class="chips">${ROSTER.map(n => `<label class="chip"><input type="radio" name="provider" value="${esc(n)}"${sel === n ? ' checked' : ''}><span>${esc(n)}</span></label>`).join('')}</div>`;
   }
   function fieldsHTML(p, uid) {
+    // In the reveal form the return key moves on to the next field, and the key says so.
+    const hint = uid === 'r' ? ' enterkeyhint="next"' : '';
     return `<div class="two">
-        <label class="fld"><span>Name of the beer</span><input name="name" required maxlength="80" autocomplete="off" placeholder="Read it off the can" value="${esc(p.name)}"></label>
-        <label class="fld"><span>Brewery</span><input name="brewery" maxlength="80" autocomplete="off" placeholder="Who made it" value="${esc(p.brewery)}"></label>
+        <label class="fld"><span>Name of the beer</span><input name="name" required maxlength="80" autocomplete="off"${hint} placeholder="Read it off the can" value="${esc(p.name)}"></label>
+        <label class="fld"><span>Brewery</span><input name="brewery" maxlength="80" autocomplete="off"${hint} placeholder="Who made it" value="${esc(p.brewery)}"></label>
       </div>
       ${styleFieldHTML(p.style, uid)}
       <fieldset class="fld"><legend>Brought by <i>the name on the bottom</i></legend>${providerChips(p.provider)}</fieldset>`;
@@ -1893,7 +1929,7 @@ Not quite beer|Hard Kombucha|kombucha
     return `<form class="reveal-form" data-pid="${p.id}" autocomplete="off">
       <div class="reveal-top">${canSVG('revealing')}<div><p class="eyebrow">Pour ${p.n}</p><h3 class="mystery gold-text">The big reveal</h3><p class="sub">Snap the can and the page reads the label. Then flip it for the name on the bottom.</p></div></div>
       ${snapHTML('photo', 'The photo is kept in the beer log, and the label fills in the beer.')}
-      ${fieldsHTML(p, 'r')}
+      ${fieldsHTML({ ...p, ...revealWords(p) }, 'r')}
       <div class="actions"><button type="submit" class="btn-gold">Put it on the board</button><button type="button" class="btn-ghost" data-act="close-reveal">Back to the votes</button></div>
     </form>`;
   }
@@ -2499,13 +2535,19 @@ Not quite beer|Hard Kombucha|kombucha
   }
 
   /* ---------- actions ---------- */
-  function doVote(btn) {
+  // A second press of the same thumb this soon is a double tap, not a change of mind, so it is dropped.
+  const DOUBLE_TAP_MS = 400;
+  let lastThumb = { key: '', at: 0 };
+  function doVote(btn, at) {
     const inEditor = !!btn.closest('.editor');
     const p = inEditor ? UI.draft : byId(btn.dataset.pid);
     if (!p || p.id !== btn.dataset.pid) return;
     const name = btn.dataset.name, v = btn.dataset.v;
     // Secret ballots: this phone votes only for whoever is holding it.
     if (SECRET_BALLOTS && !inEditor && name !== WHO && !isAdmin()) return;
+    const key = [inEditor, p.id, name, v].join('|'), doubled = lastThumb.key === key && at - lastThumb.at < DOUBLE_TAP_MS;
+    lastThumb = { key, at };
+    if (doubled) return;
     const wasOpen = ballotsOpen(p);
     const was = p.votes[name] || '', next = was === v ? '' : v;
     if (next) p.votes[name] = next; else delete p.votes[name];
@@ -2590,6 +2632,7 @@ Not quite beer|Hard Kombucha|kombucha
     const miss = missing(p);
     if (miss.length && !window.confirm(`${joinNames(miss)} ${miss.length === 1 ? 'has' : 'have'} not voted yet. Reveal anyway?`)) return;
     UI.mode = 'reveal';
+    if (revealWords(p)) setWords('reveal', { ...revealWords(p), shut: false });
     renderNow();
     focusTop();
   }
@@ -2619,6 +2662,7 @@ Not quite beer|Hard Kombucha|kombucha
     Object.assign(p, f);
     p.revealed = true;
     UI.mode = 'vote'; UI.justRevealed = p.id; UI.flash = p.id; UI.guessOpen = false;
+    sweepWords();
     renderAll();
     send({ op: 'reveal', pid: p.id, ...f });
     if (file) uploadPhoto(p.id, file);
@@ -2626,7 +2670,7 @@ Not quite beer|Hard Kombucha|kombucha
     setTimeout(() => { UI.flash = null; }, 1800);
   }
   function toggleRow(pid) {
-    UI.editing = null; UI.draft = null;
+    if (UI.editing) { toast('Save or cancel the fix first.'); return; }
     UI.open = UI.open === pid ? null : pid;
     renderAll();
   }
@@ -2684,6 +2728,7 @@ Not quite beer|Hard Kombucha|kombucha
     if (S.surprise === pid) S.surprise = null;
     UI.editing = null; UI.draft = null; UI.open = null; UI.mode = 'vote';
     if (UI.justRevealed === pid) UI.justRevealed = null;
+    sweepWords();
     renderAll();
     send({ op: 'remove', pid, confirm: 'DELETE' });
     toast(`Pour ${p.n} deleted.`);
@@ -2899,13 +2944,14 @@ Not quite beer|Hard Kombucha|kombucha
       <div class="snap-more" hidden><label class="btn-ghost sm photo-btn">&#128247; Snap the back<input class="sr" type="file" name="snap2" accept="image/*" capture="environment" data-act="snap"></label><button type="button" class="btn-ghost sm" data-act="lens">&#128269; Search by picture</button><button type="button" class="btn-ghost sm" data-act="web-search">Search the web</button></div></div>`;
   }
   function stashFormHTML() {
+    const w = TYPED.stash || { name: LOG.prefill, brewery: '', style: '' };
     return `<form class="stash-form" autocomplete="off">
       ${snapHTML('snap', 'Snap a beer you picked up, and the page fills it in and checks it against every year.')}
       <div class="two">
-        <label class="fld"><span>Beer</span><input name="name" required maxlength="80" placeholder="Name on the can" value="${esc(LOG.prefill)}"></label>
-        <label class="fld"><span>Brewery</span><input name="brewery" maxlength="80" placeholder="Who made it"></label>
+        <label class="fld"><span>Beer</span><input name="name" required maxlength="80" placeholder="Name on the can" value="${esc(w.name)}"></label>
+        <label class="fld"><span>Brewery</span><input name="brewery" maxlength="80" placeholder="Who made it" value="${esc(w.brewery)}"></label>
       </div>
-      ${styleFieldHTML('', 's')}
+      ${styleFieldHTML(w.style, 's')}
       <p class="sub">The stash never shows whose beer is whose, so the reveal stays a surprise.</p>
       <div class="actions"><button type="submit" class="btn-gold sm">Add to the stash</button><button type="button" class="btn-ghost sm" data-act="stash-close">Cancel</button></div>
     </form>`;
@@ -2913,6 +2959,7 @@ Not quite beer|Hard Kombucha|kombucha
   function renderLog() {
     const el = $('#log-body');
     if (!el) return;
+    LOG.told = false;
     const groups = beerGroups();
     const stash = waitingStash();
     // Until the lists and the board are read, an empty list here says nothing about the real one.
@@ -3016,6 +3063,7 @@ Not quite beer|Hard Kombucha|kombucha
     libNow().stash.push(s);
     writeJSON(LIB_KEY, LIB);
     LOG.adding = false; LOG.prefill = '';
+    setWords('stash', null);
     send({ op: 'stash-add', sid: s.id, name: s.name, brewery: s.brewery, style: s.style, who: s.who });
     renderLog();
     toast(`${s.name} is in the stash.`);
@@ -3327,6 +3375,7 @@ Not quite beer|Hard Kombucha|kombucha
   }
   // Loading it by a fresh address skips the copy the browser kept.
   function loadNewest() {
+    if (UI.editing || logBusy() || revealOpen()) { toast('Save or cancel the open form first.'); return; }
     const q = new URLSearchParams(location.search);
     q.set('fresh', String(Date.now()));
     location.replace(location.pathname + '?' + q);
@@ -3480,6 +3529,7 @@ Not quite beer|Hard Kombucha|kombucha
       if (from) parts.push('Filled from ' + from + '.');
       if (guessed.length) parts.push('A guess from the can’s look: ' + joinNames(guessed.map(n => words[n])) + '. Check it.');
     }
+    keepWords(form);
     const still = ['name', 'brewery', 'style'].filter(blank);
     if (still.length) parts.push('Still blank: ' + joinNames(still.map(n => words[n])) + '.');
     else parts.push(form.matches('.stash-form') ? 'Check it, then add it to the stash.' : 'Check it, pick who brought it, and put it on the board.');
@@ -3795,7 +3845,7 @@ Not quite beer|Hard Kombucha|kombucha
     }
     const b = e.target.closest('[data-act]');
     if (!b || b.tagName === 'SELECT') return;
-    keepFocus(() => press(b), focusAfter(b));
+    keepFocus(() => press(b, e.timeStamp), focusAfter(b));
   });
   // Where focus goes when a press takes its own button away: the form it opened, or the button that
   // opened the form it closed. Any other press leaves it to the redrawn button or the heading.
@@ -3812,9 +3862,9 @@ Not quite beer|Hard Kombucha|kombucha
       default: return '';
     }
   }
-  function press(b) {
+  function press(b, at) {
     switch (b.dataset.act) {
-      case 'vote': doVote(b); break;
+      case 'vote': doVote(b, at); break;
       case 'new-pour': newPour(); break;
       case 'cycle-puller':
         if (notRead()) break;
@@ -3834,7 +3884,12 @@ Not quite beer|Hard Kombucha|kombucha
         break;
       }
       case 'open-reveal': openReveal(); break;
-      case 'close-reveal': UI.mode = 'vote'; renderNow(); focusTop(); break;
+      case 'close-reveal': {
+        // The words stay for the next time, but a page opened again shows the votes: the beer is still blind.
+        const p = current();
+        if (p && revealWords(p)) setWords('reveal', { ...revealWords(p), shut: true });
+        UI.mode = 'vote'; renderNow(); focusTop(); break;
+      }
       case 'focus': setFocus(true); break;
       case 'unfocus': setFocus(false); break;
       case 'toggle-row': toggleRow(b.dataset.pid); break;
@@ -3858,14 +3913,18 @@ Not quite beer|Hard Kombucha|kombucha
       case 'view-year': viewYear(Number(b.dataset.year)); break;
       case 'bring-back': toggleBringBack(b); break;
       case 'ban': toggleBan(b); break;
-      case 'tab': LOG.tab = b.dataset.tab; LOG.adding = false; renderLog(); break;
+      case 'tab':
+        if (logBusy()) { toast('Save or cancel the open form first.'); break; }
+        LOG.tab = b.dataset.tab; LOG.adding = false; renderLog(); break;
       case 'stash-open':
+        if (logBusy()) { toast('Save or cancel the open form first.'); break; }
         LOG.tab = 'stash'; LOG.adding = true; LOG.prefill = b.dataset.prefill || '';
         if (LOG.q) { LOG.q = ''; $('#log-q').value = ''; }
         renderLog();
         break;
-      case 'stash-close': LOG.adding = false; LOG.prefill = ''; renderLog(); break;
+      case 'stash-close': LOG.adding = false; LOG.prefill = ''; setWords('stash', null); renderLog(); break;
       case 'log-edit': {
+        if (logBusy()) { toast('Save or cancel the open form first.'); break; }
         LOG.editing = b.dataset.id;
         renderLog();
         const box = $('#log-body .log-edit input[name="name"]');
@@ -3894,15 +3953,37 @@ Not quite beer|Hard Kombucha|kombucha
     // A guess typed over is a guess no longer.
     if (e.target.classList && e.target.classList.contains('guess')) e.target.classList.remove('guess');
     if (e.target.matches('input[name="style"]')) suggest(e.target);
-    else if (e.target.id === 'log-q') { LOG.q = e.target.value; renderLog(); }
+    else if (e.target.id === 'log-q') {
+      // With a form open the words wait, and the list is searched when the form closes.
+      LOG.q = e.target.value;
+      if (!logBusy()) renderLog();
+      else if (!LOG.told) { LOG.told = true; toast('Save or cancel the open form first.'); }
+    }
+    keepWords(e.target.closest && e.target.closest('form'));
   });
-  document.addEventListener('keydown', e => { if (e.target.matches && e.target.matches('input[name="style"]')) comboKey(e); });
+  document.addEventListener('keydown', e => {
+    if (!e.target.matches) return;
+    if (e.target.matches('input[name="style"]')) comboKey(e);
+    if (e.key === 'Enter' && !e.defaultPrevented && !e.isComposing) nextField(e);
+  });
+  // A browser submits a form on the return key, and a reveal cannot be taken back. In the reveal form the
+  // key moves to the next text field, or closes the keyboard on the last one. Only the button reveals.
+  function nextField(e) {
+    const t = e.target, form = t.matches('.reveal-form input:not([type="file"])') && t.closest('.reveal-form');
+    if (!form) return;
+    e.preventDefault();
+    const names = ['name', 'brewery', 'style'], at = names.indexOf(t.name);
+    if (at < 0) return;
+    const next = names[at + 1] && form.querySelector(`input[name="${names[at + 1]}"]`);
+    if (next) next.focus(); else t.blur();
+  }
   document.addEventListener('focusout', e => {
     const t = e.target;
     if (t.matches && t.matches('input[name="style"]')) setTimeout(() => { if (document.activeElement !== t) closeSug(t); }, 180);
   });
   document.addEventListener('change', e => {
     const t = e.target;
+    keepWords(t.closest && t.closest('form'));
     if (t.matches('select[data-act="guess"]')) {
       const inEditor = !!t.closest('.editor');
       if (SECRET_BALLOTS && !inEditor && t.dataset.name !== WHO && !isAdmin()) return;
@@ -3978,7 +4059,11 @@ Not quite beer|Hard Kombucha|kombucha
   $('#tv-link').href = './?tv' + (TEST ? '&board=test' : '');
   renderBrand();
   renderAdmin();
+  // A form this phone dropped with words in it opens again.
+  if (TYPED.stash && !TV) { LOG.tab = 'stash'; LOG.adding = true; }
   renderAll();
+  const words = !TV && current() && revealWords(current());
+  if (words && !words.shut) { UI.mode = 'reveal'; renderNow(); }
   renderInstall();
   if (!WHO && !TV) showGate();
   setSync(outbox.length ? 'saving' : 'connecting');

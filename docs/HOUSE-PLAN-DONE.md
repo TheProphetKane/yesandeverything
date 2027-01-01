@@ -76,7 +76,7 @@ The family closed at the end of November. The jobs below are the purchase as pla
 
 | Job | Date | What it took | Who |
 |---|---|---|---|
-| Inspections | Sunday, November 1 | Book the whole-house inspection with radon, a sewer camera and a termite check. Send the signed contract to the lender, then pay the earnest money on the contract's schedule. | Nick, Lexi |
+| Inspections | Sunday, November 1 | Book the whole-house inspection with radon, a sewer camera and a termite check. | Nick, Lexi |
 | Insurance quotes | Wednesday, November 4 | Three quotes, each told the sellers are putting on a new roof and new siding before closing, with the install date once it is set. The agent asks in writing whether the roof is written at replacement cost, and pulls the claims history on the address. Ask about the wind and hail deductible, which runs 1 to 5 percent here. | Nick |
 | Disclosure and association papers | Friday, November 6 | The seller's disclosure is due under the standard contract. The trustees hand over the indenture, the budget, the reserve balance and any assessment. | Nick, Lexi |
 | Inspection day | By Saturday, November 7 | Done. BPG inspected on November 4 and 5 for $1,484: the full inspection, the heating with gas check, a 48-hour radon test, the termite form, the sewer camera. Six reports landed November 6; every finding is in the closing table below. Radon at 10.4. The furnace failing its carbon monoxide check. The water heater past its life. The deck fastened to the cantilever, broken seals in the sliders plus windows, screens missing. The roof called original with hail dents on the vents, the siding holed on every side. No termites; the sewer clear. | Nick, Lexi, agent |

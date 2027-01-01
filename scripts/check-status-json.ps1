@@ -11,10 +11,16 @@
 #
 # Nothing private may ship from the two folders. A card fails unless data/projects.json
 # lists its project without usageOnly, and a queue.json fails unless it is the private
-# sentinel. Either may still stand here when git ignores the file and does not track it.
+# sentinel. Any file there that this script does not read fails too. All of them may still
+# stand here when git ignores the file and does not track it.
 #
-# With -UsageOnly it reads usage.json and usage-today.json and no other data file. The data
-# sync runs that before its commit, so a payload this guard refuses never reaches main.
+# With -UsageOnly it reads usage.json and usage-today.json and no other data file, and holds
+# them to data/projects.json. The data sync runs that before its commit, so a payload this
+# guard refuses never reaches main.
+#
+# usage.json may hold only the top-level keys listed below and only registered projects. A
+# private project there ships no daily rows, and its lifetime figures carry the day they were
+# taken and hold still for that month. health-trend.json names no private or unregistered project.
 #
 # Two rules look at what the figures say. Every name on the withheld list of usage.json
 # must be a project that file holds. The totals of backfill.json must fall in the band of
@@ -138,23 +144,40 @@ foreach ($file in $required) {
 # few, for the dashboard it serves itself. Every other file there ships, because a release adds
 # what is new and the deploy copies what is tracked. Only this folder's own repository is asked,
 # because one around it may ignore the whole folder. If git cannot answer, the list stays empty
-# and the two rules below judge every file.
+# and the three rules below judge every file.
+. (Join-Path $PSScriptRoot "git-guard.ps1")
 $registry = $null
 $ignored  = @()
 if (-not $UsageOnly) {
-  . (Join-Path $PSScriptRoot "git-guard.ps1")
   $ignored = @(Invoke-Git --git-dir=.git ls-files --others --ignored --exclude-standard status/data dashboard/data)
   if ($LASTEXITCODE -ne 0) { Write-Host "WARN: git could not say which files it ignores here, so every file is judged as one that ships." -ForegroundColor Yellow }
 
-  try { $registry = Get-Content -LiteralPath "data/projects.json" -Raw -Encoding utf8 | ConvertFrom-Json }
-  catch { $bad += "data/projects.json: could not be read, so missing cards were not looked for: $($_.Exception.Message)" }
+  # The usage collector keeps its private state file in dashboard/data on the release machine, and
+  # one line of .gitignore holds it back. So a file this run does not read may not ship at all.
+  # -Force lists the hidden ones, which on Linux means every name that starts with a dot.
+  $known = @("status/data/.gitkeep") + @($targets | ForEach-Object { "$($_.File.Directory.Parent.Name)/data/$($_.File.Name)" })
+  foreach ($folder in @("status/data", "dashboard/data")) {
+    if (-not (Test-Path -LiteralPath $folder -PathType Container)) { continue }
+    $base = (Get-Item -LiteralPath $folder -Force).FullName.TrimEnd('\', '/')
+    foreach ($f in @(Get-ChildItem -LiteralPath $folder -Recurse -Force -File)) {
+      $rel = $folder + $f.FullName.Substring($base.Length).Replace('\', '/')
+      if ($known -notcontains $rel -and $ignored -notcontains $rel) {
+        $bad += "${rel}: would ship, and this guard knows no such data file (delete it, have git ignore it, or add it to the files this script reads)"
+      }
+    }
+  }
 }
+try { $registry = Get-Content -LiteralPath "data/projects.json" -Raw -Encoding utf8 | ConvertFrom-Json }
+catch { $bad += "data/projects.json: could not be read, so no file was held to the list of projects: $($_.Exception.Message)" }
 
 # Every project in the registry has a status card, except one that reports usage only, and no
 # other card ships. A private project's card did until 2026-08-19, with its review findings in it.
+$listed = @()
 if ($registry) {
   $listed = @($registry.projects | Where-Object { $_ -and $_.id })
-  if ($listed.Count -eq 0) { $bad += "data/projects.json: lists no project, so missing cards were not looked for" }
+  if ($listed.Count -eq 0) { $bad += "data/projects.json: lists no project, so no file was held to it" }
+}
+if ($registry -and -not $UsageOnly) {
   foreach ($p in $listed) {
     if (-not $p.usageOnly -and -not (Test-Path -LiteralPath "status/data/$($p.id).json" -PathType Leaf)) {
       $bad += "status/data/$($p.id).json: missing, and data/projects.json lists the project without usageOnly"
@@ -349,6 +372,36 @@ else {
 # of atRiskProjects and stalledProjects. Same roster _redact_constellation() in
 # project-status.py uses, kept in sync by hand since it lives in the other repo.
 $PrivateRoster = @("skylight", "counselor", "kounselor", "guardian", "coiledguardian", "signalrd", "architecture")
+
+# The roster is typed by hand, and Architecture was missing from it while its daily rows shipped.
+# The registry had it as usageOnly all along. So such a project counts as private in usage.json
+# unless it stands here: these three stopped, and their daily rows were public before they did.
+$PublicUsageOnly = @("lexi", "ring", "scheduler")
+
+# Every top-level key the collector publishes. It once sent a list of scheduled tasks and one of
+# unusual days, and the task list gave away a private project's daily spend. A key added to the
+# collector goes here first, or the data sync, the release and the deploy refuse the feed.
+$FeedKeys = @("generatedAt", "pricingVersion", "pricingNote", "oldestRecord", "dailyWindowDays", "dailyWindowFrom", "dailyCurvesWithheld", "dailyScopeNote", "projects")
+
+# A private project's figures as one line of text, for comparing two copies. Names are sorted and
+# every number is read as a double, so neither key order nor 5 against 5.0 counts as a change.
+function Get-FigureText($value) {
+  if ($null -eq $value) { return "null" }
+  if ($value -is [System.Management.Automation.PSCustomObject]) {
+    $parts = @($value.PSObject.Properties | Sort-Object Name | ForEach-Object { "$($_.Name)=$(Get-FigureText $_.Value)" })
+    return "{" + ($parts -join ";") + "}"
+  }
+  $number = $value -as [double]
+  if ($null -ne $number) { return $number.ToString("R", [System.Globalization.CultureInfo]::InvariantCulture) }
+  return [string]$value
+}
+
+# Newer PowerShell may hand a date back as a date, not as the text in the file.
+function Get-DayText($value) {
+  if ($value -is [DateTime]) { return $value.ToString("yyyy-MM-dd", [System.Globalization.CultureInfo]::InvariantCulture) }
+  return [string]$value
+}
+
 $usagePath = "dashboard/data/usage.json"
 if (Test-Path -LiteralPath $usagePath) {
   $usageDoc = $null
@@ -357,20 +410,58 @@ if (Test-Path -LiteralPath $usagePath) {
     $feedNames = @()
     if ($usageDoc.projects) { $feedNames = @($usageDoc.projects.PSObject.Properties | ForEach-Object { $_.Name }) }
     if ($feedNames.Count -eq 0) { $bad += "usage.json: lists no project, so it would put an empty board in place of the last good one" }
+    $private = @($PrivateRoster) + @($usageDoc.dailyCurvesWithheld | Where-Object { $_ })
+    $private += @($listed | Where-Object { $_.usageOnly -and $PublicUsageOnly -notcontains $_.id } | ForEach-Object { $_.id })
+    $dated = @()
     foreach ($projName in $feedNames) {
-      if ($PrivateRoster -contains $projName.ToLowerInvariant()) {
-        $entry = $usageDoc.projects.$projName
-        if ($entry -and $entry.PSObject.Properties.Name -contains "daily" -and @($entry.daily).Count -gt 0) {
-          $bad += "usage.json: projects.$projName.daily carries $(@($entry.daily).Count) row(s) of a private project's day-by-day spend (security-01: drop the daily[] array for private-roster projects)"
+      # With no project listed the registry itself has already failed above.
+      if ($listed.Count -gt 0 -and @($listed | ForEach-Object { $_.id }) -cnotcontains $projName) {
+        $bad += "usage.json: projects.$projName is not in data/projects.json (register the project there before the collector first names it; usageOnly marks one whose daily spend is private)"
+      }
+      if ($private -notcontains $projName) { continue }
+      $entry = $usageDoc.projects.$projName
+      if (-not $entry) { continue }
+      if ($entry.PSObject.Properties.Name -contains "daily" -and @($entry.daily).Count -gt 0) {
+        $bad += "usage.json: projects.$projName.daily carries $(@($entry.daily).Count) row(s) of a private project's day-by-day spend (security-01: drop the daily[] array for private projects)"
+      }
+      # The collector may leave the lifetime figures out, and then there is nothing to date.
+      if ($null -eq $entry.allTime -and $null -eq $entry.sessions -and $null -eq $entry.models) { continue }
+      $day = [DateTime]::MinValue
+      if (-not [DateTime]::TryParseExact((Get-DayText $entry.asOf), "yyyy-MM-dd", [System.Globalization.CultureInfo]::InvariantCulture, [System.Globalization.DateTimeStyles]::None, [ref]$day)) {
+        $bad += "usage.json: projects.$projName carries a private project's lifetime figures with no asOf date (they are a snapshot taken once a month, and asOf says which day)"
+      }
+      else { $dated += $projName }
+    }
+
+    # A private project's lifetime figures may move once a month. Two copies inside one month that
+    # differ give its spend between them by subtraction, so the last committed copy is asked.
+    if ($dated.Count -gt 0) {
+      $last = $null
+      $lastText = (Invoke-Git --git-dir=.git show "HEAD:$usagePath") -join "`n"
+      if ($LASTEXITCODE -eq 0) { try { $last = $lastText | ConvertFrom-Json } catch { $last = $null } }
+      if (-not $last -or -not $last.projects) {
+        Write-Host "Monthly figures not compared: git gave no readable last copy of usage.json."
+      }
+      else {
+        foreach ($projName in $dated) {
+          $now = $usageDoc.projects.$projName
+          $was = $last.projects.$projName
+          if (-not $was -or -not $was.asOf) { continue }
+          $nowDay = Get-DayText $now.asOf
+          $wasDay = Get-DayText $was.asOf
+          if ($nowDay.Substring(0, 7) -ne ($wasDay + "       ").Substring(0, 7)) { continue }
+          $moved = @("allTime", "sessions", "models" | Where-Object { (Get-FigureText $now.$_) -cne (Get-FigureText $was.$_) })
+          if ($nowDay -ne $wasDay) { $moved = @("asOf") + $moved }
+          if ($moved.Count -gt 0) {
+            $bad += "usage.json: projects.$projName changed $($moved -join ', ') inside one month, and the last commit holds the figures of $wasDay (a private project's lifetime figures move once a month)"
+          }
         }
       }
     }
-    if ($usageDoc.spendAnomalies) {
-      $leaked = @($usageDoc.spendAnomalies | Where-Object { $_.project -and ($PrivateRoster -contains ([string]$_.project).ToLowerInvariant()) })
-      if ($leaked.Count -gt 0) {
-        $names = ($leaked | ForEach-Object { $_.project } | Sort-Object -Unique) -join ", "
-        $bad += "usage.json: spendAnomalies carries $($leaked.Count) row(s) naming a private project ($names) (security-01: filter these out of the public projection)"
-      }
+
+    $extra = @($usageDoc.PSObject.Properties | ForEach-Object { $_.Name } | Where-Object { $FeedKeys -cnotcontains $_ })
+    if ($extra.Count -gt 0) {
+      $bad += "usage.json: carries $($extra -join ', ') at the top level, which the public feed does not hold (security-01: keep it out of the feed, or add a harmless key to this script first)"
     }
     # The withheld list tells the dashboard which projects in this feed ship no daily rows.
     # A name the feed does not hold has no reader, and it publishes a project the collector
@@ -401,6 +492,24 @@ foreach ($file in @("usage-today.json", "backfill.json" | Where-Object { $requir
   }
   if ($cardless.Count -gt 0) {
     Write-Host "WARN: $file names projects with no status card: $($cardless -join ', ')." -ForegroundColor Yellow
+  }
+}
+
+# The health history keeps a row for 90 days, so a name that slipped in from a stray card stays on
+# the site long after the card is gone. usageOnly alone is no fault here: Ring and Scheduler had
+# public cards on the days their rows are for.
+if (-not $UsageOnly) {
+  $trendDoc = $null
+  # A file that is missing or does not parse has already failed above.
+  try { $trendDoc = Get-Content -LiteralPath "dashboard/data/health-trend.json" -Raw -Encoding utf8 | ConvertFrom-Json } catch { $trendDoc = $null }
+  $inTrend = @($trendDoc.rows | Where-Object { $_ -and $_.projects } | ForEach-Object { $_.projects.PSObject.Properties } | ForEach-Object { $_.Name } | Sort-Object -Unique -CaseSensitive)
+  foreach ($projName in $inTrend) {
+    if ($PrivateRoster -contains $projName) {
+      $bad += "health-trend.json: names $projName, a private project (take it out of every row)"
+    }
+    elseif ($listed.Count -gt 0 -and @($listed | ForEach-Object { $_.id }) -cnotcontains $projName) {
+      $bad += "health-trend.json: names $projName, which is not in data/projects.json (take it out of every row, or register the project)"
+    }
   }
 }
 
@@ -447,7 +556,7 @@ if ($bad.Count -gt 0) {
 }
 
 if ($UsageOnly) {
-  Write-Host "usage.json and usage-today.json pass. No other data file was read." -ForegroundColor Green
+  Write-Host "usage.json and usage-today.json pass. No other file in the two data folders was read." -ForegroundColor Green
   exit 0
 }
 Write-Host "All status/data JSONs parse clean ($cardCount status cards, $($targets.Count) files)." -ForegroundColor Green

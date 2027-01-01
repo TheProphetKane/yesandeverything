@@ -51,7 +51,7 @@ Two dogs and the cats lived here, and every room needs a real cleaning before an
 | **Needed.** Move {#move} | Move-in day | Saturday, December 19 | Truck and helpers. Beds, kitchen, bathrooms first, with the washer and dryer from the current house, since the sellers took theirs. The dryer gets a 4-prong cord for the laundry's 4-slot outlet. Basement boxes go into totes on the bin shelves, or into one corner, which keeps the D&D room's floor clear. | Everyone | $170 to $330: the truck $150 to $300, a 4-prong dryer cord $18 to $30 |
 | **Needed.** Change of address {#address-and-garage-code} | Move-in + 1 day | Sunday, December 20 | New address with the post office, the license bureau, the insurer, the bank and both employers. | Nick, Lexi | |
 | **Wanted.** Primary bath drain stoppers {#primary-bath-drain-stoppers} | December | By Thursday, December 31 | Only if the sellers' handyman did not fit them. Two pop-up drain assemblies. | Nick | $20 to $50 |
-| **Needed.** Tax appeal {#tax-appeal} | Tax deadline | Thursday, December 31 | Appeal the county's value to the State Tax Commission on the price paid, with the closing statement attached. A buyer who closed after the county board's deadline may file there directly until December 31. The appeal is worth about $500 a year. | Nick | Free |
+| **Needed.** Tax appeal {#tax-appeal} | Tax deadline | Thursday, December 31 | Appeal the county's value to the State Tax Commission on the price paid, with the closing statement attached. A buyer who closed after the county board's deadline may file there directly until December 31. The appeal lowers the yearly tax. | Nick | Free |
 
 ## The D&D room, December to February
 
@@ -105,7 +105,7 @@ These wait until the basement is done, until the money is there, or until someth
 - **Basement floors:** the loft's old carpet in the office and the family's spare carpet in the D&D room, in place of plank, save about $590 to $1,120, plus the D&D rug's $260 to $570.
 - **Lounge and hall:** sealed concrete under rugs, with an open ceiling, saves about $1,200 to $1,600 over plank and drywall.
 - **Dumping:** the old deck, the sellers' leftovers and the job scraps go in the dumpster at the family's restaurant, so no price carries a dump run.
-- **Taxes:** the appeal is worth about $500 a year.
+- **Taxes:** the appeal lowers the yearly tax.
 
 ## What is known about the house
 
@@ -122,7 +122,7 @@ These wait until the basement is done, until the money is there, or until someth
 | Deck | Treated wood, a full story above the walkout, fastened to the floor cantilever, with a loose, decayed railing. Nobody stands on it until the rebuild. | The inspection, the walk-through |
 | Windows and doors | Failed seals in both sliders and in windows on both floors. | The inspection |
 | Exterior | Fascia peeling around the whole roofline. A crack across the front walk at the porch step, and the driveway apron cracked at the garage slab. | The walk-through, listing photo |
-| Taxes | About $4,700 for 2025. An appeal down to the price paid is worth about $500 a year. | County collector and assessor |
+| Taxes | About $4,700 for 2025. | County collector and assessor |
 | Association | About $150 a year on the listing. A neighbor's 2026 listing showed about $400. | Listing feed |
 | Flood | Zone X, minimal hazard. No flood insurance required. | Federal flood map |
 | Permits the work needs | The deck, each basement permit, and any new wiring, plumbing or ductwork. None for flooring or paint. The fee is half a percent of the declared cost, with a $35 minimum, plus a $50 plan review. | City permit and fee pages |

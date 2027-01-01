@@ -307,6 +307,12 @@ for (const [, path, badges] of mapped) {
   const asked = /<meta[^>]+name="robots"[^>]*noindex/i.test(read(path.slice(1) + "index.html"));
   if (badges.includes(">not in search<") !== asked) fail("sitemap/index.html", `${path} ${asked ? "carries noindex and has no" : "is open to search and has the"} "not in search" badge`);
 }
+// "gated" is for the two documents a Worker guards. The dashboard's phrase is checked in the browser
+// and its figures are public files, so that badge on its row promised a lock that is not there.
+const guarded = [...siteMap.matchAll(/class="path"[^>]*>([^<]*)<\/(?:a|span)>((?:<span class="badge[^"]*">[^<]*<\/span>)*)/g)]
+  .filter(([, , badges]) => badges.includes(">gated<")).map(([, path]) => path).sort().join(" ");
+if (guarded !== "/brackish-rising/ /hordes/") fail("sitemap/index.html", `the "gated" badge stands on ${guarded || "no row"}, and a server guards /brackish-rising/ and /hordes/ alone`);
+refuse("sitemap/index.html", ["password-protected", "key required"], "the dashboard's phrase keeps nobody from its figures");
 refuse("sitemap/index.html", [">unlisted<", "Unlisted"], "the homepage links the pages that word was put on");
 const badgeSize = /\n\s*\.badge \{[^}]*font-size:\s*([\d.]+)px/.exec(siteMap);
 if (!badgeSize || Number(badgeSize[1]) < 11) fail("sitemap/index.html", "a badge is under 11 pixels, and nothing else in its row says the same");

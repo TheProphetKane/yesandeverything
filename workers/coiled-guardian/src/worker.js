@@ -16,7 +16,7 @@
 import { ATTEMPT_MAX, callerOf, clearFailures, forgiveTry, lockedOut, recordFailure } from "./attempts.mjs";
 import {
   roleFor, issueCookie, sessionRole, clearCookies, isAuthor, reviewerOf, reviewerThrough,
-  matchesShare, shareLink, LINK_SLUG, LINK_TTL, isLinkSlug, newLinkRole,
+  matchesShare, shareLink, LINK_SLUG, LINK_TTL, isLinkSlug, newLinkRole, returningLink,
   loginPage, loginHeaders, docHeaders,
 } from "./auth.js";
 
@@ -182,31 +182,54 @@ async function putStored(env, key, value) {
   }
 }
 
-// Stored as { v, notes } since the reliability-01 optimistic-concurrency fix
-// (2026-09-03/04); a bare array is the pre-fix shape and reads as v 0 so an old
-// stored value keeps working without a migration step.
-async function readNotesStore(env, key = NOTES_KEY) {
-  const raw = await readStored(env, key);
-  if (Array.isArray(raw)) return { v: 0, notes: raw };
-  if (raw && typeof raw === "object" && Array.isArray(raw.notes)) {
-    return { v: Number.isInteger(raw.v) ? raw.v : 0, notes: raw.notes };
+// A dated copy of the author's notes and answers, so a wrong write can be put back by hand. The
+// first write of a day, in universal time, keeps the value it is about to replace under
+// cg:copy:<notes or verdicts>:<date> for thirty days, and every later write that day leaves that
+// copy alone. It is taken before the second read of a post, so the gap between that read and the
+// write is no wider for it. No route serves such a key. Readers' stores are not copied, because a
+// visitor can make any number of them. A copy that fails is logged, and the post goes on without
+// it.
+const COPY_TTL = 30 * 24 * 60 * 60;      // seconds
+const copied = new Map();                // the last copy this running copy of the Worker knows of
+async function keepCopy(env, name, was) {
+  if (was === null || was === undefined) return;
+  const key = "cg:copy:" + name + ":" + new Date(Date.now()).toISOString().slice(0, 10);
+  // Remembered here as well as read, because a read can go on answering "absent" for a minute
+  // after the key is written, and a second copy would hold the value the first one guards against.
+  if (copied.get(name) === key) return;
+  try {
+    if ((await env.GATED_DOCS.get(key)) === null) {
+      await env.GATED_DOCS.put(key, JSON.stringify(was), { expirationTtl: COPY_TTL });
+    }
+    copied.set(name, key);
+  } catch (err) {
+    console.error(`[gate] coiled-guardian: copy to ${key} failed: ${err && err.message}`);
   }
-  return { v: 0, notes: [] };
 }
 
-// The author's layer, added 2026-10-06 (Kane: "never shown to beta readers"). The owning
-// project's publish step may write one script under cg:author-js and, beside each chapter, a
-// small array of marks on that chapter's sentences under <the book's keys>marks-ch-<n>. Both are
-// the author's working material and both are served to the author's session alone. The script
-// tag is added to a chapter page only on its way to him, so the page any reader is served is
-// byte for byte the page the publish step wrote. For every other session the two paths below do
-// not exist: a request for either one falls through and is answered exactly as any unknown
-// path is, the password form for a bounded reader and a plain 404 for the all-true one.
+// Stored as { v, notes } since the reliability-01 optimistic-concurrency fix
+// (2026-09-03/04); a bare array is the pre-fix shape and reads as v 0 so an old
+// stored value keeps working without a migration step. `was` is the value as it was stored, null
+// when there was none, for the dated copy above.
+async function readNotesStore(env, key = NOTES_KEY) {
+  const raw = await readStored(env, key);
+  if (Array.isArray(raw)) return { v: 0, notes: raw, was: raw };
+  if (raw && typeof raw === "object" && Array.isArray(raw.notes)) {
+    return { v: Number.isInteger(raw.v) ? raw.v : 0, notes: raw.notes, was: raw };
+  }
+  return { v: 0, notes: [], was: raw };
+}
+
+// Paths that answer the author's session alone. The publish step may write one script and, beside
+// a chapter, a small array of records. The script tag is added to a chapter page only on its way
+// to that session, so the page any reader is served is byte for byte the page the publish step
+// wrote. For every other session these paths do not exist: a request for one falls through and is
+// answered exactly as any unknown path is, the password form for a bounded reader and a plain 404
+// for the all-true one.
 //
-// His answers to the marks are kept under cg:verdicts, one small record per mark id, the later
-// stamp winning, so the same answers stand on every device he reads on and in reach of the
-// owning project's tools. A mark id is <book>:<chapter>:<hex>, where the book is the segment of
-// its keys and book one, at the bare prefix, is written "one".
+// What the session posts back is kept as one small record per id, the later stamp winning, so the
+// same answers stand on every device. An id is <book>:<chapter>:<hex>, where the book is the
+// segment of its keys, and the bare prefix is written "one".
 const AUTHOR_JS_KEY = "cg:author-js";
 const AUTHOR_TAG = '<script src="' + BOOK.prefix + '/api/author.js"></script>';
 const VERDICTS_KEY = "cg:verdicts";
@@ -218,8 +241,8 @@ const VERDICT_STAMP_MAX = 40;
 const VERDICTS_MAX = 20000;    // records in the store; oldest by "at" are dropped first past this
 const CHAPTER_KEY = /(?:^|:)ch-[1-9][0-9]{0,2}$/;
 
-// "one" is book one, whose pages sit at the bare prefix. The reader stores live under
-// cg:review:, so that segment is never a book here.
+// "one" stands for the bare prefix. The reader stores live under cg:review:, so that segment is
+// never a book here.
 const marksKey = (book, chapter) =>
   "cg:" + (book === "one" ? "" : book + ":") + "marks-ch-" + chapter;
 
@@ -227,7 +250,7 @@ async function readVerdicts(env) {
   const raw = await readStored(env, VERDICTS_KEY);
   const ok = raw && typeof raw === "object" && raw.verdicts && typeof raw.verdicts === "object"
     && !Array.isArray(raw.verdicts);
-  return { v: ok && Number.isInteger(raw.v) ? raw.v : 0, verdicts: ok ? raw.verdicts : {} };
+  return { v: ok && Number.isInteger(raw.v) ? raw.v : 0, verdicts: ok ? raw.verdicts : {}, was: raw };
 }
 
 // Only records shaped like a verdict are kept: a mark id, one of the five words, a stamp.
@@ -243,44 +266,40 @@ function cleanVerdicts(sent) {
   return out;
 }
 
-// Every page this Worker will serve. The index maps by name; chapters map by a bounded
-// numeric pattern, added 2026-08-27 when the book outgrew the hand-kept five-row list and
-// its chapters started returning this Worker's 404 the night Kane sat down to read them.
-// The pattern keeps the original intent: only chapter-shaped keys can ever be served, so
-// nothing else sitting in the shared namespace is reachable, and a chapter link the index
-// does not carry resolves to a key the publish step never wrote, which lands on the plain
-// "not published" page rather than leaking anything.
+// Every page this Worker will serve. The index maps by name; chapters map by a bounded numeric
+// pattern, so a chapter needs no edit here to be served. Only chapter-shaped keys can ever be
+// served, so nothing else sitting in the shared namespace is reachable, and a chapter link the
+// index does not carry resolves to a key the publish step never wrote, which lands on the page
+// that says so.
 //
 // `through` bounds a reader to the span they were invited to read: the index they get is the
 // one the publish step wrote for that span, and a chapter past it resolves to nothing, exactly
 // as a chapter that has not been published does. Null means no bound, which is the author and
 // the one invitation that says `"all": true`. Everything else is bounded, including a mistyped
 // invitation, because auth.js defaults the span closed. If the bounded index has not been
-// published there is no fallback to the full one: the reader gets the plain not-published page,
-// which is the same refusal a stranger gets and leaks nothing about what lies past the span.
+// published there is no fallback to the full one: the reader gets a page that says it is not ready
+// yet and nothing more. The key that is missing ends in the reader's own span, so it goes to the
+// log and to the author's page, never to a reader's.
 //
-// /print is the whole book on one page, set for paper (Kane, 2026-09-21: his grandmother reads
-// it and wanted a copy she could print and write on). It carries every chapter's text, so it is
-// bounded exactly as the contents page is: a bounded reader gets the print page written for
-// their span, cg:print-r<through>, and never the full one, with the same no-fallback refusal.
-// Every book lives at /coiledguardian/<its title> (Kane, 2026-09-25: "it should be
-// /coiledguardian/<title>"). The titles are not in this file, because this repository is public
-// and the book is not. The owning project's publish step writes the address table into the
-// store beside the pages, under cg:books:
+// /print is a page set for paper. It carries every chapter's text, so it is bounded exactly as
+// the contents page is: a bounded reader gets the print page written for their span,
+// cg:print-r<through>, and never the full one, with the same no-fallback refusal.
+//
+// Every book lives at /coiledguardian/<its slug>. The slugs are not in this file, because this
+// repository is public and the pages are not. The owning project's publish step writes the address
+// table into the store beside the pages, under cg:books:
 //
 //   { "home": "<slug>", "books": [ { "slug": "<slug>", "keys": "cg:" }, ... ] }
 //
-// so a retitle moves the addresses with the next publish and needs no deploy. The keys never
-// follow a retitle: cg:* for book one and cg:two:* for book two, as they have always been
-// written, so a note, a reader span or a page already in the store stays where it is.
+// so an address moves with the next publish and needs no deploy. The keys never follow it, so a
+// note, a reader span or a page already in the store stays where it is.
 //
 // The table names addresses and nothing more. Who reads what stays in this file: the reader
-// spans and the share link belong to book one, the book whose pages sit at the bare cg:
-// prefix, and every other book is the author's (and the all-true invitation's). Book two opened
-// 2026-09-23. A bounded reader was invited to a stretch of book one, so every path into another
-// book answers them the way a chapter past their span does: the plain password form, which is
-// the author's door and says nothing about what stands behind it. An entry the gate cannot use,
-// with a reserved slug or keys outside the page prefixes, is dropped rather than served.
+// spans and the share link belong to the pages at the bare cg: prefix, and any other entry opens
+// only to a session with no bound. A path into a book other than the one readers are invited to
+// answers a bounded reader the way a chapter past their span does: the plain password form, which
+// says nothing about what stands behind it. An entry the gate cannot use, with a reserved slug or
+// keys outside the page prefixes, is dropped rather than served.
 const SITE_KEY = "cg:books";
 const SPAN_KEYS = "cg:";
 const SLUG_OK = /^[a-z0-9][a-z0-9-]{0,39}$/;
@@ -298,16 +317,14 @@ async function readSite(env) {
   return { books, home };
 }
 
-// The addresses served before the retitle: book one's pages at the bare prefix, book two's
-// under /two, the segment of its keys. Anybody allowed the page is sent on to where it lives
-// now. A bounded reader asking under /two gets the password form and never the redirect, whose
-// Location would name a book they were not invited to.
+// The addresses served before the table. Anybody allowed the page is sent on to where it lives
+// now. A bounded reader asking for a page that is not theirs gets the password form and never the
+// redirect, whose Location would name an address they were not invited to.
 const FORMER_ONE = /^\/(print|ch-[1-9][0-9]{0,2})$/;
 
 // The addresses as they were before the table, kept for the one moment the store has no table:
-// between this gate's deploy and the first publish that writes one. Book one at the bare prefix,
-// book two under /two and shut to every bounded reader, exactly as the gate served them, so the
-// order of the deploy and the publish costs nothing.
+// between this gate's deploy and the first publish that writes one. They hold the same bounds, so
+// the order of the deploy and the publish costs nothing.
 const formerKey = (rest, through) => {
   if (rest === "" || rest === "/") return through ? "cg:index-r" + through : "cg:index";
   if (rest === "/print") return through ? "cg:print-r" + through : "cg:print";
@@ -367,14 +384,23 @@ function plainHttp(request, url) {
   return html("", 301, loginHeaders({ location: to.href }));
 }
 
-// A redirect inside the gate, never cached, so a retitle can move an address again.
+// A redirect inside the gate, never cached, so an address can move again.
 const moved = (to) => html("", 302, docHeaders({ location: BOOK.prefix + to }));
 
 // Signed in and there is nothing to serve: the publish step has not run, or it wrote under a
 // different key. Said plainly rather than as a 404, because a 404 here would read as a wrong link
-// and send somebody looking in the wrong place.
-function notPublished(key) {
+// and send somebody looking in the wrong place. Only the author is shown the key, because a bounded
+// reader's key ends in their span and nothing else in the gate tells a reader that a span exists.
+function notPublished(key, role) {
   console.error("GATED_DOCS has no body under key " + key);
+  if (!isAuthor(role)) {
+    return html(
+      `<!doctype html><meta charset="utf-8"><title>Not ready yet</title>` +
+      `<body style="font:16px/1.6 system-ui;padding:48px;max-width:60ch">` +
+      `<h1>Not ready yet</h1><p>This page is not ready yet. Try again later.</p></body>`,
+      503, docHeaders()
+    );
+  }
   return html(
     `<!doctype html><meta charset="utf-8"><title>Not published</title>` +
     `<body style="font:16px/1.6 system-ui;padding:48px;max-width:60ch">` +
@@ -462,13 +488,16 @@ const handlers = {
     //
     // The link writes only the reader cookie, and never for a browser that already holds the
     // author's session (Kane, 2026-09-21): opening his own link to see what his readers see
-    // used to replace his session with theirs and lock him out past chapter thirty.
+    // used to replace his session with theirs and bound him as a reader.
     //
     // Each browser gets a link slug of its own, so one link reader never reads another's notes.
     // A browser that already holds one keeps it, so reopening the link keeps a reader's notes
     // where they were. A reader who signed in with a phrase of their own keeps that session
     // when it reaches as far as the link does, and their notes stay under their own key. One
     // invited to fewer chapters still gets the link's session.
+    //
+    // A browser whose link session has run out is given a new one under the slug it had, so its
+    // notes stay one store however long the reader was away.
     if (share) {
       if (await matchesShare(share[1], env)) {
         const headers = { ...loginHeaders(), location: BOOK.prefix + "/" };
@@ -478,7 +507,8 @@ const handlers = {
         const keeps = isAuthor(held) || (slug && slug !== LINK_SLUG
           && (isLinkSlug(slug) || span === null || span >= shareLink(env).through));
         if (!keeps) {
-          headers["set-cookie"] = await issueCookie(BOOK, newLinkRole(), env, LINK_TTL);
+          const back = held ? null : await returningLink(request, BOOK, env);
+          headers["set-cookie"] = await issueCookie(BOOK, back || newLinkRole(), env, LINK_TTL);
         }
         return html("", 303, headers);
       }
@@ -518,8 +548,8 @@ const handlers = {
 
   async serve(request, env, role, rest) {
 
-    // The author's layer: its script, and the marks and verdicts for one chapter. Each branch
-    // opens only on the author's session, so for anyone else these paths are unknown ones.
+    // The author-only paths. Each branch opens only on the author's session, so for anyone else
+    // these paths are unknown ones.
     if (rest === "/api/author.js" && isAuthor(role) && request.method === "GET") {
       const js = (await readRaw(env, AUTHOR_JS_KEY)) || "";
       return html(js, 200, docHeaders({ "content-type": "text/javascript; charset=utf-8" }));
@@ -569,6 +599,7 @@ const handlers = {
         for (let attempt = 0; attempt < 5 && !result; attempt++) {
           const before = await readVerdicts(env);
           const folded = foldOnto(before.verdicts);
+          await keepCopy(env, "verdicts", before.was);
           const after = await readVerdicts(env);
           if (after.v !== before.v) continue;
           await putStored(env, VERDICTS_KEY, { v: after.v + 1, verdicts: folded });
@@ -641,12 +672,11 @@ const handlers = {
           // A note amended in its margin card carries ed, the moment of its last edit (Kane,
           // 2026-09-24). The copy with the later ed wins the text, so a device still holding
           // the words from before the edit cannot post them back over it. When the stamps
-          // tie, or neither copy has one, the store keeps the copy it holds (2026-10-08). The
-          // incoming copy used to win a tie, and on 2026-10-07 one stale tab posted
-          // thirty-six notes back onto the chapters they had been moved off: the tab had
-          // taken the later stamp from the store and kept its own chapter number, so its
-          // copy tied and won. The later copy also decides where the note stands, so a
-          // place field it does not carry is dropped rather than left over from the loser.
+          // tie, or neither copy has one, the store keeps the copy it holds. The incoming copy
+          // used to win a tie, so a stale tab that had taken the later stamp from the store and
+          // kept its own chapter number could post a moved note back to its old place.
+          // The later copy also decides where the note stands, so a place field it does not carry
+          // is dropped rather than left over from the loser.
           const texted = (x) => !!(x.text || x.anchor);
           const texty = !texted(n) ? prev : !texted(prev) ? n
             : (n.ed || "") > (prev.ed || "") ? n : prev;
@@ -700,6 +730,7 @@ const handlers = {
           const before = await readNotesStore(env, notesKey);
           const merged = mergeOnto(before.notes);
           if (same(merged, before.notes)) { result = merged; break; }
+          if (isAuthor(role)) await keepCopy(env, "notes", before.was);
           const after = await readNotesStore(env, notesKey);
           if (after.v !== before.v) continue;   // something else wrote between our two reads; retry
           const wait = mustWait(merged, before.notes);
@@ -735,12 +766,12 @@ const handlers = {
         return through ? html(loginPage(BOOK), 200, loginHeaders()) : html("Not found", 404, docHeaders());
       }
       const body = await readRaw(env, key);
-      return body ? html(body, 200, docHeaders()) : notPublished(key);
+      return body ? html(body, 200, docHeaders()) : notPublished(key, role);
     }
 
-    // The bare prefix is the home book's contents page, and book one's addresses from before
-    // the retitle land where their page lives now. A bounded reader always lands on book one,
-    // whatever the table calls home, so no redirect ever names another book to them.
+    // The bare prefix is the home book's contents page, and the addresses from before the table
+    // land where their page lives now. A bounded reader always lands on the book they were invited
+    // to, whatever the table calls home, so no redirect ever names another address to them.
     const one = site.books.find((b) => b.keys === SPAN_KEYS);
     if (rest === "" || rest === "/") {
       const land = through ? one : site.home;
@@ -751,14 +782,12 @@ const handlers = {
     const key = pageKey(rest, through, site.books);
     if (!key) {
       // A chapter past a bounded reader's span answers with the plain password form and nothing
-      // else (Kane, 2026-09-22: "Make it a password prompt if they click next on 30", and "I dont
-      // want people to even know a chapter exists before I make it available"). Every path a
-      // bounded reader may not have gets the same form, whether the chapter is written or not
-      // and whether the book exists or not, so the answer cannot be used to count what lies past
-      // the span or to find a book by its name. It is also the author's door: signed in there,
-      // every chapter opens, and no reader credential can take that away.
+      // else. Every path a bounded reader may not have gets the same form, whether the page is
+      // written or not, so the answer cannot be used to count what lies past the span or to find
+      // a page by its name. It is also the author's door: signed in there, every chapter opens,
+      // and no reader credential can take that away.
       if (through) return html(loginPage(BOOK), 200, loginHeaders());
-      // A book's address from before the retitle is the segment of its keys (/two for cg:two:).
+      // An address from before the table is the segment of the book's keys.
       const m = /^\/([a-z0-9]+)(\/.*)?$/.exec(rest);
       const was = m && site.books.find((b) => b.keys === "cg:" + m[1] + ":");
       if (was) return moved("/" + was.slug + (m[2] || "/"));
@@ -766,9 +795,9 @@ const handlers = {
     }
 
     const body = await readRaw(env, key);
-    if (!body) return notPublished(key);
+    if (!body) return notPublished(key, role);
 
-    // The author's chapter page carries his layer's script tag, added here and nowhere else.
+    // The author's chapter page carries the script tag, added here and nowhere else.
     // Every other session gets the stored page untouched.
     if (isAuthor(role) && CHAPTER_KEY.test(key)) {
       const at = body.lastIndexOf("</body>");

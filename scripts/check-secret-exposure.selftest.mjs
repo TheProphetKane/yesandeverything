@@ -52,6 +52,8 @@ try {
     ["a GitHub token", { "note.txt": "key " + github + "\n" }],
     ["a GitHub token at the end of a file over 600 kilobytes", { "big.json": filler + github + "\n" }],
     ["a GitHub token in a file whose name starts with a dot", { ".hidden": github + "\n" }],
+    ["a fine-grained GitHub token", { "note.txt": "key github" + u + "pat" + u + body.slice(0, 22) + u + body.slice(0, 59) + "\n" }, body.slice(0, 22)],
+    ...["", "RSA "].map((kind) => [`a private key block headed ${kind}PRIVATE KEY`, { "note.txt": "-----BEGIN " + kind + "PRIVATE" + " KEY-----\n" + body + "\n" }, body]),
     // The seven shapes scripts/hooks/pre-commit refuses, which this scan let through.
     ["a payment provider live key", { "note.txt": "key sk" + u + "live" + u + body.slice(0, 24) + "\n" }, body.slice(0, 24)],
     ["a payment provider restricted key", { "note.txt": "key rk" + u + "live" + u + body.slice(0, 24) + "\n" }, body.slice(0, 24)],

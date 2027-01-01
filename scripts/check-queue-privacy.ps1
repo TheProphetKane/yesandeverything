@@ -7,23 +7,30 @@
 # would stop holding is quiet: a collector change that starts writing rows to the
 # public key, and the queue goes public with every card still rendering normally.
 #
-# Fails on a real list, on a shape that is neither the sentinel nor an empty
-# answer, and on a request that did not land. A request that did not land is a
-# failure on purpose: a check that reports all-clear when it could not reach the
-# thing it guards is the failure reliability-02 was raised for on the sibling
-# script, and this one is not repeating it.
+# The body, spaces removed, must be one of the answers listed below, so a row under any name fails.
+# So does a request that did not land, on purpose: a check that reports all-clear when it could not
+# reach the thing it guards is the failure reliability-02 was raised for on the sibling script.
 #
 #   .\scripts\check-queue-privacy.ps1
+#
+# -Url is for scripts/check-queue-privacy.selftest.mjs, which points it at a stand-in.
+
+param([string]$Url = "https://usage.yesandeverything.com/queue.json")
 
 $ErrorActionPreference = "Stop"
-$url = "https://usage.yesandeverything.com/queue.json"
-$bad = 0
 
-Write-Host "queue privacy: $url"
+# The first is what dashboard-api/worker.js answers. The second is the value the store has held since
+# 2026-08-19, which a Worker deployed before the answer was fixed in its source still sends.
+$allowed = @(
+    '{"private":true}',
+    '{"private":true,"note":"queuedatamovedoffpublicsurfaces2026-08-19"}'
+)
+
+Write-Host "queue privacy: $Url"
 
 $resp = $null
 try {
-    $resp = Invoke-WebRequest -Uri $url -UseBasicParsing -TimeoutSec 20 -ErrorAction Stop
+    $resp = Invoke-WebRequest -Uri $Url -UseBasicParsing -TimeoutSec 20 -ErrorAction Stop
 } catch {
     Write-Host "  FAIL  the endpoint did not answer: $($_.Exception.Message)" -ForegroundColor Red
     exit 1
@@ -35,42 +42,12 @@ if ([string]::IsNullOrWhiteSpace($body)) {
     exit 1
 }
 
-$j = $null
-try { $j = $body | ConvertFrom-Json } catch {
-    Write-Host "  FAIL  the answer is not JSON: $($_.Exception.Message)" -ForegroundColor Red
-    exit 1
-}
-
-# The sentinel is the expected answer.
-if ($j.PSObject.Properties.Name -contains "private" -and $j.private) {
-    Write-Host "  ok    the feed answers the private sentinel" -ForegroundColor Green
-} else {
-    Write-Host "  FAIL  the feed did not answer {private:true}; it answered:" -ForegroundColor Red
+if ($allowed -cnotcontains ($body -replace '\s', '')) {
+    Write-Host "  FAIL  the feed did not answer the private mark alone; it answered:" -ForegroundColor Red
     Write-Host "        $($body.Substring(0, [Math]::Min(300, $body.Length)))" -ForegroundColor Red
-    $bad++
-}
-
-# And whatever it answered, it must not carry rows. Checked separately from the
-# sentinel, because a payload holding both would pass a sentinel-only check.
-foreach ($field in @("items", "rows", "queue", "open")) {
-    $v = $j.$field
-    if ($null -ne $v -and $v -is [Array] -and $v.Count -gt 0) {
-        Write-Host "  FAIL  the feed carries $($v.Count) row(s) under '$field'" -ForegroundColor Red
-        $bad++
-    }
-}
-
-# A prompt or a title anywhere in the body is a queue row by any other name.
-foreach ($tell in @('"prompt"', '"drainNote"', '"blocker_type"', '"finding_id"')) {
-    if ($body.Contains($tell)) {
-        Write-Host "  FAIL  the body contains $tell, which only a real queue row carries" -ForegroundColor Red
-        $bad++
-    }
-}
-
-if ($bad -gt 0) {
-    Write-Host "=== QUEUE PRIVACY: FAIL ($bad) ===" -ForegroundColor Red
+    Write-Host "=== QUEUE PRIVACY: FAIL ===" -ForegroundColor Red
     exit 1
 }
+Write-Host "  ok    the feed answers the private mark and nothing else" -ForegroundColor Green
 Write-Host "=== QUEUE PRIVACY: PASS ===" -ForegroundColor Green
 exit 0

@@ -27,13 +27,10 @@ const AUTHOR_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30d for the author, so his ow
                                                 // runs out underneath a reader session and
                                                 // leaves him bounded without knowing why
 
-// Two cookies, one for the author and one for everybody else (Kane, 2026-09-21). Until then a
-// single cookie carried whichever role signed in last, so opening his own share link on his own
-// phone replaced his session with the link's, and he was locked out of every chapter past
-// thirty with nothing on the page telling him why. He had asked for readers on a host of their
-// own for exactly this separation, and the session that built the link kept one host and one
-// cookie instead. The share link stays where it was sent; the separation now lives in the
-// cookies. A reader session is written only to READER_SUFFIX, never over the author's, and a
+// Two cookies, one for the author and one for everybody else, since 2026-09-21. Until then a
+// single cookie carried whichever role signed in last, so the author opening his own share link
+// replaced his session with the link's and was bounded as a reader, with nothing on the page
+// saying why. A reader session is written only to READER_SUFFIX, never over the author's, and a
 // valid author session wins whenever both are present, so no reader credential can bound him.
 const READER_SUFFIX = "_r";
 const isAuthor = (role) => role === "reader";
@@ -84,6 +81,11 @@ const SLUG = /^[a-z0-9][a-z0-9-]{0,23}$/;
 export const LINK_SLUG = "link";
 export const LINK_TTL = LINK_TTL_MS;
 
+// How long a browser holds a link cookie, which is the longest a browser allows. The session inside
+// it still ends at the signed expiry. The cookie outlives it only so that a reader who opens the
+// link again is known by the slug their notes are kept under.
+const LINK_KEEP_MS = 400 * 24 * 60 * 60 * 1000;
+
 // Every browser that opens the share link gets a slug of its own, link-<ten random characters>,
 // so its notes live under a key of their own and no link reader reads another's (Kane,
 // 2026-09-22). Until then every link reader wrote to the one key cg:review:link, and when his
@@ -101,17 +103,12 @@ export function newLinkRole() {
 /**
  * The open share link, from the SHARE secret, or null when there is none.
  *
- * Kane, 2026-09-20: "how about the fact that I have to share a password? Id rather just have it
- * live an unbounded on my site, easy to share with anyone at a moment. Then drop it when I am
- * ready to publish and put it back behind a gate."
- *
- * So the link is the whole credential. It carries enough random bits that it cannot be guessed
- * or walked, which is what keeps an unpublished manuscript off the open web while still being
- * one thing he can paste into a message. Nothing links to it and every page under this Worker
- * is sent with noindex, so it reaches exactly the people he sends it to. Dropping it is one
- * secret delete, after which the site is back to phrases only: the link stops opening, and
- * validRole ends the sessions it already gave out. Swapping the token for a new one ends the
- * old link and leaves its readers signed in until their thirty days run out.
+ * The link is the whole credential. It carries enough random bits that it cannot be guessed or
+ * walked, while still being one thing that can be pasted into a message. Nothing links to it and
+ * every page under this Worker is sent with noindex, so it reaches the people it is sent to.
+ * Dropping it is one secret delete, after which the site is back to phrases only: the link stops
+ * opening, and validRole ends the sessions it already gave out. Swapping the token for a new one
+ * ends the old link and leaves its readers signed in until their thirty days run out.
  *
  * The secret is {"token": "...", "through": 30}, or a bare token string for the default span.
  * A token under 24 characters is refused rather than served, because a short one is guessable
@@ -136,14 +133,10 @@ export async function matchesShare(token, env) {
   return ctEqual(a, b);
 }
 
-// How far an invited reader gets when the invitation does not say. The bound defaults closed
-// (Kane, 2026-09-20). He asked for outside readers on a subdomain of their own so the rest of the
-// book stayed locked; the session kept one host instead, which was its call over his and led to
-// the lockout the two-cookie split above now prevents. The span lock itself failed the wrong way
-// at first: a bare phrase, or an entry whose `through` was mistyped, used to mean everything
-// published. One slip in a secret nobody reviews would have handed a stranger the
-// unfinished half of a first draft. Now a reader is bounded unless the invitation says
-// otherwise in as many words, so the slip locks down instead of opening up.
+// How far an invited reader gets when the invitation does not say. The bound defaults closed: a
+// bare phrase, or an entry whose `through` is mistyped, is bounded here, and only an invitation
+// that says otherwise in as many words reaches further. One slip in a secret nobody reviews locks
+// down instead of opening up.
 const DEFAULT_SPAN = 30;
 
 /**
@@ -151,10 +144,7 @@ const DEFAULT_SPAN = 30;
  *
  * Each entry is `"slug": "phrase"` for a reader bounded to the default span, or
  * `"slug": { "phrase": "...", "through": 45 }` for one invited to a span of their own, or
- * `"slug": { "phrase": "...", "all": true }` for the one case that opens the whole book. The
- * span matters: a first draft goes out to a stranger one finished stretch at a time, and
- * handing over the chapters that have not had their pass spends a reading on known-unfinished
- * work.
+ * `"slug": { "phrase": "...", "all": true }` for the one case that has no bound.
  *
  * One secret rather than one per reviewer, because adding a reader to a manuscript should not
  * need a deploy or a config change: `wrangler secret put REVIEWERS` with the new map does it.
@@ -227,9 +217,8 @@ export function reviewerOf(role) {
 // document key as well as the expiry and role, so a session for one document is not a session
 // for another. Nothing in it is secret; it cannot be forged without SESSION_SECRET.
 //
-// SameSite=Lax, not Strict (Kane, 2026-09-21: the share link "worked for me on my desktop but
-// wont work for my mom or me on the phone"). A link tapped in a message app is a navigation
-// that starts outside the site, and a Strict cookie is withheld from every request in it, the
+// SameSite=Lax, not Strict. A link opened from a message app is a navigation that starts outside
+// the site, and a Strict cookie is withheld from every request in it, the
 // redirect after /r/<token> included. So the link set the cookie, redirected to the contents
 // page, and arrived there bare, which the reader saw as a password form. A pasted address bar
 // counts as the site's own navigation, which is why the desktop worked. Lax is sent on a
@@ -240,13 +229,14 @@ export async function issueCookie(doc, role, env, ttl) {
   const exp = String(Date.now() + ttl);
   const payload = `${doc.key}.${exp}.${role}`;
   const sig = b64url(await hmac(env.SESSION_SECRET, payload));
+  const keep = isLinkSlug(reviewerOf(role)) ? Math.max(ttl, LINK_KEEP_MS) : ttl;
   return [
     `${cookieName(doc, role)}=${exp}.${role}.${sig}`,
     "Path=" + doc.prefix,
     "HttpOnly",
     "Secure",
     "SameSite=Lax",
-    `Max-Age=${ttl / 1000}`,
+    `Max-Age=${keep / 1000}`,
   ].join("; ");
 }
 
@@ -257,10 +247,9 @@ function stillInvited(slug, env) {
   return reviewers(env).some(([s]) => s === slug);
 }
 
-// One cookie value checked: its signature, its expiry, that the role is one this gate mints, and
-// that a reader is still invited. The author's own sessions hang on SESSION_SECRET alone, so
-// rotating that secret is what ends them.
-async function validRole(val, doc, env) {
+// What this gate signed into one cookie value, or null: a role it mints, under a signature that
+// covers the document key, the expiry and the role. Says nothing about whether the session is over.
+async function signedValue(val, doc, env) {
   const parts = val.split(".");
   if (parts.length !== 3) return null;
   const [exp, role, sig] = parts;
@@ -269,7 +258,16 @@ async function validRole(val, doc, env) {
 
   const expect = b64url(await hmac(env.SESSION_SECRET, `${doc.key}.${exp}.${role}`));
   if (!ctEqual(enc.encode(sig), enc.encode(expect))) return null;
-  if (Number(exp) <= Date.now()) return null;
+  return { exp: Number(exp), role };
+}
+
+// One cookie value checked: its signature, its expiry, that the role is one this gate mints, and
+// that a reader is still invited. The author's own sessions hang on SESSION_SECRET alone, so
+// rotating that secret is what ends them.
+async function validRole(val, doc, env) {
+  const signed = await signedValue(val, doc, env);
+  if (!signed || signed.exp <= Date.now()) return null;
+  const { role } = signed;
   const slug = reviewerOf(role);
   if (slug && !stillInvited(slug, env)) return null;
   return role;
@@ -296,6 +294,22 @@ export async function sessionRole(request, doc, env) {
     if (role && !reader) reader = role;
   }
   return reader;
+}
+
+/**
+ * The link role a browser held before its session ran out, or null. The signature is checked and
+ * the expiry is not, so this opens nothing by itself: the caller has already matched the share
+ * link, and asks only which slug the browser's notes are kept under.
+ */
+export async function returningLink(request, doc, env) {
+  if (!env.SESSION_SECRET) return null;
+  const start = COOKIE_PREFIX + doc.cookie + READER_SUFFIX + "=";
+  for (const c of (request.headers.get("cookie") || "").split(/;\s*/)) {
+    if (!c.startsWith(start)) continue;
+    const signed = await signedValue(c.slice(start.length), doc, env);
+    if (signed && LINK_ID.test(reviewerOf(signed.role) || "")) return signed.role;
+  }
+  return null;
 }
 
 /** Set-Cookie values that sign this browser out of every session the gate could have set. */

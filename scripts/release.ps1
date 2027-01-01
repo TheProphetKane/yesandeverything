@@ -226,6 +226,7 @@ try {
         "scripts\check-public-pills.selftest.py",
         "scripts\check-index-state.selftest.mjs",
         "scripts\check-dashboard-live.selftest.mjs",
+        "scripts\check-queue-privacy.selftest.mjs",
         "scripts\check-board-stamp.selftest.mjs",
         "scripts\audit-dashboard-page.selftest.mjs",
         "scripts\robots.selftest.mjs",

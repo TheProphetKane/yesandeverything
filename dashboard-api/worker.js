@@ -1,6 +1,6 @@
 // usage.yesandeverything.com — read-only data backend for the /dashboard/ page.
 //
-// Why this exists: the dashboard data (usage.json + queue.json) used to ship as
+// Why this exists: the dashboard data (usage.json and its siblings) used to ship as
 // static files through GitHub Pages, which rebuilds the whole site on every push
 // and is rate-limited to ~10 builds/hour. At 20-100 commits/day the build budget
 // blew and the live data froze. This Worker serves the data straight from KV, so
@@ -20,7 +20,10 @@ const CORS = {
   // and every conditional request arrives unconditional (performance-01).
   "Access-Control-Allow-Headers": "Content-Type, If-None-Match",
 };
-const KEYS = { "/usage.json": "usage", "/queue.json": "queue", "/statuses.json": "statuses" };
+const KEYS = { "/usage.json": "usage", "/statuses.json": "statuses" };
+// The work queue has been private since 2026-08-19, so its address has one right answer. It is
+// written here and never read from the store, where one stray upload would publish the queue.
+const PRIVATE_MARK = '{"private":true}';
 
 export default {
   async fetch(request, env) {
@@ -38,10 +41,10 @@ export default {
       });
     }
     const key = KEYS[url.pathname];
-    if (!key) return new Response("not found", { status: 404, headers: CORS });
-    let val;
+    let val = url.pathname === "/queue.json" ? PRIVATE_MARK : null;
+    if (!key && val == null) return new Response("not found", { status: 404, headers: CORS });
     try {
-      val = await env.DASHBOARD.get(key);
+      if (val == null) val = await env.DASHBOARD.get(key);
     } catch (err) {
       console.error(`dashboard-api: key-value read failed for key "${key}": ${err && err.message ? err.message : err}`);
       return new Response(JSON.stringify({ error: "kv_read_failed", key }), {

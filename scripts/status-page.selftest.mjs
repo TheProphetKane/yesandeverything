@@ -25,7 +25,7 @@
 // The page's own script runs here whole, against a fake page, a fake network, and a clock that
 // moves only when a check moves it.
 
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import vm from "node:vm";
@@ -59,11 +59,17 @@ class Node {
 }
 const ids = ["Agents", "Apothecary", "Budget", "Cattery", "Chains", "Everything", "Gnosis", "Hordes", "Rising"];
 const card = (id) => ({ project: id, displayName: "Card " + id, version: "1.0.0", lastReleaseAt: "2026-12-22T12:00:00Z", barRaise: { verdict: "working", lensScores: { architecture: 90, security: 41 } } });
+// One day's counts. The printed sum, 44.5k, changes when any one of the four is left out.
+const COUNTS = { input: 1000, output: 500, cacheRead: 40000, cacheWrite: 3000 };
+// Where the site keeps each file the page reads. Any other address answers 404, as the site does.
+const SITE = "https://yesandeverything.com";
+const SERVED = new Set([...["constellation", ...ids].map((n) => "/status/data/" + n + ".json"), "/dashboard/data/usage-today.json", "/dashboard/data/usage.json"]);
+const served = (path) => { const at = new URL(path, SITE + "/status/"); return at.origin === SITE && SERVED.has(at.pathname); };
 // `live` is the text the site answers with for the page's own address. Without it the browser has
 // no window.fetch, so the watch for a newer build stays off and the counts below are the cards' own.
 const makePage = async (change, hidden = false, live = null) => {
   const p = { now: Date.parse("2026-12-23T18:00:00Z"), nodes: {}, files: {}, asks: [], timers: new Map(), live, reads: [], reloads: 0, store: new Map(), onWindow: {} };
-  p.files["usage-today"] = { day: "2026-12-23", projects: { Gnosis: { input: 1000, output: 500 } } };
+  p.files["usage-today"] = { day: "2026-12-23", projects: { Gnosis: { ...COUNTS } } };
   p.files.usage = { projects: {} };
   p.files.constellation = { portfolioVerdict: "working", generatedAt: "2026-12-22", summary: "held summary" };
   for (const id of ids) p.files[id] = card(id);
@@ -86,6 +92,7 @@ const makePage = async (change, hidden = false, live = null) => {
   const fetch = async (path, opts = {}) => {
     const name = /([\w-]+)\.json$/.exec(path)[1], f = p.files[name];
     p.asks.push({ name, cache: opts.cache });
+    if (!served(path)) return { ok: false, status: 404, statusText: "Not Found" };
     const never = () => new Promise((_, no) => opts.signal?.addEventListener("abort", () => no(new Error("aborted"))));
     if (f === "stalled") return never();
     if (f === "waits") await new Promise((go, no) => { (p.waiting ||= []).push(go); opts.signal?.addEventListener("abort", () => no(new Error("aborted"))); });
@@ -136,6 +143,14 @@ const makePage = async (change, hidden = false, live = null) => {
   return p;
 };
 
+await group("the files the page reads are where it asks for them", async () => {
+  // Read from the folder listing, because the site tells capitals apart and Windows does not.
+  for (const path of SERVED) {
+    const cut = path.lastIndexOf("/");
+    check(readdirSync(join(root, path.slice(0, cut))).includes(path.slice(cut + 1)), path + " is in the repository");
+  }
+});
+
 await group("the network goes down after a good load", async () => {
   const p = await makePage();
   const before = p.text("grid"), time = p.text("last-refreshed");
@@ -144,7 +159,7 @@ await group("the network goes down after a good load", async () => {
   await p.refresh();
   check(p.cards().length === 9 && p.cards().every((c) => !c.className.includes("missing")), "nine cards stay up");
   check(/Card Gnosis/.test(p.text("grid")) && before.length > 0, "the cards keep their content");
-  check(/tokens today1\.5k/.test(p.card("Gnosis").textContent), "today's tokens stay up");
+  check(/tokens today44\.5k/.test(p.card("Gnosis").textContent), "today's tokens stay up");
   check(p.text("last-refreshed") === time, "the refreshed time stays at the last good one (" + p.text("last-refreshed") + ")");
   check(p.text("cn-summary") === "held summary" && p.text("cn-verdict") === "working", "the verdict stays up");
   check(/Gnosis\.json/.test(p.banner()) && /constellation\.json/.test(p.banner()), "the banner names the files (" + p.banner() + ")");
@@ -229,7 +244,7 @@ const meta = (p, id, key) => p.card(id).byClass("meta-row").flatMap((r) => r.kid
 
 await group("tokens today before the first sync of the day", async () => {
   // 2026-12-23T18:00:00Z is noon Central on the 23rd. Rows are dated by Central day.
-  const full = (generatedAt, d) => ({ generatedAt, projects: { Gnosis: { daily: [{ d, input: 1000, output: 500 }] } } });
+  const full = (generatedAt, d, counts = COUNTS) => ({ generatedAt, projects: { Gnosis: { daily: [{ d, ...counts }] } } });
   const load = (lean, usage) => makePage((files) => { files["usage-today"] = lean; files.usage = usage; });
   const old = { day: "2026-12-22", projects: { Gnosis: { input: 9 } } };
   let p = await load(old, full("2026-12-22T23:00:00Z", "2026-12-22"));
@@ -242,8 +257,13 @@ await group("tokens today before the first sync of the day", async () => {
   }
   for (const lean of [404, old]) {
     p = await load(lean, full("2026-12-23T17:00:00Z", "2026-12-23"));
-    check(meta(p, "Gnosis", "tokens today") === "1.5k as of 11:00", "a full file stamped today stands in for a missing or old one-day copy");
+    check(meta(p, "Gnosis", "tokens today") === "44.5k as of 11:00", "a full file stamped today stands in for a missing or old one-day copy, all four counts summed (" + meta(p, "Gnosis", "tokens today") + ")");
   }
+  const older = { input: 1000, output: 500 };
+  p = await load({ day: "2026-12-23", projects: { Gnosis: older } }, 404);
+  check(meta(p, "Gnosis", "tokens today") === "1.5k", "a one-day copy with no cache counts still sums");
+  p = await load(404, full("2026-12-23T17:00:00Z", "2026-12-23", older));
+  check(meta(p, "Gnosis", "tokens today") === "1.5k as of 11:00", "so does a full file with none");
 });
 
 await group("tokens today carry the time of the count", async () => {
@@ -252,12 +272,12 @@ await group("tokens today carry the time of the count", async () => {
   // The clock stands at noon Central on the 23rd.
   for (const [at, time] of [["2026-12-23T14:38:00Z", "08:38"], ["2026-12-23T06:05:00Z", "00:05"]]) {
     const tk = line(await load(at));
-    check(tk.byClass("v")[0].textContent === "1.5k" && tk.textContent === "tokens today1.5k as of " + time, "a one-day file of " + time + " says so after the figure (" + tk.textContent + ")");
+    check(tk.byClass("v")[0].textContent === "44.5k" && tk.textContent === "tokens today44.5k as of " + time, "a one-day file of " + time + " says so after the figure (" + tk.textContent + ")");
     check(tk.attrs.title === "tokens burned on this project today, counted up to " + time + " Central time", "the tooltip says how far the count runs (" + tk.attrs.title + ")");
   }
   for (const bad of [undefined, null, "not a date", "2026-12-22T14:38:00Z"]) {
     const tk = line(await load(bad));
-    check(tk.textContent === "tokens today1.5k" && tk.attrs.title === "tokens burned on this project today", "a one-day file stamped " + bad + " prints the figure with no time (" + tk.textContent + ")");
+    check(tk.textContent === "tokens today44.5k" && tk.attrs.title === "tokens burned on this project today", "a one-day file stamped " + bad + " prints the figure with no time (" + tk.textContent + ")");
   }
 });
 

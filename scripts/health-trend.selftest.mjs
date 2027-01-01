@@ -5,8 +5,8 @@
 // Copies the script into a temp tree with one status card. A damaged health-trend.json once read
 // as an empty series, and the run then wrote a single day over ninety. A finding's age is pinned
 // too: it once read one day too high on a row written after noon. A card that could not be read once
-// dropped its project from the day's row without a word. The actions of every workflow are held to
-// a pinned commit at the end.
+// dropped its project from the day's row without a word. Only a project the registry gives a public
+// card gets an entry. The actions of every workflow are held to a pinned commit at the end.
 
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, copyFileSync, rmSync, existsSync, chmodSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -25,6 +25,12 @@ const ok = (cond, what, detail) => {
 const row = (d) => ({ d, projects: { Alpha: { health: 80 } } });
 const SERIES = JSON.stringify({ generatedAt: "2026-01-02T00:00:00Z", days: 2, rows: [row("2026-01-01"), row("2026-01-02")] }, null, 2) + "\n";
 
+// Which projects have a public card. The script takes an entry from no other card.
+const registry = (tree, ...projects) => {
+  mkdirSync(join(tree, "data"), { recursive: true });
+  writeFileSync(join(tree, "data/projects.json"), JSON.stringify({ projects }));
+};
+
 // seed: the text of health-trend.json before the run, or null for no file.
 const trend = (seed, ...args) => {
   const tree = mkdtempSync(join(tmpdir(), "yae-health-trend-"));
@@ -32,6 +38,7 @@ const trend = (seed, ...args) => {
     for (const d of ["scripts", "status/data", "dashboard/data"]) mkdirSync(join(tree, d), { recursive: true });
     copyFileSync(join(HERE, "health-trend.py"), join(tree, "scripts", "health-trend.py"));
     writeFileSync(join(tree, "status/data/Alpha.json"), JSON.stringify({ barRaise: { health: 81, openFindings: [] } }));
+    registry(tree, { id: "Alpha" });
     const out = join(tree, "dashboard/data/health-trend.json");
     if (seed !== null) writeFileSync(out, seed);
     const run = spawnSync("python", [join(tree, "scripts", "health-trend.py"), ...args], { encoding: "utf8" });
@@ -77,10 +84,19 @@ for (const [what, seed] of [
     writeFileSync(out, JSON.stringify({ rows: [{ d: "2026-01-01", projects: { Alpha: { health: 10 }, Beta: { health: 20 }, Gamma: { health: 30 } } }] }));
     card("Alpha", 81);
     card("Beta", 62);
-    card("Architecture", 43); // private, so the series must leave it out
+    // Architecture is listed as public here by mistake, and the script's own list must still hold it back.
+    registry(tree, { id: "Alpha" }, { id: "Beta" }, { id: "Gamma" }, { id: "Architecture" }, { id: "Lantern", usageOnly: true });
+    card("Architecture", 43);
+    card("Lantern", 44);
+    card("Stray", 45);
     const good = run();
     ok(good.status === 0 && good.last.projects.Beta.health === 62, "two good cards write two entries and exit clean", `exit ${good.status}: ${good.out}`);
     ok(!("Architecture" in good.last.projects), "a private project's card gets no entry", JSON.stringify(good.last));
+    ok(!("Lantern" in good.last.projects), "a card for a project that reports usage only gets no entry", JSON.stringify(good.last));
+    ok(!("Stray" in good.last.projects), "a card for a name the registry does not hold gets no entry", JSON.stringify(good.last));
+    writeFileSync(join(tree, "status/data/Lantern.json"), "{");
+    const quiet = run();
+    ok(quiet.status === 0, "a damaged card that gets no entry does not fail the run", `exit ${quiet.status}: ${quiet.out}`);
 
     card("Alpha", 82);
     for (const [what, text] of [["cut", '{"barRaise": {"hea'], ["bare-list", "[]"]]) {
@@ -90,6 +106,17 @@ for (const [what, seed] of [
       ok(bad.last.projects.Alpha.health === 82 && bad.rows.length === 2, `the good card beside a ${what} one is still saved`, bad.out);
       ok(bad.status === 1 && /Beta\.json could not be read/.test(bad.out) && !/Alpha/.test(bad.out), `the run fails and names the ${what} card alone`, `exit ${bad.status}: ${bad.out}`);
     }
+
+    // With no registry nothing says which cards are public.
+    const held = readFileSync(out, "utf8");
+    for (const [what, text] of [["missing", null], ["cut", '{ "projects": ['], ["blank", "{}"]]) {
+      if (text === null) rmSync(join(tree, "data/projects.json"));
+      else writeFileSync(join(tree, "data/projects.json"), text);
+      const r = run();
+      ok(r.status === 1 && /data\/projects\.json could not be read/.test(r.out) && readFileSync(out, "utf8") === held,
+        `a ${what} registry stops the run and the series is left as it was`, `exit ${r.status}: ${r.out}`);
+    }
+    registry(tree, { id: "Alpha" }, { id: "Beta" }, { id: "Gamma" });
 
     // Gamma has an entry on an older day only, and that number must not be dated today.
     writeFileSync(join(tree, "status/data/Gamma.json"), "");
@@ -119,7 +146,7 @@ print(now.date(), *[(now.date() - timedelta(days=n)) for n in (1, 2)], now.repla
   const at = (seconds) => `@${Math.floor(Date.parse(midnight) / 1000) + seconds} +0000`;
 
   // cards: [seconds from the start of today, the cards as they stood]. deepen: run the workflow's fetch.
-  const settle = (cards, deepen, stored) => {
+  const settle = (cards, deepen, stored, ...args) => {
     const dir = mkdtempSync(join(tmpdir(), "yae-health-day-"));
     try {
       const git = (cwd, args, when) => {
@@ -132,6 +159,7 @@ print(now.date(), *[(now.date() - timedelta(days=n)) for n in (1, 2)], now.repla
       for (const d of ["scripts", "status/data", "dashboard/data"]) mkdirSync(join(main, d), { recursive: true });
       copyFileSync(join(HERE, "health-trend.py"), join(main, "scripts", "health-trend.py"));
       writeFileSync(join(main, "dashboard/data/health-trend.json"), JSON.stringify({ rows: stored }));
+      registry(main, { id: "Alpha" }, { id: "Beta" }, { id: "Lantern", usageOnly: true });
       git(main, ["init", "-q", "-b", "main"]);
       for (const [when, state] of cards) {
         for (const [id, text] of Object.entries(state)) writeFileSync(join(main, "status/data", id + ".json"), text);
@@ -140,7 +168,7 @@ print(now.date(), *[(now.date() - timedelta(days=n)) for n in (1, 2)], now.repla
       }
       git(dir, ["clone", "-q", "--depth", "1", "file://" + (process.platform === "win32" ? "/" : "") + main.replace(/\\/g, "/"), runner]);
       if (deepen) git(runner, fetch.match(/(?:[^\s"]|"[^"]*")+/g).map((a) => a.replaceAll('"', "")));
-      const run = spawnSync("python", [join(runner, "scripts", "health-trend.py")], { env, encoding: "utf8" });
+      const run = spawnSync("python", [join(runner, "scripts", "health-trend.py"), ...args], { env, encoding: "utf8" });
       const rows = JSON.parse(readFileSync(join(runner, "dashboard/data/health-trend.json"), "utf8")).rows;
       return { status: run.status, out: (run.stdout + run.stderr).trim(), day: (d) => (rows.find((r) => r.d === d) || {}).projects, count: rows.length };
     } finally {
@@ -162,6 +190,17 @@ print(now.date(), *[(now.date() - timedelta(days=n)) for n in (1, 2)], now.repla
   ok((late.day(yesterday).Beta || {}).health === 25 && /Beta\.json could not be read/.test(late.out), "a card that was damaged at the end of yesterday keeps the stored entry", told(late));
   ok(!("Architecture" in late.day(yesterday)), "a private project's card gets no entry in yesterday's row", told(late));
   ok(late.day(today).Alpha.health === 40 && late.day(before).Alpha.health === 10 && late.count === 3, "today's row reads today's card, and an older day is left alone", late.out);
+
+  // A stray card had already put two names into yesterday's stored row, and it stood past midnight.
+  const strays = { Lantern: health(50), Stray: health(51) };
+  const wrote = { d: yesterday, projects: { ...stored[1].projects, Lantern: { health: 50 }, Stray: { health: 51 } } };
+  const slipped = settle([[-20 * HOUR, strays], ...cards], true, [stored[0], wrote]);
+  ok(slipped.status === 0 && slipped.day(yesterday).Alpha.health === 30 && Object.keys(slipped.day(yesterday)).join() === "Alpha,Beta",
+    "yesterday's row loses a project the registry does not give a public card", told(slipped));
+  // An old day may hold a project that has since stopped, because its card was public then.
+  const filled = settle([[-20 * HOUR, strays], ...cards], true, [{ d: before, projects: { Alpha: { health: 10 }, Lantern: { health: 9 } } }], "--backfill");
+  ok(filled.status === 0 && (filled.day(yesterday).Lantern || {}).health === 50 && !("Stray" in filled.day(yesterday)),
+    "the backfill still rebuilds a project that now reports usage only", told(filled));
 
   const thin = settle(cards, false, stored);
   ok(thin.status === 0 && JSON.stringify(thin.day(yesterday)) === JSON.stringify(stored[1].projects) && thin.out.includes(yesterday + ": git holds no"),
@@ -199,6 +238,28 @@ print(json.dumps({
   ok(same(got.late, 7), "a first-seen time given in universal time counts from its Central date", said);
   ok(same(got.clock, 3), "the day the clocks go back adds nothing to the age", said);
   ok(got.ahead === 0 && got.none === null, "a finding dated ahead is zero days old, and no findings is no age", said);
+}
+
+// Every number in an entry comes from its own key of the card. The dashboard draws a number that is not there as zero.
+{
+  const probe = `
+import importlib.util, json, sys
+from datetime import datetime
+spec = importlib.util.spec_from_file_location("health_trend", sys.argv[1])
+ht = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(ht)
+card = {
+    "barRaise": {"health": 81, "actionsOpen": 3, "actionsClosed": 47, "openFindings": [{"firstSeen": "2026-12-06"}]},
+    "completion": {"pct": 92},
+    "itemsLeft": {"gates": 5},
+    "backlog": {"count": 14},
+    "audit": {"findings": {"critical": 100, "high": 200, "medium": 400, "low": 800}},
+}
+print(json.dumps(ht.entry(card, datetime(2026, 12, 17, 9, 0, 0, tzinfo=ht.CENTRAL))))
+`;
+  const run = spawnSync("python", ["-", join(HERE, "health-trend.py")], { encoding: "utf8", input: probe });
+  const want = { health: 81, open: 3, closed: 47, completion: 92, gates: 5, backlog: 14, oldestOpen: 11, audit: 1500 };
+  ok(run.status === 0 && run.stdout.trim() === JSON.stringify(want).replaceAll(":", ": ").replaceAll(",", ", "), "a full card gives all eight numbers, each from its own key", run.stdout + run.stderr);
 }
 
 // The workflow: a stopped health step lets the usage files go out, and the run still ends red.
@@ -300,6 +361,7 @@ print(json.dumps({
     try {
       for (const d of ["scripts", "dashboard/data"]) mkdirSync(join(dir, d), { recursive: true });
       for (const f of ["check-status-json.ps1", "git-guard.ps1"]) copyFileSync(join(HERE, f), join(dir, "scripts", f));
+      registry(dir, { id: "Alpha" }, { id: "Skylight", usageOnly: true });
       writeFileSync(join(dir, "dashboard/data/usage.json"), JSON.stringify({ generatedAt: "2026-12-01T00:00:00Z", projects }) + "\n");
       writeFileSync(join(dir, "dashboard/data/usage-today.json"), '{ "projects": {} }\n');
       writeFileSync(join(dir, "dashboard/data/health-trend.json"), SERIES.slice(0, 120));
@@ -391,6 +453,7 @@ print(json.dumps({
       for (const d of ["scripts", "status/data", "dashboard/data"]) mkdirSync(join(dir, d), { recursive: true });
       for (const f of ["check-status-json.ps1", "git-guard.ps1", "health-trend.py"]) copyFileSync(join(HERE, f), join(dir, "scripts", f));
       writeFileSync(join(dir, "status/data/Alpha.json"), JSON.stringify({ barRaise: { health: 81 } }));
+      registry(dir, { id: "Alpha" }, { id: "Skylight", usageOnly: true });
       writeFileSync(join(dir, FILES[0]), "old usage\n");
       writeFileSync(join(dir, FILES[1]), "old summary\n");
       writeFileSync(join(dir, FILES[2]), SERIES);

@@ -13,10 +13,14 @@
 //   the author and the readers never share a cookie, the link never writes over the author,
 //     the author wins whenever both are present, his notes stay his, and a chapter past a
 //     bounded span is the plain password form, the same for a chapter written or not
-//     (Kane, 2026-09-21 and 22)
-//   the author's layer, its script, its marks and his verdicts, reaches the author's session
-//     and no other: a reader's chapter page is the stored page byte for byte, and the layer's
-//     two paths answer a reader exactly as a path that was never there (Kane, 2026-10-06)
+//   the author-only paths reach the author's session and no other: a reader's chapter page is the
+//     stored page byte for byte, and those paths answer a reader exactly as a path that was never
+//     there
+//   a page nothing has been published for shows its store key to the author and to no reader
+//   a link reader who comes back after the session has run out keeps the slug they had
+//   the first write of a day to the author's notes or answers keeps a copy of what was there
+//   signing out clears each cookie on the path it was set for
+//   the comments in this folder state what a rule is and no private fact behind it
 //   a page, script or marks read that fails answers 503 and never throws or reads as empty
 //   a write that fails answers 503 the same way, and changes nothing in the store
 //   a full store of ordinary notes fits in one post, and a note refused is named in the answer
@@ -142,6 +146,22 @@ const ari = await signIn("ari-reader-phrase");
 const ariPrint = await get("/book-a/print", ari);
 is(ariPrint.status, 503, "a reader whose span has no print page gets the not-published page");
 is(ariPrint.body.includes("PRINT-FULL"), false, "with no fallback to the full book");
+{
+  // The missing key ends in the reader's span, and nothing else tells a reader that one exists.
+  const says = (r) => r.status + "|" + r.body.includes("This page is not ready yet. Try again later.")
+    + "|" + /cg:|45/.test(r.body);
+  is(says(ariPrint), "503|true|false", "and it names neither the store key nor the reader's span");
+  is(says(await get("/book-a/", ari)), "503|true|false", "the contents page says the same");
+  is(says(await get("/book-a/ch-29", ari)), "503|true|false", "and so does a chapter inside the span");
+  const author = await signIn("the-author-phrase");
+  const his = await get("/book-a/ch-77", author);
+  is(his.status + "|" + his.body.includes("<code>cg:ch-77</code>"), "503|true", "the author is still shown the key");
+  const table = store.get("cg:books");
+  store.delete("cg:books");
+  is(says(await get("/print", ari)), "503|true|false", "with no address table a reader is told no more");
+  is((await get("/ch-77", author)).body.includes("<code>cg:ch-77</code>"), true, "and the author no less");
+  store.set("cg:books", table);
+}
 
 console.log("the whole-book invitation");
 const whole = await signIn("whole-book-phrase");
@@ -159,12 +179,12 @@ is(past.body, (await get("/book-a/ch-31")).body, "the very form a stranger gets,
 is(past.body, (await get("/book-a/ch-999", link)).body,
    "and the same answer as a chapter that was never written, so nothing past the span can be counted");
 is(/30|past|more chapters|further/i.test(past.body), false, "it says nothing about any span or what lies past it");
-is((await get("/book-a/ch-92", link)).body.includes("CH-92"), false, "chapter ninety-two stays shut to the link");
+is((await get("/book-a/ch-92", link)).body.includes("CH-92"), false, "a later chapter stays shut to the link");
 is((await get("/book-a/print", link)).body.includes("FULL"), false, "the link never gets the full print page");
 
-// Kane, 2026-09-21: opening his own share link replaced his session with the link's, and he could
-// not read past chapter thirty. Everything below holds that shut for good: the author and the
-// readers never share a cookie, and the author wins whenever both are present.
+// Opening the share link once replaced the author's session with the link's, and bounded him.
+// Everything below holds that shut for good: the author and the readers never share a cookie, and
+// the author wins whenever both are present.
 console.log("the author and the readers never share a cookie");
 const setCookies = (r) => (r.headers.getSetCookie ? r.headers.getSetCookie() : [r.headers.get("set-cookie")])
   .filter(Boolean);
@@ -184,7 +204,7 @@ is(reopen.status, 303, "the link still redirects him to the contents page");
 is(setCookies(reopen).length, 0, "and sets no cookie at all over his session");
 const both = author + "; " + link;
 is((await get("/book-a/ch-31", both)).body, "CH-31", "with both cookies he reads chapter thirty-one");
-is((await get("/book-a/ch-92", both)).body, "CH-92", "and chapter ninety-two");
+is((await get("/book-a/ch-92", both)).body, "CH-92", "and a later one");
 is((await get("/book-a/", both)).body, "INDEX-FULL", "and his own contents page, not the link's");
 is((await get("/book-a/print", both)).body, "PRINT-FULL", "and the whole book to print");
 is((await get("/book-a/ch-92", link + "; " + author)).body, "CH-92", "whichever order the browser sends them in");
@@ -217,9 +237,8 @@ await worker.fetch(new Request(BASE + "/api/notes", {
 is(store.get("cg:notes").includes("written with both"), true, "a note he writes lands in his own store");
 is(store.get("cg:review:link").includes("written with both"), false, "and never in the link's");
 
-// 2026-10-07: thirty-six notes were moved to their chapters' new numbers after a renumber, and
-// within the hour one stale tab had put them back. The tab had taken the store's later stamp
-// and kept its own chapter, so its copy tied with the store's, and the incoming copy won a tie.
+// A tab that has taken the store's later stamp and kept its own old chapter number ties with the
+// store's copy, and the incoming copy once won a tie, which put a moved note back.
 console.log("a moved note stays moved");
 const postNotes = (notes) => worker.fetch(new Request(BASE + "/api/notes", {
   method: "POST", headers: { cookie: author }, body: JSON.stringify(notes),
@@ -271,6 +290,17 @@ is((await get("/book-a/ch-45", link)).body.includes("Access password"), true, "a
 const out = await worker.fetch(new Request(BASE + "/logout", { headers: { cookie: both } }), env);
 const cleared = setCookies(out).map(nameOf).sort().join(",");
 is(cleared, "cg_coiled,cg_coiled_r", "signing out clears both sessions");
+{
+  // A browser drops a cookie only when the name and the path are the ones it was set under.
+  const pathOf = (c) => (c.match(/;\s*Path=([^;]*)/) || [])[1];
+  for (const set of [setCookies(authorIssue)[0], setCookies(open)[0]]) {
+    const gone = setCookies(out).find((c) => nameOf(c) === nameOf(set)) || "";
+    is(pathOf(gone), "/coiledguardian", nameOf(set) + " is cleared on the gate's own path");
+    is(pathOf(gone), pathOf(set), "which is the path it was set for");
+    is(gone.split(";")[0], nameOf(set) + "=", "with an empty value");
+    is(/;\s*Max-Age=0(;|$)/.test(gone), true, "that ends at once");
+  }
+}
 
 console.log("a reader credential never opens more than its span");
 // Signed over a past expiry, so the clock refuses it and not the signature.
@@ -282,8 +312,8 @@ const forged = link.replace(/\.r:link\./, ".reader.");
 is((await get("/book-a/ch-31", forged)).body.includes("CH-31"), false,
    "a reader cookie edited to claim the author is refused");
 
-// Kane, 2026-09-22: every link reader once wrote to one shared key, and his own phone, sitting
-// on the link, posted his whole store of notes into it. Each browser now has a key of its own, and
+// Every link reader once wrote to one shared key, and a phone of the author's, sitting on the
+// link, posted his whole store of notes into it. Each browser now has a key of its own, and
 // no reader store ever holds or shows an id the author's store carries.
 console.log("every link reader is on their own, and never sees the author's notes");
 const roleOf = (c) => c.split("=")[1].split(".")[1];
@@ -303,6 +333,38 @@ await worker.fetch(new Request(BASE + "/api/notes", {
   body: JSON.stringify([{ id: "k1", text: "the author's note, from a phone on the link" },
                         { id: "ra2", text: "reader a again" }]),
 }), env);
+{
+  // The same browser after its thirty days: the clock moves and the cookie it holds does not.
+  const realNow = Date.now;
+  const realTimeout = globalThis.setTimeout;
+  const openWith = async (cookie, token = TOKEN) => setCookies(await worker.fetch(
+    new Request(BASE + "/r/" + token, { headers: { cookie } }), env));
+  Date.now = () => realNow() + 31 * 86400000;
+  globalThis.setTimeout = (f) => realTimeout(f, 0);
+  try {
+    is((await get("/book-a/ch-1", ra)).body.includes("Access password"), true, "after thirty days the cookie opens no page");
+    is((await get("/api/notes", ra)).body.includes("reader a's note"), false, "and no notes");
+    const back = await openWith(ra);
+    is(back.length === 1 && roleOf(back[0].split(";")[0]), roleOf(ra), "the link gives that browser back the slug it had");
+    const renewed = back.length ? back[0].split(";")[0] : "";
+    is((await get("/book-a/ch-1", renewed)).body, "CH-1", "under a session that opens pages again");
+    is((await get("/api/notes", renewed)).body.includes("reader a's note"), true, "and the notes it left");
+    is(setCookies(await raw("/book-a/ch-1", ra)).length, 0, "nothing but the link renews it");
+    is((await openWith(ra, "x".repeat(24))).length, 0, "and a wrong token does not");
+    const [n, v] = ra.split("=");
+    const [exp, role, sig] = v.split(".");
+    const edited = (sig[0] === "A" ? "B" : "A") + sig.slice(1);
+    const given = async (cookie) => { const c = await openWith(cookie); return c.length === 1 ? roleOf(c[0].split(";")[0]) : "none"; };
+    const ofItsOwn = (got) => /^r:link-[a-z0-9]{10}$/.test(got) && got !== role;
+    is(ofItsOwn(await given(`${n}=${exp}.${role}.${edited}`)), true, "a forged signature gets a new slug");
+    const other = await given(`${n}=${exp}.r:link-aaaaaaaaaa.${sig}`);
+    is(ofItsOwn(other) && other !== "r:link-aaaaaaaaaa", true, "and so does a slug typed over the signed one");
+    is(ofItsOwn(await given(nell)), true, "a lapsed phrase session gets the link's and keeps none of its own");
+  } finally {
+    Date.now = realNow;
+    globalThis.setTimeout = realTimeout;
+  }
+}
 const aKey = "cg:review:" + roleOf(ra).slice(2);
 is(store.get(aKey).includes("the author's note"), false, "an author's note posted on a reader session is dropped");
 is(store.get(aKey).includes("reader a again"), true, "while the reader's own note beside it lands");
@@ -317,33 +379,30 @@ is(await legacy.text(), "CH-1", "a session on the old shared slug still reads");
 is(/^cg_coiled_r=[0-9]+\.r:link-[a-z0-9]{10}\./.test(setCookies(legacy)[0] || ""), true,
    "and is reissued a slug of its own on that same request");
 
-// Book two, added 2026-09-23 under /two and at its own address since 2026-09-25. The author
-// reads it; nobody invited to a stretch of book one learns that it exists, and the answer they
-// get is the same password form a chapter past their span gives, so nothing under it can be
-// counted or told apart from an unwritten page, and it answers exactly as a book that is not
-// there at all.
-console.log("book two is the author's alone");
-is((await get("/book-b", author)).body, "TWO-INDEX", "the author gets book two's contents page");
+// A book other than the one readers are invited to. A session with no bound reads it, and a
+// bounded one gets the same password form a chapter past its span gives, so nothing under it can
+// be counted or told apart from a page that is not there at all.
+console.log("a book readers are not invited to");
+is((await get("/book-b", author)).body, "TWO-INDEX", "the author gets its contents page");
 is((await get("/book-b/", author)).body, "TWO-INDEX", "with or without the slash");
 is((await get("/book-b/ch-1", author)).body, "TWO-CH-1", "and its chapters");
 is((await get("/book-b/print", author)).body, "TWO-PRINT", "and its print edition");
 is((await get("/book-b/x", author)).status, 404, "a path under it that is not a page is nothing");
 is((await get("/book-bx", author)).status, 404, "and a path that only starts like it is nothing");
-is((await get("/book-b/ch-1", whole)).body, "TWO-CH-1", "the all-true invitation reads book two too");
+is((await get("/book-b/ch-1", whole)).body, "TWO-CH-1", "the all-true invitation reads it too");
 for (const [who, c] of [["a stranger", null], ["a bounded reader", nell], ["the link", link]]) {
   for (const p of ["/book-b", "/book-b/ch-1", "/book-b/print", "/two", "/two/ch-1", "/two/print", "/nothing"]) {
     const r = await get(p, c);
     is(r.status, 200, `${who} asking for ${p} gets the password form`);
-    is(r.body.includes("TWO"), false, `and no page of book two`);
+    is(r.body.includes("TWO"), false, `and no page of that book`);
     is(r.body, (await get("/book-a/ch-999", c)).body, `the same answer as a chapter never written`);
-    is(r.location, null, `and no redirect, so the address never names book two`);
+    is(r.location, null, `and no redirect, so the address never names a book`);
   }
 }
 
-// Kane, 2026-09-25: "it should be /coiledguardian/<title>". Every book moved to its own address,
-// and the addresses from before land where their page lives now: the bare prefix and book one's
-// old paths for anybody signed in, book two's old paths for the author and the all-true reader.
-console.log("the addresses before the retitle");
+// The addresses from before the table land where their page lives now, for anybody the page is
+// open to.
+console.log("the addresses before the table");
 const at = (p) => "/coiledguardian" + p;
 for (const [from, to] of [["/", "/book-a/"], ["", "/book-a/"], ["/print", "/book-a/print"],
                           ["/ch-92", "/book-a/ch-92"], ["/two", "/book-b/"], ["/two/", "/book-b/"],
@@ -363,25 +422,25 @@ const landing = await worker.fetch(new Request(BASE + "/login", {
   method: "POST", body: new URLSearchParams({ password: "the-author-phrase" }),
 }), env);
 is(landing.headers.get("location"), at("/"), "signing in lands on the bare prefix");
-is((await get("/", author)).location, at("/book-a/"), "which is book one's contents page");
+is((await get("/", author)).location, at("/book-a/"), "which is the home book's contents page");
 is((await worker.fetch(new Request(BASE + "/r/" + TOKEN), env)).headers.get("location"), at("/"),
    "and so does the share link");
 is((await get("/", null)).body.includes("Access password"), true, "a stranger at the bare prefix gets the password form");
 is((await get("/", null)).location, null, "and no redirect naming a book");
 
-// The table is the publish step's, so a retitle is a table change and nothing here. What the
-// table can never do is decide who reads what: a bounded reader stays on book one whatever it
-// says, and an entry the gate cannot use is dropped.
+// The table is the publish step's, so a new address is a table change and nothing here. What the
+// table can never do is decide who reads what: a bounded reader stays on the book they were
+// invited to whatever it says, and an entry the gate cannot use is dropped.
 console.log("the address table");
 const table = store.get("cg:books");
 const retable = (o) => store.set("cg:books", JSON.stringify(o));
 retable({ home: "book-a", books: [{ slug: "book-a", keys: "cg:" }, { slug: "book-c", keys: "cg:two:" }] });
-is((await get("/book-c/ch-1", author)).body, "TWO-CH-1", "a retitled book answers at its new address");
+is((await get("/book-c/ch-1", author)).body, "TWO-CH-1", "a book answers at its new address");
 is((await get("/book-b/ch-1", author)).status, 404, "and its old slug is nothing");
 is((await get("/two/ch-1", author)).location, at("/book-c/ch-1"), "while /two follows it to the new one");
 retable({ home: "book-b", books: [{ slug: "book-a", keys: "cg:" }, { slug: "book-b", keys: "cg:two:", spans: true }] });
 is((await get("/", author)).location, at("/book-b/"), "the author lands wherever the table calls home");
-is((await get("/", nell)).location, at("/book-a/"), "a bounded reader lands on book one whatever it calls home");
+is((await get("/", nell)).location, at("/book-a/"), "a bounded reader lands on their own book whatever it calls home");
 is((await get("/book-b/ch-1", nell)).body.includes("TWO"), false, "and no table entry opens another book to a reader");
 retable({ home: "book-a", books: [{ slug: "book-a", keys: "cg:" }, { slug: "login", keys: "cg:two:" },
   { slug: "notes", keys: "cg:" }, { slug: "rv", keys: "cg:review:" }, { slug: "ext", keys: "gd:" },
@@ -391,16 +450,16 @@ is((await get("/rv/", author)).status, 404, "an entry pointing at the reader sto
 is((await get("/ext/", author)).status, 404, "as is one pointing outside the book's keys");
 is((await get("/ch-9", author)).location, at("/book-a/ch-9"), "and a chapter-shaped slug never shadows a chapter");
 // Before the first publish that writes a table, the gate serves the addresses it served before
-// the retitle, with their old bounds, so a deploy ahead of the publish breaks nothing.
+// there was one, with the same bounds, so a deploy ahead of the publish breaks nothing.
 store.delete("cg:books");
-is((await get("/", author)).body, "INDEX-FULL", "with no table the bare prefix is book one's contents page again");
-is((await get("/ch-92", author)).body, "CH-92", "book one's chapters answer at their old address");
-is((await get("/two/ch-1", author)).body, "TWO-CH-1", "and book two's under /two");
+is((await get("/", author)).body, "INDEX-FULL", "with no table the bare prefix is a contents page again");
+is((await get("/ch-92", author)).body, "CH-92", "chapters answer at their old address");
+is((await get("/two/ch-1", author)).body, "TWO-CH-1", "and so do the ones under /two");
 is((await get("/book-a/ch-1", author)).status, 404, "while an address from the table is nothing yet");
 is((await get("/", nell)).body, "INDEX-R30", "a bounded reader keeps their span's contents page");
 is((await get("/ch-31", nell)).body.includes("CH-31"), false, "and their bound");
 is((await get("/two/ch-1", link)).body, (await get("/ch-999", link)).body,
-   "and book two is the same password form to the link as a chapter never written");
+   "which are the same password form to the link as a chapter never written");
 is((await get("/two", link)).body.includes("TWO"), false, "with no page of it");
 store.set("cg:books", table);
 
@@ -691,9 +750,9 @@ console.log("a full store of ordinary notes fits in one post");
   is(store.get("cg:notes") === kept, true, "and changes nothing");
 }
 
-// Kane, 2026-10-06: "never shown to beta readers". The author's layer is a script, a small array
-// of marks beside each chapter, and his verdicts on them. All three are his session's alone.
-console.log("the author's layer is the author's alone");
+// The author-only paths: a script, a small array of records beside a chapter, and what is posted
+// back about them.
+console.log("the author-only paths open to the author alone");
 const PAGE = "<html><body><p>CH-2 TEXT</p></body></html>";
 const TAG = '<script src="/coiledguardian/api/author.js"></script>';
 store.set("cg:ch-2", PAGE);
@@ -703,18 +762,18 @@ store.set("cg:marks-ch-2", JSON.stringify([{ id: "one:2:abc123", t: "MARK-ONE" }
 store.set("cg:two:marks-ch-2", JSON.stringify([{ id: "two:2:def456", t: "MARK-TWO" }]));
 store.delete("cg:verdicts");
 is((await get("/book-a/ch-2", author)).body, PAGE.replace("</body>", TAG + "</body>"),
-   "the author's chapter page carries his layer's script tag, just inside the end of the body");
+   "the author's chapter page carries the script tag, just inside the end of the body");
 is((await get("/book-b/ch-2", author)).body.includes(TAG), true, "in every book");
 is((await get("/book-a/ch-1", author)).body, "CH-1", "a page with no body end is served as stored");
 is((await get("/book-a/", author)).body, "INDEX-FULL", "the contents page never carries the tag");
 is((await get("/book-a/print", author)).body, "PRINT-FULL", "nor does the print page");
 const layer = await raw("/api/author.js", author);
-is(await layer.text(), "AUTHOR-LAYER-SCRIPT", "the author is served the layer's script");
+is(await layer.text(), "AUTHOR-LAYER-SCRIPT", "the author is served the script");
 is((layer.headers.get("content-type") || "").startsWith("text/javascript"), true, "as a script");
 is((layer.headers.get("cache-control") || "").includes("no-store"), true, "never cached");
 const mine = JSON.parse((await get("/api/marks?b=one&c=2", author)).body);
 is(mine.marks.length === 1 && mine.marks[0].t, "MARK-ONE", "the author reads a chapter's marks");
-is(JSON.parse((await get("/api/marks?b=two&c=2", author)).body).marks[0].t, "MARK-TWO", "in a later book too");
+is(JSON.parse((await get("/api/marks?b=two&c=2", author)).body).marks[0].t, "MARK-TWO", "under another book's keys too");
 is(JSON.parse((await get("/api/marks?b=one&c=9", author)).body).marks.length, 0, "a chapter with none is an empty list");
 for (const bad of ["?b=review&c=2", "?b=one&c=0", "?b=one&c=x", "?b=ONE&c=2", "?b=one%3Amarks&c=2", "?c=2", ""]) {
   is((await get("/api/marks" + bad, author)).status, 400, `a malformed ask (${bad || "no query"}) is refused`);
@@ -729,7 +788,7 @@ for (const [who, c] of [["a stranger", null], ["a bounded reader", nell], ["the 
   for (const p of ["/api/author.js", "/api/marks?b=one&c=2", "/api/marks"]) {
     const r = await get(p, c);
     is(r.body, (await get("/book-a/ch-999", c)).body, `${who} asking for ${p} gets the answer an unknown path gets`);
-    is(/AUTHOR-LAYER|MARK-ONE|MARK-TWO/.test(r.body), false, "and nothing of the layer");
+    is(/AUTHOR-LAYER|MARK-ONE|MARK-TWO/.test(r.body), false, "and nothing behind it");
   }
   const sent = await raw("/api/marks", c, {
     method: "POST", body: JSON.stringify({ verdicts: { "one:2:abc123": { v: "agree", at: "2026-10-06T10:00:00Z" } } }),
@@ -741,10 +800,10 @@ is((await get("/book-a/ch-2", whole)).body, PAGE, "the all-true reader gets the 
 for (const p of ["/api/author.js", "/api/marks?b=one&c=2"]) {
   const r = await get(p, whole);
   is(r.status, 404, `the all-true reader asking for ${p} gets a plain 404`);
-  is(/AUTHOR-LAYER|MARK-ONE/.test(r.body), false, "and nothing of the layer");
+  is(/AUTHOR-LAYER|MARK-ONE/.test(r.body), false, "and nothing behind it");
 }
 is((await raw("/api/marks", whole, { method: "POST", body: "{}" })).status, 405, "and cannot write to it");
-is((await get("/book-a/ch-2", both)).body.includes(TAG), true, "with both cookies he is the author, and gets his layer");
+is((await get("/book-a/ch-2", both)).body.includes(TAG), true, "with both cookies he is the author, and gets the tag");
 is((await get("/api/author.js", both)).body, "AUTHOR-LAYER-SCRIPT", "script and all");
 
 console.log("his verdicts");
@@ -776,6 +835,95 @@ is((await raw("/api/marks", author, { method: "POST", body: "[]" })).status, 400
 is((await raw("/api/marks", author, { method: "POST", body: "x".repeat(70000) })).status, 413, "as is one too large");
 is((await raw("/api/marks", author, { method: "PUT" })).status, 405, "and any other method");
 is(JSON.parse(store.get("cg:notes")).notes.length, 4000, "the notes store is untouched by any of it");
+
+console.log("a dated copy of the author's notes and answers");
+{
+  const realPut = env.GATED_DOCS.put;
+  const realNow = Date.now;
+  const realError = console.error;
+  const kept = new Map(store);
+  // Days of their own, past any the cases above have written on.
+  const start = Math.ceil(realNow() / 86400000) * 86400000 + 10 * 86400000;
+  let now = start;
+  const day = () => new Date(now).toISOString().slice(0, 10);
+  const wrote = [], logged = [];
+  let copyFails = false;
+  Date.now = () => now;
+  console.error = (m) => logged.push(String(m));
+  env.GATED_DOCS.put = async (k, v, o) => {
+    if (copyFails && k.startsWith("cg:copy:")) throw new Error("copy refused");
+    wrote.push([k, o]);
+    return realPut(k, v, o);
+  };
+  const copies = () => wrote.filter(([k]) => k.startsWith("cg:copy:"));
+  try {
+    const his = await signIn("the-author-phrase");
+    const put = (path, body, cookie = his) => raw(path, cookie, { method: "POST", body: JSON.stringify(body) });
+    const note = (id) => [{ id, at: "2026-12-02T10:00:00Z", ch: 1, text: "t" }];
+    const mark = (v, at) => ({ verdicts: { "one:2:abc123": { v, at } } });
+    for (const [name, path, first, second] of [
+      ["notes", "/api/notes", note("c-1"), note("c-2")],
+      ["verdicts", "/api/marks", mark("agree", "2026-12-02T10:00:00Z"), mark("deny", "2026-12-02T11:00:00Z")]]) {
+      const key = "cg:" + name, copy = "cg:copy:" + name + ":" + day();
+      const was = JSON.stringify(name === "notes" ? { v: 3, notes: note("c-0") }
+        : { v: 3, verdicts: { "one:9:abcdef": { v: "agree", at: "2026-12-01T10:00:00Z" } } });
+      store.set(key, was);
+      wrote.length = 0;
+      await put(path, first);
+      await put(path, second);
+      is(JSON.parse(store.get(key)).v, 5, name + ": two posts in a day are two writes");
+      is(copies().length + "|" + store.get(copy), "1|" + was, "and one copy, holding the value from before the first");
+      is(copies().length && copies()[0][1] && copies()[0][1].expirationTtl, 30 * 86400, "which goes after thirty days");
+    }
+    now += 86400000;
+    const held = store.get("cg:notes");
+    await put("/api/notes", note("c-3"));
+    is(store.get("cg:copy:notes:" + day()), held, "the next day keeps a copy of its own");
+
+    // Another running copy of the Worker got there first, so the copy in the store stands.
+    now += 86400000;
+    store.set("cg:copy:notes:" + day(), "from another copy");
+    await put("/api/notes", note("c-4"));
+    is(store.get("cg:copy:notes:" + day()), "from another copy", "a copy already there is never written over");
+
+    now += 86400000;
+    wrote.length = 0;
+    await put("/api/notes", note("c-4"));
+    is(wrote.length, 0, "a post that changes nothing copies nothing");
+    store.delete("cg:notes");
+    await put("/api/notes", note("c-5"));
+    is(copies().length + "|" + store.has("cg:notes"), "0|true", "nor does the first write to an empty store");
+
+    now += 86400000;
+    await put("/api/notes", note("r-1"), await signIn("nell-reader-phrase"));
+    is(wrote.some(([k]) => k === "cg:review:nell") + "|" + copies().length, "true|0", "a reader's store is written and never copied");
+
+    copyFails = true;
+    logged.length = 0;
+    const r = await put("/api/notes", note("c-6")).catch(() => null);
+    is(r && r.status + "|" + (await r.json()).ok, "200|true", "a copy that fails still lets the post answer ok");
+    is(JSON.parse(store.get("cg:notes")).notes.some((n) => n.id === "c-6"), true, "with the note stored");
+    is(logged.some((m) => m.includes("cg:copy:notes:") && m.includes("copy refused")), true, "and a log line names the copy");
+    copyFails = false;
+    await put("/api/notes", note("c-7"));
+    is(copies().length, 1, "and the next write that day makes the copy");
+    // A read can go on answering "absent" for a while after the key is written.
+    const realGet = env.GATED_DOCS.get;
+    env.GATED_DOCS.get = async (k) => (k.startsWith("cg:copy:") ? null : realGet(k));
+    try { await put("/api/notes", note("c-8")); } finally { env.GATED_DOCS.get = realGet; }
+    is(copies().length, 1, "which a late read of it does not write again");
+
+    for (const p of ["/cg:copy:notes:" + day(), "/copy/notes", "/copy", "/book-a/copy:notes:" + day()]) {
+      is((await get(p, his)).body.includes("c-6"), false, p + " serves no copy");
+    }
+  } finally {
+    Date.now = realNow;
+    console.error = realError;
+    env.GATED_DOCS.put = realPut;
+    store.clear();
+    for (const [k, v] of kept) store.set(k, v);
+  }
+}
 
 console.log("a store that cannot be read, or holds something unreadable");
 {
@@ -949,6 +1097,40 @@ console.log("the deploy script runs every self-test beside this one");
   const script = readFileSync(new URL("../deploy.ps1", import.meta.url), "utf8");
   for (const f of readdirSync(new URL(".", import.meta.url)).filter((n) => n.endsWith(".selftest.mjs"))) {
     is(script.includes("& node src/" + f + "\n"), true, f + " is run before a deploy");
+  }
+}
+
+console.log("the comments carry no private fact");
+{
+  // This repository is public, so a comment states a rule and not the story behind it. The patterns
+  // are general on purpose: naming what was once written here would write it here again. Each
+  // comment is read as a whole, because a fact and its date can stand on different lines.
+  const kin = new RegExp("\\b(?:" + ["mother", "mom", "mum", "father", "dad", "parents?", "grand[a-z]+", "sisters?",
+    "brothers?", "wife", "husband", "sons?", "daughters?", "aunts?", "uncles?", "cousins?"].join("|") + ")\\b", "i");
+  const numbered = /\b(?:book (?:one|two|three|four|five|six|seven|[0-9]+)|(?:first|second|third|fourth|next|later) book)\b/i;
+  const dated = /\b20[0-9]{2}-[0-9]{2}-[0-9]{2}\b/;
+  const commentsOf = (text, mark) => {
+    const blocks = [];
+    let open = false;
+    for (const line of text.split(/\r?\n/)) {
+      const own = line.match(mark === "#" ? /^\s*#\s?(.*)/ : /^\s*(?:\/\/|\/?\*+\/?)\s?(.*)/);
+      const after = own ? null : line.match(mark === "#" ? /\s#\s(.*)/ : /\s\/\/\s(.*)/);
+      if (own && open) blocks[blocks.length - 1] += " " + own[1];
+      else if (own || after) blocks.push((own || after)[1]);
+      open = !!(own || after);
+    }
+    return blocks;
+  };
+  const faults = (text, mark) => commentsOf(text, mark).filter((b) => kin.test(b) || (numbered.test(b) && dated.test(b)));
+  is(faults("// a link his\n// cousin opened\ncode();", "//").length, 1, "a relation in a comment is caught");
+  is(faults(["x(); ", " book three\n", " opened 2020-01-02"].join("//"), "//").length, 1, "as is a numbered book beside a date, across lines");
+  is(faults("# book three\n$x = 1\n# 2020-01-02", "#").length, 0, "two comments with code between them are two");
+  const here = new URL(".", import.meta.url);
+  const sources = readdirSync(here).filter((n) => /\.m?js$/.test(n)).map((n) => [n, new URL(n, here), "//"]);
+  for (const [name, url, mark] of [...sources, ["deploy.ps1", new URL("../deploy.ps1", here), "#"]]) {
+    const text = readFileSync(url, "utf8");
+    is(commentsOf(text, mark).length > 0, true, name + " has comments to read");
+    is(faults(text, mark).length, 0, "and none names a relation, or a numbered book beside a date");
   }
 }
 

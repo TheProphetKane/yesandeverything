@@ -12,7 +12,7 @@
 //   a cookie stops working when its link is dropped or its reader is taken out of the secret
 
 import { roleFor, reviewerOf, reviewerThrough, issueCookie, sessionRole,
-         shareLink, matchesShare, LINK_SLUG, isLinkSlug, newLinkRole } from "./auth.js";
+         shareLink, matchesShare, LINK_SLUG, LINK_TTL, isLinkSlug, newLinkRole } from "./auth.js";
 
 const BOOK = { prefix: "/coiledguardian", key: "coiled-guardian", cookie: "coiled",
                title: "The Coiled Guardian", viewerSecret: "COILED_PASSWORD" };
@@ -75,7 +75,7 @@ is(await sessionRole(reqWith(`${name}=${exp}.r:ari-b.${sig}`), BOOK, env), null,
    "a reviewer cannot become another reviewer either");
 is(await sessionRole(reqWith(`${name}=${exp}.r:nell.${sig}`), { ...BOOK, key: "other-book" }, env),
    null, "a cookie for this book is not a cookie for another");
-is(await sessionRole(reqWith(`${name}=1.r:nell.${sig}`), BOOK, env), null,
+is(await sessionRole(reqWith(`${name}=${Number(exp) + 1000}.r:nell.${sig}`), BOOK, env), null,
    "a cookie with its expiry edited is refused");
 const lapsed = (await issueCookie(BOOK, "r:nell", env, -60000)).split(";")[0];
 is(await sessionRole(reqWith(lapsed), BOOK, env), null, "an expired cookie is refused");
@@ -84,6 +84,17 @@ is(/;\s*SameSite=Lax(;|$)/.test(await issueCookie(BOOK, "r:link", env)), true,
    "the session cookie is SameSite=Lax, so a link tapped in a message app arrives signed in");
 is(/;\s*SameSite=Strict/.test(await issueCookie(BOOK, "reader", env)), false,
    "and never Strict, which a phone withholds on the redirect after the share link");
+
+{
+  // The cookie outlives the session for a link reader alone, and the signed expiry is unmoved.
+  const age = (c) => Number((c.match(/;\s*Max-Age=(-?\d+)/) || [])[1]);
+  const until = (c) => Number(c.split("=")[1].split(".")[0]);
+  const linked = await issueCookie(BOOK, "r:link-abcdefghij", env, LINK_TTL);
+  is(age(linked), 400 * 86400, "a browser keeps a link cookie for four hundred days");
+  is(Math.abs(until(linked) - Date.now() - LINK_TTL) < 60000, true, "while the session in it is still signed for thirty");
+  is(age(await issueCookie(BOOK, "r:nell", env)), 12 * 3600, "a phrase cookie lasts as long as its session");
+  is(age(await issueCookie(BOOK, "reader", env)), 30 * 86400, "and so does the author's");
+}
 
 console.log("invited spans, which default closed");
 is(reviewerThrough("r:nell", env), 30, "a bare phrase is bounded to the default span");

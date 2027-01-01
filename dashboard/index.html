@@ -339,6 +339,8 @@
   .lensgrid .lg-cell.void:hover { transform: none; outline-color: transparent; }
   .lensgrid.dimrow .lg-cell.off { opacity: 0.28; }
   .lensgrid.big { grid-template-columns: 132px repeat(12, 1fr); gap: 3px; }
+  /* the score itself, small enough that 100 fits a column on a phone */
+  .lensgrid.big .lg-cell { color: var(--ink-0); font-size: 9px; font-weight: 700; letter-spacing: -.5px; line-height: 22px; text-align: center; }
   .lensgrid .lg-tag { display: none; }
   @media (max-width: 400px) {
     .lensgrid.big { grid-template-columns: 88px repeat(12, minmax(0, 1fr)); gap: 2px; }
@@ -690,7 +692,7 @@
 
   /* ---------- Mobile + touch (desktop-first; graceful below 980px) ---------- */
   html { -webkit-tap-highlight-color: transparent; }
-  .spotlight { touch-action: pan-y; }
+  .spotlight { touch-action: pan-y pinch-zoom; }
   @media (max-width: 980px) {
     .wrap { padding: 10px 10px 16px; }
     header.page { gap: 8px; }
@@ -710,10 +712,14 @@
     .mini.center { transform: none; }
     .wdots { gap: 12px; }
     .wdots button { width: 12px; height: 12px; }
-    .glass { padding: 16px 16px 20px; }
+    /* the day's figures wrap inside the chart box, whatever left value the script sets */
+    .flow .tip { left: 0 !important; transform: none; width: max-content; max-width: 100%; white-space: normal; }
+    /* the close button stays at the top while a long dialog scrolls under it */
+    .glass { padding: 0 16px 20px; scroll-padding-top: 80px; }
+    .glass-head { position: sticky; top: 0; z-index: 3; margin: 0 -16px 14px; padding: 16px 16px 8px; background: var(--ink-2); }
     .stat-grid { grid-template-columns: 1fr; }
     .bigstat .bnum { font-size: 30px; }
-    .keyrow .kname { width: 110px; }
+    .keyrow .ksub, .readout .rk { white-space: normal; overflow: visible; }
     .readouts { grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); }
     .gauges { gap: 16px; }
     .ticker { font-size: 11px; }
@@ -1028,6 +1034,11 @@
   @media (pointer: coarse) {
     .wdots button { width: 14px; height: 14px; }
     .fpill, button.refresh, .auto-btn { min-height: 38px; }
+    .ptabs { gap: 8px; }
+    .ptab { line-height: 30px; padding: 0 12px; }
+    .panel .ptitle { margin-bottom: 8px; }
+    #panel-radar .ptitle { display: flow-root; }      /* the tabs float, and are taller than the title */
+    .band-act { padding: 10px 0; }
   }
   </style>
 </head>
@@ -1292,7 +1303,7 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
   var SEL = 0, DIR = 1, spinning = false;
   var AUTO = "off";
   var AUTO_MS = { drift: 25000, jump: 12000 };
-  var autoTimer = null, hoverHold = false, touchHold = false, refreshTimer = null;
+  var autoTimer = null, hoverHold = false, touchHold = false, fingerDown = false, refreshTimer = null;
   try { AUTO = localStorage.getItem("dashAuto") || "off"; } catch (e) {}
   if (!AUTO_MS[AUTO] && AUTO !== "off") AUTO = "off";
 
@@ -2432,6 +2443,8 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
     var box = $("lensgrid"), key = $("lens-key");
     box.innerHTML = ""; key.innerHTML = "";
     var rows = lensProjects(), gone = goneKey("span", "");
+    // a finger cannot hover for a score, so its tap goes on to the panel and opens the enlarged grid
+    var touch = window.matchMedia && window.matchMedia("(pointer: coarse)").matches;
     if (!rows.length) { if (gone) key.appendChild(gone); box.appendChild(el("div", { className: "list-meta", text: cardGap("ALL") || "no lens scores collected yet" })); return; }
     box.className = "lensgrid" + (FILTER === "ALL" ? "" : " dimrow");
     box.style.gridTemplateColumns = "74px repeat(" + CORE_LENSES.length + ", 1fr)";
@@ -2444,7 +2457,7 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
         var c = el("span", { className: "lg-cell" + (v == null ? " void" : "") + off });
         c.style.background = lensColor(v);
         c.title = p.tag + " · " + L[1] + ": " + (v == null ? "not scored" : v);
-        if (v != null) c.addEventListener("click", function (e) {
+        if (v != null && !touch) c.addEventListener("click", function (e) {
           e.stopPropagation();
           var i = CYCLE.indexOf(p.id);
           if (i >= 0) jumpTo(i);
@@ -2483,7 +2496,7 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
       grid.appendChild(lab);
       CORE_LENSES.forEach(function (L) {
         var v = sc[L[0]];
-        var c = el("span", { className: "lg-cell" + (v == null ? " void" : "") });
+        var c = el("span", { className: "lg-cell" + (v == null ? " void" : ""), text: v == null ? "" : String(v) });
         c.style.background = lensColor(v);
         c.style.height = "22px";
         c.title = p.tag + " · " + L[1] + ": " + (v == null ? "not scored" : v);
@@ -4923,6 +4936,14 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
     resetAuto();
     sayCard(was);
   }
+  // In one column the card can be a screen or more away from the row that was pressed. The stuck
+  // header marks that layout, and a card hidden behind it counts as out of sight.
+  function showCard() {
+    var h = document.querySelector("header.page"), card = $("spotlight");
+    if (getComputedStyle(h).position !== "sticky") return;
+    var box = card.getBoundingClientRect();
+    if (box.bottom <= h.offsetHeight || box.top >= window.innerHeight) card.scrollIntoView({ block: "start" });
+  }
   function jumpTo(target) {
     if (target < 0) return;
     var n = CYCLE.length, was = SEL;
@@ -4931,13 +4952,14 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
     spinTo(target, dir);
     resetAuto();
     sayCard(was);
+    showCard();
   }
   /* (wheel-move:end) */
   function resetAuto() {
     if (autoTimer) { clearInterval(autoTimer); autoTimer = null; }
     if (AUTO !== "off" && !REDUCED && !document.hidden) {
-      // keyboard focus inside the card holds the wheel as a resting pointer does
-      autoTimer = setInterval(function () { if (!hoverHold && !spinning && $("overlay").hidden && !$("spotlight").querySelector(":focus-visible")) advance(1); }, AUTO_MS[AUTO]);
+      // keyboard focus inside the card holds the wheel as a resting pointer does, and so does a finger down
+      autoTimer = setInterval(function () { if (!hoverHold && !fingerDown && !spinning && $("overlay").hidden && !$("spotlight").querySelector(":focus-visible")) advance(1); }, AUTO_MS[AUTO]);
     }
     var b = $("auto-btn");
     b.textContent = "auto: " + AUTO;
@@ -5135,15 +5157,20 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
   // so a finger that opened a dialog from the card would hold the wheel after the dialog closed.
   // A hold that a touch began is let go by closeOverlay; a pointer resting on the card keeps its own.
   $("spotlight").addEventListener("touchstart", function () { touchHold = true; }, { passive: true });
+  // The mouseenter of a tap comes after the finger has lifted, so a finger still down is counted here.
+  addEventListener("touchstart", function () { fingerDown = true; }, { passive: true });
+  ["touchend", "touchcancel"].forEach(function (ev) { addEventListener(ev, function (e) { fingerDown = e.touches.length > 0; }, { passive: true }); });
   // swipe spins the wheel on touch devices
   (function swipe() {
-    var sx = 0, sy = 0;
+    var sx = 0, sy = 0, spoiled = false; // a second finger makes it a pinch until every finger has lifted
     $("spotlight").addEventListener("touchstart", function (e) {
+      spoiled = e.touches.length > 1;
       if (e.touches[0]) { sx = e.touches[0].clientX; sy = e.touches[0].clientY; }
     }, { passive: true });
     $("spotlight").addEventListener("touchend", function (e) {
       var t = e.changedTouches && e.changedTouches[0];
-      if (!t) return;
+      if (!t || spoiled) return;
+      if (window.visualViewport && window.visualViewport.scale > 1.01) return; // zoomed in, a finger pans
       var dx = t.clientX - sx, dy = t.clientY - sy;
       if (Math.abs(dx) > 48 && Math.abs(dx) > Math.abs(dy) * 1.5) {
         turn(dx < 0 ? 1 : -1);
