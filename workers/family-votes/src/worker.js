@@ -74,7 +74,7 @@ export const OPTIONS = new Set([
 // The house search votes: one record per house slug, in the HouseMarks Durable Object.
 export const HOUSE_ROUTE = "/house-search/api/marks";
 export const HOUSE_MARKS = new Set(["view", "no"]);
-// A slug is the page's own folder name for a house (11-cadillac-ct); anything else is refused.
+// A slug is the page's own folder name for a house (1-sample-ct); anything else is refused.
 export const HOUSE_SLUG = /^[a-z0-9][a-z0-9-]{1,62}$/;
 // More houses than the search will ever hold, so a stray visitor cannot fill the store.
 export const HOUSE_MAX_SLUGS = 400;
@@ -727,10 +727,13 @@ export const BEER_SPARE_MS = 60 * 1000;
 export const BEER_SPARE_BATCH = 200;
 // A scheduled copy that fails is tried again this long after.
 export const BEER_SNAPSHOT_RETRY_MS = 60 * 60 * 1000;
+// Photos still owed a spare copy that one scheduled copy writes; the rest wait for the next.
+export const BEER_OWED_BATCH = 10;
 // Writes one board may make to the key-value store in a day: two for each copy, one for each photo.
 // The free plan stops at 1,000 a day for the whole account, so both boards at this limit still fit.
 // A six-hour night of steady changes is about 150. Past it the scheduled copy waits for the next
-// day; the board and its photos stay stored in the object either way.
+// day, and a photo's spare copy waits with it; the board and its photos stay stored in the object
+// either way.
 export const BEER_COPY_WRITES = 400;
 export const BEER_REMOVED_STASH_KEEP = 200;
 // A photo of the can, shrunk on the phone before it is sent: one per pour, replaced when sent again.
@@ -1326,6 +1329,7 @@ export class BeerBoard {
   // noted here and deleted by the next scheduled copy.
   async dropPhotos(pid, where, now) {
     await this.storage.delete("photo:" + pid);
+    await this.storage.delete("owed:" + pid);
     for (const k of (await this.storage.list({ prefix: "photoWas:" + pid + ":" })).keys()) await this.storage.delete(k);
     if (where === "live" && this.env && this.env.VOTES) await this.storage.put("spare:" + pid, now);
   }
@@ -1347,6 +1351,34 @@ export class BeerBoard {
       }
     }
     return (await this.storage.list({ prefix: "spare:", limit: 1 })).size > 0;
+  }
+
+  // One try at the spare copy of a pour's photo. The note that it is owed, left when the photo was stored,
+  // goes once the copy is written. When a newer photo came in during the write, this copy may have landed
+  // on top of that one's, so the newer photo is noted as owed again.
+  async copyPhoto(pid, rec) {
+    try {
+      if (!(await this.spendCopies(1))) return;
+      await this.env.VOTES.put("goldens-guzzlers:live:photo:" + pid, rec.bytes, { metadata: { type: rec.type, at: rec.at } });
+      const held = await this.storage.get("photo:" + pid);
+      if (held && held.at !== rec.at) await this.storage.put("owed:" + pid, held.at);
+      else await this.storage.delete("owed:" + pid);
+    } catch (e) {
+      // The copy is a spare; the photo itself is stored in the object.
+      console.error("beer board: the spare copy of the photo for pour " + pid + " was not written:", (e && e.message) || String(e));
+    }
+  }
+
+  // Write the spare copies still owed. Answers whether any note is left.
+  async copyOwed() {
+    if (!this.env || !this.env.VOTES) return false;
+    for (const k of (await this.storage.list({ prefix: "owed:", limit: BEER_OWED_BATCH })).keys()) {
+      const pid = k.slice(5);
+      const rec = await this.storage.get("photo:" + pid);
+      if (rec) await this.copyPhoto(pid, rec);
+      else await this.storage.delete(k);
+    }
+    return (await this.storage.list({ prefix: "owed:", limit: 1 })).size > 0;
   }
 
   async broadcast(m, board) {
@@ -1377,8 +1409,13 @@ export class BeerBoard {
       return;
     }
     // A copy that ran into the day's limit goes out just after the next day starts.
-    if (at === false) await this.storage.setAlarm(Math.floor(Date.now() / 86400000 + 1) * 86400000 + BEER_SNAPSHOT_MS);
-    else if (left && !(await this.storage.getAlarm())) await this.storage.setAlarm(Date.now() + BEER_SNAPSHOT_RETRY_MS);
+    if (at === false) {
+      await this.storage.setAlarm(Math.floor(Date.now() / 86400000 + 1) * 86400000 + BEER_SNAPSHOT_MS);
+      return;
+    }
+    // The photos come after the board, so near the day's limit the board's copy is the one that goes out.
+    const owed = await this.copyOwed();
+    if ((left || owed) && !(await this.storage.getAlarm())) await this.storage.setAlarm(Date.now() + BEER_SNAPSHOT_RETRY_MS);
   }
 
   // Count writes to the key-value store against the day's limit. False when they do not fit; the
@@ -1516,7 +1553,10 @@ export class BeerBoard {
       }
       const photo = url.searchParams.get("photo");
       if (photo) {
-        const rec = BEER_POUR_ID.test(photo) ? await this.storage.get("photo:" + photo) : null;
+        // A deleted pour's photo stays stored for recovery, and is served only while a board has the pour.
+        let poured = false;
+        if (BEER_POUR_ID.test(photo)) for (const y of m.years) poured = poured || (await this.board(y)).pours.some(p => p.id === photo);
+        const rec = poured ? await this.storage.get("photo:" + photo) : null;
         if (!rec) return json({ error: "There is no photo for that pour." }, 404);
         // The address carries the photo's time, so a replaced photo is a new address.
         return new Response(rec.bytes, { headers: { "content-type": rec.type, "cache-control": "public, max-age=31536000, immutable", ...SITE_HEADERS } });
@@ -1532,9 +1572,10 @@ export class BeerBoard {
         return json({ ok: true, entries: [...recent].map(([k, e]) => ({ seq: Number(k.slice(4)), ...e })) });
       }
       // Dates and counts only, nothing from the board: when the last copy went out, and how long the journal is.
+      // The spare photos are left out, since their names are the pours' ids.
       if (view === "backups") {
         const prefix = "goldens-guzzlers:" + ((await this.storage.get("which")) || "live") + ":";
-        const keys = this.env && this.env.VOTES ? (await this.env.VOTES.list({ prefix })).keys.map(k => k.name.slice(prefix.length)) : [];
+        const keys = this.env && this.env.VOTES ? (await this.env.VOTES.list({ prefix })).keys.map(k => k.name.slice(prefix.length)).filter(k => k === "latest" || k.startsWith("day:")) : [];
         return json({ ok: true, snapshotAt: (await this.storage.get("snapAt")) || null, keys, journal: (await this.storage.get("logseq")) || 0 });
       }
       if (view === "library") {
@@ -1601,13 +1642,11 @@ export class BeerBoard {
       await this.keepOldPhoto(pid);
       await this.storage.put("photo:" + pid, { type, bytes, at: now });
       await this.storage.put("board:" + m.year, out.board);
-      const where = request.headers.get("x-beer-board") === "test" ? "test" : "live";
-      try {
-        // Anyone may wipe the test board, so its photos leave no copy behind outside it.
-        if (where === "live" && this.env && this.env.VOTES && (await this.spendCopies(1))) await this.env.VOTES.put("goldens-guzzlers:" + where + ":photo:" + pid, bytes, { metadata: { type, at: now } });
-      } catch (e) {
-        // The copy is a spare; the photo itself is stored above.
-        console.error("beer board: the spare copy of the photo for pour " + pid + " was not written:", (e && e.message) || String(e));
+      // Anyone may wipe the test board, so its photos leave no copy behind outside it. On the live board the
+      // copy is noted as owed first, so one that is not written now is written by a later scheduled copy.
+      if (request.headers.get("x-beer-board") !== "test" && this.env && this.env.VOTES) {
+        await this.storage.put("owed:" + pid, now);
+        await this.copyPhoto(pid, { type, bytes, at: now });
       }
       const by = beerWho(url.searchParams.get("by"));
       await this.after(by ? { op: "photo", pid, by } : { op: "photo", pid }, now, m, out.board);
@@ -1680,8 +1719,9 @@ export class BeerBoard {
     delete op.admin;
     const remember = async () => {
       if (!op.opId) return;
-      seen.push(op.opId);
-      await this.storage.put("seen", seen.slice(-BEER_SEEN_KEEP));
+      // Read again here: another change may have landed while a copy was being written.
+      const latest = (await this.storage.get("seen")) || [];
+      await this.storage.put("seen", [...latest, op.opId].slice(-BEER_SEEN_KEEP));
     };
 
     // Only the test board can be wiped whole, so a trial run leaves nothing behind there.
@@ -1821,8 +1861,15 @@ export class BeerBoard {
         }
       }
       await this.after(op, now, m, out.board);
-      // A night called final is copied out at once, not on the next scheduled snapshot.
-      if (op.op === "final" && op.on) await this.writeSnapshot(true);
+      // A night called final is copied out at once, not on the next scheduled snapshot. The board is already
+      // saved, so a copy that fails is left to the scheduled one and the phone still hears that it landed.
+      if (op.op === "final" && op.on) {
+        try {
+          await this.writeSnapshot(true);
+        } catch (e) {
+          console.error("beer board: the copy of the final night was not written:", (e && e.message) || String(e));
+        }
+      }
     }
     await remember();
     return json({ ...(await this.state(m, out.board)), changed: out.changed });
