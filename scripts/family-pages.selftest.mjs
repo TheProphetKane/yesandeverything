@@ -4,18 +4,24 @@
 //   node scripts/family-pages.selftest.mjs
 //
 // The page's own script runs here against a fake page and a fake clock. The board behind it is the
-// Worker's own beerApply, so the two are held to the same rules, and nothing touches the network.
+// Worker's own beerApply and beerLibApply, so the two are held to the same rules, and nothing touches
+// the network.
 
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import vm from "node:vm";
-import { beerApply, beerFresh } from "../workers/family-votes/src/worker.js";
+import { beerApply, beerFresh, beerLibApply, BEER_ADMIN_OPS, BEER_DELETE_OPS, BEER_LIB_OPS } from "../workers/family-votes/src/worker.js";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const html = readFileSync(join(root, "goldens-guzzlers/index.html"), "utf8");
 const swSource = readFileSync(join(root, "goldens-guzzlers/sw.js"), "utf8");
+// The Worker's own pattern for a change's id, read from its source because the Worker does not export it.
+const workerSource = readFileSync(join(root, "workers/family-votes/src/worker.js"), "utf8");
+const opIdPattern = /^(?:export )?const BEER_OP_ID = \/(.+)\/;$/m.exec(workerSource);
+if (!opIdPattern) throw new Error("the Worker no longer names its pattern for a change's id the way this test expects");
+const BEER_OP_ID = new RegExp(opIdPattern[1]);
 
 let failed = 0, checks = 0;
 const check = (ok, what) => { checks++; if (!ok) { failed++; console.log("  FAIL  " + what); } };
@@ -36,16 +42,45 @@ const pour = (id, n, more = {}) => ({ id, n, puller: "Mike", votes: {}, guesses:
 const beer = (id, n, more = {}) => pour(id, n, { revealed: true, name: "Beer " + n, brewery: "Maker", style: "Pilsner", provider: "Bill", ...more });
 const night = (pours, more = {}) => ({ ...beerFresh(), year: 2026, rev: 1, pours, ...more });
 
-// The board every phone shares: beerApply behind the same answers the Worker gives.
+// The board every phone shares: beerApply and beerLibApply behind the same answers the Worker gives.
+// The admin's key is only looked for, never checked, because the keys in these cases are made up.
 const makeBoard = (board, library = null) => {
   const server = {
-    board, library, seen: new Set(), posts: [], reads: 0, now: Date.parse("2026-11-26T20:00:00Z"),
-    state: () => ({ board: plain(server.board), year: server.board.year, years: [2026, server.board.year], libRev: 0 }),
+    board, library: library || { boards: {}, marks: { bringBack: {} }, stash: [] }, libRev: 0, seen: new Set(), posts: [], reads: 0, now: Date.parse("2026-11-26T20:00:00Z"),
+    state: () => ({ board: plain(server.board), year: server.board.year, years: [...new Set([2026, server.board.year])], libRev: server.libRev }),
+    lists: () => { const { year, years, libRev } = server.state(); return { ...plain(server.library), year, years, libRev }; },
+    // What the Worker asks of a request before the board sees it.
+    receive(init) {
+      if (!(new Headers(init.headers).get("content-type") || "").includes("application/json")) return [415, { error: "Send the change as JSON." }];
+      const op = JSON.parse(init.body);
+      if (op.opId !== undefined && !(typeof op.opId === "string" && BEER_OP_ID.test(op.opId))) return [400, { error: "That change could not be read." }];
+      return server.post(op);
+    },
     apply(op) { const out = beerApply(server.board, op, server.now); if (out.error) throw new Error(out.error); server.board = out.board; },
     post(op) {
       server.posts.push(op);
       if (server.seen.has(op.opId)) return [200, { ...server.state(), changed: false, repeat: true }];
-      if (["bringback", "ban", "stash-remove"].includes(op.op)) { server.seen.add(op.opId); return [200, { ...server.state(), changed: true }]; }
+      if (BEER_ADMIN_OPS.has(op.op)) {
+        if (!op.admin) return [403, { error: "Only the admin can do that.", ...server.state() }];
+        if (BEER_DELETE_OPS.has(op.op) && op.confirm !== "DELETE") return [400, { error: "A delete takes the word DELETE.", ...server.state() }];
+      }
+      if (op.op === "newyear") {
+        const was = server.board;
+        if (op.confirm !== "new year" || !Number.isInteger(op.year) || op.year <= was.year || op.year > was.year + 5) return [400, { error: "A new year comes after " + was.year + ".", ...server.state() }];
+        if (!was.final) return [400, { error: "Finalize " + was.year + " before starting " + op.year + ".", ...server.state() }];
+        server.library = { ...server.library, boards: { ...server.library.boards, [was.year]: was } };
+        server.board = { ...beerFresh(), year: op.year, nextPuller: was.nextPuller || "Mike" };
+        server.libRev++;
+        server.seen.add(op.opId);
+        return [200, { ...server.state(), changed: true }];
+      }
+      if (BEER_LIB_OPS.has(op.op)) {
+        const out = beerLibApply(server.library, op, server.now);
+        if (out.error) return [400, { error: out.error, ...server.state() }];
+        if (out.changed) { server.library = { ...server.library, ...out.lib }; server.libRev++; }
+        server.seen.add(op.opId);
+        return [200, { ...server.state(), changed: out.changed }];
+      }
       // The board as it was before a fix named its rows: it reads only the whole lists.
       if (server.beforeRows) { op = { ...op }; delete op.voteRows; delete op.guessRows; }
       if (op.y !== undefined && op.y !== server.board.year) return [409, { error: "The board has moved on.", ...server.state() }];
@@ -129,8 +164,8 @@ const openPage = async (server, { storage = new Map(), search = "", online = tru
       if (!page.online) throw new TypeError("Failed to fetch");
       if (page.site && !String(url).includes("/api/")) return page.site(String(url), init);
       let status = 200, body;
-      if (init.method === "POST") [status, body] = server.post(JSON.parse(init.body));
-      else if (String(url).includes("view=library")) body = server.library || { boards: {}, marks: { bringBack: {} }, stash: [], years: [2026, server.board.year], libRev: 0 };
+      if (init.method === "POST") [status, body] = server.receive(init);
+      else if (String(url).includes("view=library")) body = server.lists();
       else { server.reads++; body = server.state(); }
       const text = JSON.stringify(body);
       return { ok: status < 400, status, json: async () => JSON.parse(text), text: async () => text };
@@ -163,6 +198,20 @@ const openPage = async (server, { storage = new Map(), search = "", online = tru
   page.reconnect = async () => { page.online = true; events.online.forEach(fn => fn({})); await settle(); };
   page.stored = () => JSON.parse(storage.get("goldens-guzzlers-outbox") || "[]");
   return page;
+};
+// Types DELETE in the dialog a delete opens. The function it returns answers the dialog.
+const typeDelete = page => {
+  let form;
+  const make = page.document.createElement;
+  page.document.createElement = tag => {
+    const el = make(tag), fake = element();
+    const input = Object.assign(element(), { value: "DELETE", select() {} });
+    fake.querySelector = () => input;
+    fake.addEventListener = (type, fn) => { if (type === "submit") form = fn; };
+    el.querySelector = () => fake;
+    return el;
+  };
+  return async () => { await settle(); page.document.createElement = make; if (form) await form({ preventDefault() {}, stopPropagation() {} }); await settle(); };
 };
 const fields = (p, more = {}) => ({ name: p.name, brewery: p.brewery, style: p.style, provider: p.provider, ...more });
 
@@ -1061,14 +1110,45 @@ const pick = async (page, name, value) => {
   const star = page.find('#log-body [data-act="bring-back"][data-name="Beer 2"]');
   await page.press('#log-body [data-act="bring-back"][data-name="Beer 2"]');
   check(form.isConnected && /Bringing it back/.test(star.outerHTML || ""), "form: bringing a beer back emptied the beer log fix, or left the button as it was");
+  check(server.library.marks.bringBack["beer 2|maker"]?.name === "Beer 2", "marks: a beer to bring back was not saved on the board: " + page.toasts.join(" | "));
   const ban = page.find('#log-body [data-act="ban"][data-name="Beer 2"]');
   await page.press('#log-body [data-act="ban"][data-name="Beer 2"]');
   check(form.isConnected && /Unban/.test(ban.outerHTML || ""), "form: banning a beer emptied the beer log fix, or left the button as it was");
+  check(server.library.marks.banned?.["beer 2|maker"]?.name === "Beer 2" && !server.library.marks.bringBack["beer 2|maker"], "marks: a ban was not saved on the board: " + page.toasts.join(" | "));
   // Saving still closes its own form.
   form.fields = { name: "Fixed", brewery: "Maker", style: "Pilsner", provider: "Bill" };
   page.gg.saveLogEdit(form);
   await settle();
   check(!page.find("#log-body .log-edit") && page.el("#log-body").innerHTML.includes("Fixed"), "form: saving the beer log fix left its form open");
+}
+
+// On a blind pour still short of six votes the card is not drawn again, so the pressed row changes by hand.
+{
+  const server = makeBoard(night([pour("aaaa", 1, { votes: thumbs("uu----") })]));
+  const page = await openPage(server);
+  const lit = () => {
+    const has = new Set(), el = element();
+    el.attrs = {};
+    el.classList = { add: c => has.add(c), remove: c => has.delete(c), toggle(c, on = !has.has(c)) { if (on) has.add(c); else has.delete(c); }, contains: c => has.has(c) };
+    el.setAttribute = (k, v) => { el.attrs[k] = v; };
+    return el;
+  };
+  const row = lit(), box = element(), count = element();
+  const three = ["up", "side", "down"].map(v => Object.assign(lit(), { dataset: { pid: "aaaa", name: "Nick", v } }));
+  three.forEach(b => { b.closest = sel => ({ ".voter": row, ".votes": box })[sel] || null; });
+  row.querySelectorAll = sel => (sel === ".t" ? three : []);
+  row.querySelector = () => null;
+  box.querySelector = sel => (sel === ".count" ? count : null);
+  let at = 0;
+  for (const [v, on, cast, what] of [["up", "up", 3, "a first thumb"], ["down", "down", 3, "a change of thumb"], ["down", "", 2, "a thumb taken back"]]) {
+    page.gg.doVote(three.find(b => b.dataset.v === v), at += 5000);
+    await settle();
+    const shows = three.filter(b => b.classList.contains("on")).map(b => b.dataset.v).join();
+    check(shows === on, `thumb: after ${what} the lit thumb is "${shows}", not "${on}"`);
+    check(three.every(b => b.attrs["aria-pressed"] === String(b.dataset.v === on)), `thumb: after ${what} a screen reader is told ` + JSON.stringify(three.map(b => b.attrs["aria-pressed"])));
+    check(row.classList.contains("has") === !!on && count.innerHTML === `<b>${cast}</b> of 6 in`, `thumb: after ${what} the row or its count is wrong: ${count.innerHTML}`);
+    check((server.board.pours[0].votes.Nick || "") === on, `thumb: ${what} did not reach the board`);
+  }
 }
 
 // A thumb or a guess on the card shows at once everywhere this phone counts it.
@@ -1486,18 +1566,10 @@ for (const stalls of ["the post", "its answer", "the read before a late vote"]) 
     check(!page.logBody.innerHTML.includes('data-act="stash-remove"') && !asked.some(sel => sel.startsWith(ADMIN_ONLY)), "lock: with no form open the log was not simply drawn again");
   }
   // Deleting a stash entry. The dialog's answer is typed by a stand-in.
-  const typeDelete = page => {
-    let form;
-    const make = page.document.createElement;
-    page.document.createElement = tag => {
-      const el = make(tag), fake = element();
-      const input = Object.assign(element(), { value: "DELETE", select() {} });
-      fake.querySelector = () => input;
-      fake.addEventListener = (type, fn) => { if (type === "submit") form = fn; };
-      el.querySelector = () => fake;
-      return el;
-    };
-    return async () => { await settle(); if (form) await form({ preventDefault() {}, stopPropagation() {} }); await settle(); };
+  const deleted = (page, where) => {
+    const sent = page.server.posts.find(o => o.op === "stash-remove");
+    check(sent?.admin === key && sent.confirm === "DELETE", `stash: ${where}, the delete went out without the admin's key or the word DELETE`);
+    check(same(page.server.library.stash.map(s => s.id), ["stash001"]), `stash: ${where}, the board kept ` + JSON.stringify(page.server.library.stash.map(s => s.id)));
   };
   {
     const { page } = await open();
@@ -1512,6 +1584,7 @@ for (const stalls of ["the post", "its answer", "the read before a late vote"]) 
     await settle();
     check(page.logBody.innerHTML.endsWith("<!--typed-->"), "stash: deleting an entry wiped the open form");
     check(same(gone, ["stash002"]), "stash: with a form open, the deleted entry's row was not the one taken out: " + JSON.stringify(gone));
+    deleted(page, "with a form open");
   }
   {
     const { page, asked } = await open();
@@ -1522,6 +1595,7 @@ for (const stalls of ["the post", "its answer", "the read before a late vote"]) 
     await answer();
     await done;
     check(!page.logBody.innerHTML.includes("Hop Goblin") && page.logBody.innerHTML.includes("Lake Fog Pils") && !asked.includes('#log-body [data-act="stash-remove"]'), "stash: with no form open, the log was not drawn again without the deleted entry");
+    deleted(page, "with no form open");
   }
 }
 
@@ -2270,6 +2344,47 @@ for (const junk of ["[1]", "7", '"x"', "{", '{"reveal":{"pid":"gone","name":"Old
   check(form?.isConnected && !page.gg.LOG.adding && /Save or cancel/.test(page.toasts.at(-1) || ""), "beside a form: Add a beer to the stash threw an open stash fix away");
 }
 
+// A beer added to the stash and a stash entry fixed on a connected phone are both saved on the board.
+{
+  const server = makeBoard(night([beer("aaaa", 1)]));
+  const page = await openPage(server);
+  await page.gg.loadLibrary();
+  page.gg.addToStash({ fields: { name: "Lake Fog Pils", brewery: "Bramblewood", style: "Pilsner", provider: "" } });
+  await settle();
+  const [kept] = server.library.stash;
+  check(server.library.stash.length === 1 && kept.name === "Lake Fog Pils" && kept.brewery === "Bramblewood" && kept.style === "Pilsner", "stash: a beer added on a connected phone was not saved: " + page.toasts.join(" | "));
+  page.gg.saveLogEdit({ dataset: { sid: kept?.id }, fields: { name: "Lake Fog Lager", brewery: "Bramblewood", style: "Lager", provider: "" } });
+  await settle();
+  const [fixed] = server.library.stash;
+  check(server.library.stash.length === 1 && fixed.id === kept.id && fixed.name === "Lake Fog Lager" && fixed.style === "Lager", "stash: a fix made on a connected phone was not saved: " + page.toasts.join(" | "));
+  page.gg.LOG.tab = "stash";
+  page.gg.renderLog();
+  check(page.logBody.innerHTML.includes("Lake Fog Lager") && !page.logBody.innerHTML.includes("Lake Fog Pils") && !page.gg.outbox.length, "stash: the phone does not show the entry as the board holds it");
+}
+
+// The admin deletes a pour, calls the night final, and starts the next year, each with the key the board asks for.
+{
+  const key = "1900000000000." + "a".repeat(64);
+  const server = makeBoard(night([beer("aaaa", 1), beer("bbbb", 2)]));
+  const page = await treePage(server, { storage: new Map([["goldens-guzzlers-admin", key]]) });
+  const sent = op => server.posts.find(o => o.op === op) || {};
+  await page.press('#board-list [data-act="toggle-row"][data-pid="aaaa"]');
+  await page.press('#board-list [data-act="edit"]');
+  const answer = typeDelete(page);
+  await page.press('#board-list [data-act="remove"]');
+  await answer();
+  check(sent("remove").admin === key && sent("remove").confirm === "DELETE", "admin: a deleted pour went out without the key or the word DELETE");
+  check(same(server.board.pours.map(p => p.id), ["bbbb"]), "admin: the board kept a deleted pour: " + page.toasts.join(" | "));
+  await page.press('#now [data-act="final"]');
+  check(sent("final").admin === key && !!server.board.final && page.gg.S.final, "admin: the night was not called final: " + page.toasts.join(" | "));
+  page.window.prompt = () => "2027";
+  const start = node("button", { dataset: { act: "new-year" } });
+  page.events.click.forEach(fn => fn({ target: start }));
+  await settle();
+  check(sent("newyear").admin === key && server.board.year === 2027 && page.gg.S.year === 2027, "admin: the next year did not start: " + page.toasts.join(" | "));
+  check(server.library.boards[2026]?.pours.length === 1 && page.gg.isAdmin() && !page.gg.outbox.length, "admin: the year before was lost, or the page took a refusal");
+}
+
 // A double tap on a thumb is one vote. A later tap on it still clears the vote.
 for (const where of ["card", "editor"]) {
   const server = makeBoard(night([where === "card" ? pour("aaaa", 1) : beer("aaaa", 1)]));
@@ -2546,6 +2661,7 @@ for (const [search, test] of [["", false], ["?board=test", true]]) {
     check(server.posts.length === 1 && page.find(sel)?.dataset.name === "Beer 2", `marks: a double tap took the next beer off the ${tab} list too`);
     await tap(6000);
     check(server.posts.length === 2 && !page.find(sel), `marks: a later press on the ${tab} list was dropped`);
+    check(!Object.keys(server.library.marks[list]).length, `marks: the board kept a beer taken off the ${tab} list: ` + Object.keys(server.library.marks[list]));
   }
 }
 
