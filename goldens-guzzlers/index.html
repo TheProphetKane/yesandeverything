@@ -6,7 +6,7 @@
 <meta name="robots" content="noindex, nofollow">
 <meta name="color-scheme" content="dark">
 <meta name="theme-color" content="#070b17">
-<meta name="gg-build" content="2027-01-01-0525">
+<meta name="gg-build" content="2027-01-01-0800">
 <meta name="description" content="Golden&rsquo;s Guzzlers, the family's annual blind beer tasting: thumbs votes, reveals, standings and awards.">
 <title>Golden&rsquo;s Guzzlers · Beer Tasting Night</title>
 <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
@@ -559,7 +559,7 @@ input::placeholder { color: #6f7ca3; }
 .stash-form { display: grid; gap: 12px; margin-bottom: 14px; padding: 14px; border-radius: 16px; border: 1px solid rgba(255, 214, 90, .35); background: rgba(8, 13, 30, .45); }
 .who-head { margin: 14px 0 8px; font-family: var(--font-data); font-size: .76rem; letter-spacing: .12em; text-transform: uppercase; color: var(--gold-1); }
 .who-head:first-child { margin-top: 0; }
-.x { appearance: none; border: 0; background: none; padding: 2px 6px; color: var(--muted); font-size: 1.25rem; line-height: 1; }
+.x { appearance: none; min-width: 44px; min-height: 40px; border: 0; background: none; padding: 2px 6px; color: var(--muted); font-size: 1.25rem; line-height: 1; }
 .x:hover { color: var(--down); }
 .foot-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin-top: 4px; }
 
@@ -586,6 +586,8 @@ footer .mini-cap { width: 34px; height: 34px; }
 .toast.show { opacity: 1; translate: -50% 0; }
 /* The photo line stays up while a photo is on its way, and a message shows above it. */
 .photo-wait.show + .toast { bottom: 74px; }
+/* there the photo line can take two rows */
+@media (max-width: 600px) { .photo-wait.show + .toast { bottom: 100px; } }
 .noscript { position: relative; z-index: 3; text-align: center; color: var(--gold-1); }
 
 /* who's drinking, and the small dialogs */
@@ -657,6 +659,13 @@ a.btn-ghost { display: inline-block; text-decoration: none; }
 .thumb { width: 44px; height: 44px; border-radius: 10px; object-fit: cover; border: 1.5px solid rgba(255, 214, 90, .55); background: #0a1126; }
 .row-main.pic { grid-template-columns: 46px 44px minmax(0, 1fr) auto; }
 .log-item.pic { grid-template-columns: 44px minmax(0, 1fr) auto; }
+/* on a phone the buttons go under the beer, so its words get the width */
+@media (max-width: 560px) {
+  .log-item:not(.pic) { grid-template-columns: minmax(0, 1fr); }
+  .log-item.pic { grid-template-columns: 44px minmax(0, 1fr); }
+  .log-item > .mark-btns { grid-column: 1 / -1; flex-flow: row wrap; justify-content: flex-end; align-items: center; }
+  .log-item > .mark-btns:empty { display: none; }
+}
 .photo-big { display: block; width: min(240px, 100%); aspect-ratio: 3 / 4; object-fit: cover; margin: 0 0 12px; border-radius: 14px; border: 1.5px solid rgba(255, 214, 90, .6); background: #0a1126; }
 .can-photo { width: 72px; height: 96px; object-fit: cover; border-radius: 12px; border: 1.5px solid rgba(255, 214, 90, .7); }
 .photo-btn { position: relative; display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
@@ -1196,7 +1205,10 @@ Not quite beer|Hard Kombucha|kombucha
   const PHOTO_MS = 60000;
   // The label reader is slower than the board, so it gets longer than a change. An estimate, not a measured time.
   const LABEL_MS = 45000;
-  let photosUp = 0;
+  // After a second failure a photo waits this long between tries, so a fault that stays is not asked over and over.
+  const PHOTO_GAP_MS = 30000;
+  // Photos picked here that the board has not taken or turned away yet.
+  let shots = [];
   // Waiting changes this copy did not make, and when a poll first saw exactly that list. The wait is
   // longer than the longest gap between two tries by a copy that was not connected, 15 seconds.
   const STRAY_MS = 20000;
@@ -1519,6 +1531,7 @@ Not quite beer|Hard Kombucha|kombucha
       setSync('live');
       if (serverBoard) adopt(serverBoard);
       if (libStale) loadLibrary();
+      retryShots();
     } finally {
       flushing = false;
     }
@@ -1555,6 +1568,7 @@ Not quite beer|Hard Kombucha|kombucha
         setSync('live');
         adopt(body.board);
         if (libStale) loadLibrary();
+        retryShots();
       }
     } catch (e) {
       console.error('The beer board answered, but drawing it failed:', e);
@@ -1634,8 +1648,8 @@ Not quite beer|Hard Kombucha|kombucha
       const t = to ? $(to) : null;
       put(t && t.tagName === 'FORM' ? t.querySelector(CONTROLS) : t);
       if (!lost()) return;
-      // A list drawn again is left alone: a touch screen can open its picker, and the awards wait on another
-      // phone's change while a list in them has the focus.
+      // A list drawn again is left alone: a touch screen can open its picker, and the awards wait up to
+      // 30 seconds on another phone's change while a list in them has the focus.
       const same = a.tagName === 'SELECT' ? [] : like();
       put(same[nth] || same[0]);
       const h = sec && lost() ? sec.querySelector('h1, h2') : null;
@@ -1665,12 +1679,23 @@ Not quite beer|Hard Kombucha|kombucha
     [...el.querySelectorAll('.table-scroll')].forEach((t, i) => { if (at[i]) t.scrollLeft = at[i]; });
   }
 
+  // The surprise list keeps the focus after it is closed without a choice, so it holds the awards back
+  // only this long after it was last opened.
+  const LIST_MS = 30000;
+  let listOpened = -Infinity, listTimer = 0;
+  function noteList(e) {
+    if (e.target.matches && e.target.matches('select[data-act="surprise"]')) listOpened = Date.now();
+  }
   // Draw what another phone changed without wiping a form someone is filling in.
   function renderLive() { keepFocus(drawLive); }
   function drawLive() {
     const list = ranked();
     renderStats();
-    if (!busyIn('#awards')) renderAwards(list);
+    // The awards wait for a list opened in them, then are drawn once its time is up.
+    const wait = busyIn('#awards') ? listOpened + LIST_MS - Date.now() : 0;
+    clearTimeout(listTimer);
+    if (wait > 0) listTimer = setTimeout(renderLive, wait);
+    else renderAwards(list);
     renderStyles(list);
     renderFinalButtons();
     if (!UI.editing) renderBoard(list);
@@ -2555,6 +2580,9 @@ Not quite beer|Hard Kombucha|kombucha
   // A pull and a reveal draw the card again under the finger, so a tap on the card this soon after one
   // is the second half of a double tap and lands on a button nobody aimed at. Event times are compared.
   let cardDrawn = -Infinity;
+  // Taking a beer off the bring-back or the banned list moves the next one under the finger, so a press
+  // on either button this soon after one that counted is dropped too.
+  let lastMark = -Infinity;
   function doVote(btn, at) {
     const inEditor = !!btn.closest('.editor');
     const p = inEditor ? UI.draft : byId(btn.dataset.pid);
@@ -2705,7 +2733,8 @@ Not quite beer|Hard Kombucha|kombucha
   function toggleRow(pid) {
     if (UI.editing) { toast('Save or cancel the fix first.'); return; }
     UI.open = UI.open === pid ? null : pid;
-    renderAll();
+    // Only the standings show which row is open.
+    renderBoard(ranked());
   }
   function startEdit(pid) {
     const p = byId(pid);
@@ -2969,7 +2998,7 @@ Not quite beer|Hard Kombucha|kombucha
         <span class="beer">${esc(s.name)}</span>${warn}
         <p class="meta">${esc(s.brewery || 'Brewery not given')}${s.style ? ' · ' + esc(s.style) : ''}</p>
         ${had ? `<p class="when">${had.rows.map(whenLine).join('')}</p>` : ''}
-      </div><button type="button" class="x" data-act="log-edit" data-id="${esc(s.id)}" aria-label="Edit ${esc(s.name)}">&#9998;</button>${isAdmin() ? `<button type="button" class="x" data-act="stash-remove" data-sid="${esc(s.id)}" aria-label="Delete ${esc(s.name)} from the stash">×</button>` : ''}</li>`;
+      </div><div class="mark-btns"><button type="button" class="x" data-act="log-edit" data-id="${esc(s.id)}" aria-label="Edit ${esc(s.name)}">&#9998;</button>${isAdmin() ? `<button type="button" class="x" data-act="stash-remove" data-sid="${esc(s.id)}" aria-label="Delete ${esc(s.name)} from the stash">×</button>` : ''}</div></li>`;
   }
   // Snap the can: the camera opens, the photo is read for the beer's name, brewery and style, and
   // the answers fill in whatever is still blank, for a check before saving.
@@ -3029,7 +3058,7 @@ Not quite beer|Hard Kombucha|kombucha
     } else if (LOG.tab === 'repeat') {
       h += repeats.length ? listOf(repeats.slice().sort(newestFirst), g => beerItemHTML(g, stash)) : none('No beer has come back yet. A beer poured in two different years shows up here.');
     } else if (LOG.tab === 'back') {
-      h += back.length ? listOf(back, b => b.g ? beerItemHTML(b.g, stash) : `<li class="log-item"><div><span class="beer">${esc(b.m.name)}</span><p class="meta">${esc(b.m.brewery || 'Brewery not given')}</p></div>${bringBackBtn(b.m)}</li>`) : none('Nothing marked yet. Open a beer in the standings, or find it here, and tap Bring it back.');
+      h += back.length ? listOf(back, b => b.g ? beerItemHTML(b.g, stash) : `<li class="log-item"><div><span class="beer">${esc(b.m.name)}</span><p class="meta">${esc(b.m.brewery || 'Brewery not given')}</p></div><div class="mark-btns">${bringBackBtn(b.m)}</div></li>`) : none('Nothing marked yet. Open a beer in the standings, or find it here, and tap Bring it back.');
     } else if (LOG.tab === 'banned') {
       h += banned.length ? listOf(banned, b => b.g ? beerItemHTML(b.g, stash) : `<li class="log-item"><div><span class="beer">${esc(b.m.name)}</span><em class="badge warn">banned</em><p class="meta">${esc(b.m.brewery || 'Brewery not given')}</p></div><div class="mark-btns">${banBtn(b.m, true)}</div></li>`) : none('No beer is banned. A banned beer can never go in the stash for a future night.');
     } else {
@@ -3044,12 +3073,14 @@ Not quite beer|Hard Kombucha|kombucha
     el.innerHTML = h;
   }
   // With a form open in the log, only the pressed buttons are drawn again, so what is typed stays.
-  function toggleBringBack(btn) {
+  function toggleBringBack(btn, at) {
+    if (at - lastMark < DOUBLE_TAP_MS) return;
     if (isBanned(beerKey(btn.dataset.name, btn.dataset.brewery || ''))) { toast(`${btn.dataset.name} is banned.`); return; }
     const name = btn.dataset.name, brewery = btn.dataset.brewery || '', style = btn.dataset.style || '';
     const key = beerKey(name, brewery);
     const lib = libNow();
     const on = !lib.marks.bringBack[key];
+    lastMark = at;
     if (on) lib.marks.bringBack[key] = { name, brewery, style, at: Date.now() };
     else delete lib.marks.bringBack[key];
     writeJSON(LIB_KEY, LIB);
@@ -3059,13 +3090,15 @@ Not quite beer|Hard Kombucha|kombucha
     if (!UI.editing) renderBoard(ranked());
     toast(on ? `${name} is on the bring-back list.` : `${name} is off the bring-back list.`);
   }
-  function toggleBan(btn) {
+  function toggleBan(btn, at) {
+    if (at - lastMark < DOUBLE_TAP_MS) return;
     if (!isAdmin()) { toast('Only the admin can ban a beer.'); return; }
     const name = btn.dataset.name, brewery = btn.dataset.brewery || '', style = btn.dataset.style || '';
     const key = beerKey(name, brewery);
     const lib = libNow();
     const on = !lib.marks.banned[key];
     if (on && !window.confirm(`Ban ${name}? Nobody can put it in the stash for a future night, and anyone who tries is told it is banned.`)) return;
+    lastMark = at;
     if (on) { lib.marks.banned[key] = { name, brewery, style, at: Date.now() }; delete lib.marks.bringBack[key]; }
     else delete lib.marks.banned[key];
     writeJSON(LIB_KEY, LIB);
@@ -3582,32 +3615,73 @@ Not quite beer|Hard Kombucha|kombucha
     if (!q) { toast('Snap the can, or type what you can read, first.'); return; }
     window.open('https://www.google.com/search?q=' + encodeURIComponent(q + ' beer untappd'), '_blank', 'noopener');
   }
-  async function uploadPhoto(pid, file) {
-    // The line stays up until the board answers or the limit runs out, and no other message replaces it.
-    const line = $('#photo-wait'), stop = new AbortController();
-    let timer = 0;
-    photosUp++;
-    line.textContent = 'Saving the photo…';
+  const shotPour = shot => MOVED.get(shot.pid) || shot.pid;
+  // The line stays up until the board answers for every photo, and no other message replaces it.
+  function photoLine() {
+    const line = $('#photo-wait');
+    if (!shots.length) { line.classList.remove('show'); return; }
+    line.textContent = shots.some(s => s.sending) ? 'Saving the photo…' : 'The photo is waiting for the connection. Keep this page open.';
     line.classList.add('show');
+  }
+  function dropShot(shot) {
+    shots = shots.filter(s => s !== shot);
+    photoLine();
+  }
+  async function uploadPhoto(pid, file) {
+    const shot = { pid, blob: null, sending: true, fails: 0, at: 0 };
+    // A newer photo of the same pour takes the place of one still waiting.
+    shots = shots.filter(s => shotPour(s) !== shotPour(shot)).concat(shot);
+    photoLine();
     try {
-      const blob = await shrinkPhoto(file);
-      const q = { photo: pid };
-      if (WHO) q.by = WHO;
-      timer = setTimeout(() => stop.abort(), PHOTO_MS);
-      const res = await fetch(api(q), { method: 'POST', headers: { 'content-type': 'image/jpeg' }, body: blob, cache: 'no-store', signal: stop.signal });
-      const body = await res.json().catch(() => null);
-      if (stop.signal.aborted) throw new Error('no answer');
-      if (!res.ok) { toast((body && body.error) || 'The photo was not saved.'); return; }
-      noteState(body);
-      if (!outbox.length && !flushing && body && body.board) adopt(body.board);
-      toast('Photo saved.');
+      shot.blob = await shrinkPhoto(file);
     } catch (e) {
-      if (stop.signal.aborted) toast('No answer came, so the photo may not be saved. Check the pour, and try again if it has no photo.', 10000);
-      else toast('The photo was not saved. Try again once the board is live.');
+      dropShot(shot);
+      toast('That photo could not be read, so it was not saved.');
+      return;
+    }
+    await sendShot(shot);
+  }
+  async function sendShot(shot) {
+    const stop = new AbortController();
+    shot.sending = true;
+    photoLine();
+    const timer = setTimeout(() => stop.abort(), PHOTO_MS);
+    // With its pull still waiting here, the board does not know the pour yet, so a no is not its last word.
+    const early = outbox.some(o => o.op === 'pour' && o.pid === shotPour(shot));
+    let res, body;
+    try {
+      const q = { photo: shotPour(shot) };
+      if (WHO) q.by = WHO;
+      res = await fetch(api(q), { method: 'POST', headers: { 'content-type': 'image/jpeg' }, body: shot.blob, cache: 'no-store', signal: stop.signal });
+      body = await res.json().catch(() => null);
+      // Only the board's own answer settles a photo, as with a change: a board with a yes, an error in words with a no.
+      const answered = !!body && typeof body === 'object' && (res.ok ? !!body.board : typeof body.error === 'string');
+      if (stop.signal.aborted || res.status === 408 || res.status >= 500 || !answered || (early && !res.ok)) throw new Error('no answer');
+    } catch (e) {
+      // Kept for the board's next answer. Sending it twice is safe: the board sets the earlier one aside.
+      shot.sending = false;
+      shot.fails++;
+      shot.at = Date.now();
+      photoLine();
+      return;
     } finally {
       clearTimeout(timer);
-      if (!--photosUp) line.classList.remove('show');
     }
+    dropShot(shot);
+    if (!res.ok) { toast(body.error); return; }
+    noteState(body);
+    if (!outbox.length && !flushing) adopt(body.board);
+    toast('Photo saved.');
+  }
+  // Called when the board has answered. With nothing else waiting, a photo's pour is on the board by now.
+  function retryShots() {
+    if (outbox.length) return;
+    shots.filter(s => !s.sending).forEach(s => {
+      if (LOST.has(s.pid) || !byId(shotPour(s))) {
+        dropShot(s);
+        toast('The photo was not saved, because its pour is no longer on the board.');
+      } else if (s.fails < 2 || Date.now() - s.at >= PHOTO_GAP_MS) sendShot(s);
+    });
   }
 
   /* ---------- the television view ---------- */
@@ -3680,6 +3754,9 @@ Not quite beer|Hard Kombucha|kombucha
     g.arcTo(x, y, x + w, y, r);
     g.closePath();
   }
+  // Nothing once the time is up, so a request with no answer cannot hold the card back.
+  const within = (work, ms) => Promise.race([work, new Promise(resolve => setTimeout(() => resolve(null), ms))]);
+  const FONT_MS = 4000, PICTURE_MS = 8000;
   function loadImage(src) {
     return new Promise(resolve => { const i = new Image(); i.onload = () => resolve(i); i.onerror = () => resolve(null); i.src = src; });
   }
@@ -3689,7 +3766,7 @@ Not quite beer|Hard Kombucha|kombucha
     const DISPLAY = '"Alfa Slab One", Rockwell, Georgia, serif';
     const BODY = '"Atkinson Hyperlegible", "Segoe UI", system-ui, sans-serif';
     const DATA = '"IBM Plex Mono", Consolas, monospace';
-    try { await Promise.all([`400 70px ${DISPLAY}`, `700 30px ${BODY}`, `400 30px ${BODY}`, `600 24px ${DATA}`].map(f => document.fonts.load(f))); } catch (e) { /* stand-in fonts draw instead */ }
+    try { await within(Promise.all([`400 70px ${DISPLAY}`, `700 30px ${BODY}`, `400 30px ${BODY}`, `600 24px ${DATA}`].map(f => document.fonts.load(f))), FONT_MS); } catch (e) { /* stand-in fonts draw instead */ }
     const c = document.createElement('canvas');
     c.width = W;
     c.height = H;
@@ -3744,7 +3821,7 @@ Not quite beer|Hard Kombucha|kombucha
     const top = a.top[0];
     let tx = 110, tw = W - 220;
     if (top && top.p.photo) {
-      const img = await loadImage(photoURL(top.p));
+      const img = await within(loadImage(photoURL(top.p)), PICTURE_MS);
       if (img) {
         g.save();
         roundPath(g, 100, y + 25, 150, 200, 18);
@@ -3837,13 +3914,23 @@ Not quite beer|Hard Kombucha|kombucha
     return new Promise((resolve, reject) => c.toBlob(b => (b ? resolve(b) : reject(new Error('recap'))), 'image/png'));
   }
   // The card opens in a dialog first, so the share sheet opens straight from a tap.
+  // One at a time: a second tap while the picture is being drawn does nothing.
+  let recapping = false;
   async function openRecap() {
+    if (recapping) return;
     if (!VIEW && notRead()) return;
     const list = ranked();
     if (!list.length) { toast('The recap needs at least one revealed beer.'); return; }
-    toast('Making the recap…');
+    recapping = true;
+    try { await makeRecap(list); } finally { recapping = false; }
+  }
+  async function makeRecap(list) {
+    // The message stays up for as long as the picture can take, and goes when the card opens.
+    const making = 'Making the recap…', line = $('#toast');
+    toast(making, FONT_MS + PICTURE_MS + 1000);
     let blob;
     try { blob = await recapImage(list); } catch (e) { toast('This phone could not make the recap.'); return; }
+    if (line.textContent === making) line.classList.remove('show');
     const year = VIEW ? VIEW.year : S.year;
     const file = new File([blob], `goldens-guzzlers-${year}-recap.png`, { type: 'image/png' });
     const url = URL.createObjectURL(blob);
@@ -3946,8 +4033,8 @@ Not quite beer|Hard Kombucha|kombucha
         if (logBusy()) { toast('Save or cancel the open form first.'); break; }
         FOLD.logAll = !FOLD.logAll; saveFold(); renderLog(); break;
       case 'view-year': viewYear(Number(b.dataset.year)); break;
-      case 'bring-back': toggleBringBack(b); break;
-      case 'ban': toggleBan(b); break;
+      case 'bring-back': toggleBringBack(b, at); break;
+      case 'ban': toggleBan(b, at); break;
       case 'tab':
         if (logBusy()) { toast('Save or cancel the open form first.'); break; }
         LOG.tab = b.dataset.tab; LOG.adding = false; renderLog(); break;
@@ -4012,6 +4099,8 @@ Not quite beer|Hard Kombucha|kombucha
     const next = names[at + 1] && form.querySelector(`input[name="${names[at + 1]}"]`);
     if (next) next.focus(); else t.blur();
   }
+  // A list that kept the focus is opened again with no focus event, so a press or a key on it counts too.
+  ['focusin', 'pointerdown', 'keydown'].forEach(type => document.addEventListener(type, noteList));
   document.addEventListener('focusout', e => {
     const t = e.target;
     if (t.matches && t.matches('input[name="style"]')) setTimeout(() => { if (document.activeElement !== t) closeSug(t); }, 180);

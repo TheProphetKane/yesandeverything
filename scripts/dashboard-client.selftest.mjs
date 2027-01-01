@@ -261,6 +261,21 @@ await group("redraw on new data", () => {
   check(now === "2,2,2", "new data draws all three again (" + now + ")");
   now = counts();
   check(now === "2,2,2", "once (" + now + ")");
+  // Each of these boxes is emptied before it is filled, which drops a keyboard user to the page body.
+  // As on the page, drawing the card fills the dots too.
+  const fill = (id) => { const box = find(id); box.innerHTML = ""; for (let i = 0; i < 3; i++) box.appendChild(new Node("button")); };
+  p.world.renderSpotlight = () => { fill("spotlight"); fill("wheel-dots"); };
+  p.world.renderStrip = () => fill("strip");
+  const redraw = () => { p.world.sig += "+"; p.run("renderAll()"); };
+  redraw();
+  for (const [id, what] of [["spotlight", "the card"], ["wheel-dots", "the wheel's dots"], ["strip", "the strip"]]) {
+    const was = find(id).kids[1];
+    was.focus(); redraw();
+    check(find(id).kids[1] !== was && Node.focused === find(id).kids[1], "new data keeps focus on the same stop in " + what);
+  }
+  const outside = find("refresh-btn");
+  outside.focus(); redraw();
+  check(Node.focused === outside, "and leaves focus that stands outside all three where it is");
 });
 
 // 5. The week is seven calendar days, a streak breaks on a gap, and the titles go where they belong.

@@ -45,7 +45,7 @@ const makeBoard = (board, library = null) => {
     post(op) {
       server.posts.push(op);
       if (server.seen.has(op.opId)) return [200, { ...server.state(), changed: false, repeat: true }];
-      if (op.op === "bringback" || op.op === "stash-remove") { server.seen.add(op.opId); return [200, { ...server.state(), changed: true }]; }
+      if (["bringback", "ban", "stash-remove"].includes(op.op)) { server.seen.add(op.opId); return [200, { ...server.state(), changed: true }]; }
       // The board as it was before a fix named its rows: it reads only the whole lists.
       if (server.beforeRows) { op = { ...op }; delete op.voteRows; delete op.guessRows; }
       if (op.y !== undefined && op.y !== server.board.year) return [409, { error: "The board has moved on.", ...server.state() }];
@@ -808,12 +808,12 @@ const treePage = async (server, opts) => {
   check(page.at() === "now-h", "focus: putting a beer on the board left it on " + page.at());
 }
 
-// Closing the recap card gives the focus back to the button that opened it.
-{
-  const server = makeBoard(night([beer("aaaa", 1)], { final: 5 }));
-  let page = null, card = null;
+// A page that can draw the recap card. `cards` takes each dialog it opens, newest last.
+const recapPage = async (server, cards, { open = treePage, tweak = null } = {}) => {
+  let page = null;
   const brush = new Proxy({}, { get: (_, k) => (k === "measureText" ? () => ({ width: 1 }) : () => brush), set: () => true });
-  page = await treePage(server, { tweak: ctx => {
+  page = await open(server, { open: treePage, tweak: ctx => {
+    if (tweak) tweak(ctx);
     ctx.Path2D = class {};
     const make = ctx.document.createElement;
     ctx.document.createElement = tag => {
@@ -824,17 +824,27 @@ const treePage = async (server, opts) => {
       box.addEventListener = (type, fn) => { on[type] = fn; };
       box.querySelector = () => button;
       box.remove = () => { box.isConnected = button.isConnected = false; page.active = page.el("body"); };
-      card = { box, button, on };
+      cards.push({ box, button, on });
       return box;
     };
   } });
+  return page;
+};
+const closeRecap = card => card.on.click({ target: { closest: () => ({ dataset: { recap: "close" } }) } });
+
+// Closing the recap card gives the focus back to the button that opened it.
+{
+  const server = makeBoard(night([beer("aaaa", 1)], { final: 5 }));
+  const cards = [];
+  const page = await recapPage(server, cards);
   for (const how of ["Escape", "Close"]) {
-    card = null;
+    cards.length = 0;
     await page.press('#now [data-act="recap"]');
+    const card = cards[0];
     check(card && page.active === card.button && page.main.inert, "recap: the card did not open and take the focus: " + page.toasts.join(" | "));
     if (!card) break;
     if (how === "Escape") card.on.keydown({ key: "Escape" });
-    else card.on.click({ target: { closest: () => ({ dataset: { recap: "close" } }) } });
+    else closeRecap(card);
     check(!page.main.inert && page.at() === "recap", `recap: closing the card with ${how} left the focus on ${page.at()}`);
   }
 }
@@ -1182,12 +1192,14 @@ const pick = async (page, name, value) => {
   check((await open(PAGE)).shown === "503 unavailable", "offline: with nothing kept, the site's own answer was hidden");
 }
 
-// A change stays in the outbox until the board itself answers it. A page from the network in between
-// (a sign-in page, a block, a timeout) is not the board's answer.
+// A change stays in the outbox until the board itself settles it. A page from the network in between
+// (a sign-in page, a block, a timeout) is not the board's answer, and the board's own word that one
+// address sent too many changes only puts the change off.
 {
   const notJSON = async () => { throw new SyntaxError("Unexpected token <"); };
   const between = [
     ["a 403 page that is not the board's", { ok: false, status: 403, json: notJSON }],
+    ["a 429 from the board", { ok: false, status: 429, json: async () => ({ error: "Too many changes from this address. Try again later." }) }],
     ["a 408", { ok: false, status: 408, json: async () => ({ error: "Request Timeout" }) }],
     ["a 200 page that cannot be read", { ok: true, status: 200, json: notJSON }],
     ["a 200 with no board in it", { ok: true, status: 200, json: async () => ({ ok: true }) }],
@@ -1616,7 +1628,7 @@ const clockPage = async (server, opts = {}) => {
   const timers = new Map(), beats = new Map();
   let ids = 0;
   const line = { stall: () => false };
-  const page = await openPage(server, { ...opts, tweak: ctx => {
+  const page = await (opts.open || openPage)(server, { ...opts, tweak: ctx => {
     if (opts.tweak) opts.tweak(ctx);
     const real = ctx.fetch;
     ctx.setTimeout = (fn, ms) => { timers.set(++ids, { fn, at: server.now + (ms || 0) }); return ids; };
@@ -1806,33 +1818,107 @@ const clockPage = async (server, opts = {}) => {
   check(tries === 2, `lists: a read that never answered was asked for ${tries} times, not twice`);
 }
 
-// A photo on its way says so until the board answers or the limit runs out.
+// A photo on its way says so until the board answers. One that gets no answer is kept and sent again
+// once the board answers, and one the board turns away is not.
 {
-  const server = makeBoard(night([beer("aaaa", 1)]));
+  const server = makeBoard(night([beer("aaaa", 1), beer("bbbb", 2)]));
+  const sent = [];
+  let reply = null;
   const page = await clockPage(server, { tweak: ctx => {
     ctx.URL = class extends URL { static createObjectURL() { return "blob:x"; } static revokeObjectURL() {} };
     ctx.Image = class { constructor() { this.naturalWidth = this.naturalHeight = 10; } set src(v) { queueMicrotask(() => this.onload()); } };
     const make = ctx.document.createElement, real = ctx.fetch;
     ctx.document.createElement = tag => (tag === "canvas" ? { getContext: () => ({ drawImage() {} }), toBlob: done => done(new Blob(["x"])) } : make(tag));
-    ctx.fetch = async (url, init = {}) => (String(url).includes("photo=") ? { ok: true, status: 200, json: async () => server.state() } : real(url, init));
+    ctx.fetch = async (url, init = {}) => {
+      if (!String(url).includes("photo=")) return real(url, init);
+      sent.push(new URL(String(url), "https://test.invalid").searchParams.get("photo"));
+      if (!page.online) throw new TypeError("Failed to fetch");
+      return reply || { ok: true, status: 200, json: async () => server.state() };
+    };
   } });
   const shown = new Set();
   const line = Object.assign(element(), { classList: { add: c => shown.add(c), remove: c => shown.delete(c) } });
   page.find = sel => (sel === "#photo-wait" ? line : undefined);
-  const up = () => shown.has("show") && line.textContent === "Saving the photo…";
+  const up = () => shown.has("show") && line.textContent === "Saving the photo\u2026";
+  const waits = () => shown.has("show") && line.textContent === "The photo is waiting for the connection. Keep this page open.";
+  const poll = async () => { await page.gg.poll(); await settle(); };
   page.line.stall = url => url.includes("photo=");
-  const sent = page.gg.uploadPhoto("aaaa", {});
+  const first = page.gg.uploadPhoto("aaaa", {});
   await settle();
   check(up(), "photo: nothing says the photo is being saved");
   await page.vote("aaaa", "Nick", "up");
   await page.pass(50000);
   check(up() && !page.toasts.some(t => /photo/i.test(t)), "photo: the line went away while the photo was still on its way");
   await page.pass(11000);
-  await Promise.race([sent, settle()]);
-  check(!up() && /may not be saved/.test(page.toasts.at(-1) || ""), "photo: an upload with no answer ended with: " + page.toasts.at(-1));
+  await Promise.race([first, settle()]);
+  check(waits(), "photo: an upload with no answer left the line at: " + line.textContent);
   page.line.stall = () => false;
+  await poll();
+  check(same(sent, ["aaaa"]) && !shown.has("show") && page.toasts.at(-1) === "Photo saved.", `photo: one that got no answer was sent ${sent.length} times after the board answered, and ended with: ${page.toasts.at(-1)}`);
+  await poll();
+  check(sent.length === 1, "photo: a saved photo was sent again");
+
+  // No signal: the reveal and the photo wait together, and the pour lands before the photo is tried again.
+  sent.length = 0;
+  page.online = false;
+  await page.vote("bbbb", "Nick", "up");
+  await page.gg.uploadPhoto("bbbb", {});
+  check(waits() && same(sent, ["bbbb"]), "photo: with no signal the photo was let go");
+  await page.reconnect();
+  check(same(sent, ["bbbb", "bbbb"]) && server.board.pours[1].votes.Nick === "up" && !shown.has("show"), "photo: it was not sent again once the waiting changes landed: " + sent);
+
+  // A newer photo of the same pour takes the place of the one waiting.
+  sent.length = 0;
+  page.online = false;
   await page.gg.uploadPhoto("aaaa", {});
-  check(!up() && page.toasts.at(-1) === "Photo saved.", "photo: an upload that landed ended with: " + page.toasts.at(-1));
+  await page.gg.uploadPhoto("aaaa", {});
+  page.online = true;
+  await poll();
+  check(sent.length === 3, `photo: with one photo waiting and a newer one picked, ${sent.length - 2} went up afterwards`);
+
+  // A page from the network in between is no answer, and a fault that stays is asked again half a minute apart.
+  sent.length = 0;
+  reply = { ok: true, status: 200, json: async () => { throw new SyntaxError("Unexpected token <"); } };
+  await page.gg.uploadPhoto("aaaa", {});
+  check(waits(), "photo: a sign-in page was taken for the board's yes");
+  await poll(); await poll(); await poll();
+  check(sent.length === 2, `photo: a fault that stayed was asked ${sent.length} times at once`);
+  reply = null;
+  await page.pass(30000);
+  await poll();
+  check(sent.length === 3 && !shown.has("show"), "photo: after the wait it was not sent again");
+
+  // The board's own no ends it, in the board's words.
+  sent.length = 0;
+  reply = { ok: false, status: 429, json: async () => ({ error: "Too many photos from this address. Try again later." }) };
+  await page.gg.uploadPhoto("aaaa", {});
+  await poll();
+  check(sent.length === 1 && !shown.has("show") && /^Too many photos/.test(page.toasts.at(-1)), `photo: one the board turned away was sent ${sent.length} times and ended with: ${page.toasts.at(-1)}`);
+
+  // A photo whose pour was deleted on another phone is let go.
+  sent.length = 0;
+  reply = null;
+  page.online = false;
+  await page.gg.uploadPhoto("bbbb", {});
+  page.online = true;
+  server.board.pours.pop();
+  server.board.rev++;
+  await poll();
+  check(sent.length === 1 && !shown.has("show") && /no longer on the board/.test(page.toasts.at(-1)), "photo: one for a deleted pour went on waiting");
+
+  // A photo that gets ahead of its own pull is turned away, and goes up once the pull has landed.
+  sent.length = 0;
+  page.online = false;
+  page.gg.newPour();
+  await settle();
+  const pid = page.gg.S.pours.at(-1).id;
+  page.online = true;
+  reply = { ok: false, status: 400, json: async () => ({ error: "That pour is not on the board." }) };
+  await page.gg.uploadPhoto(pid, {});
+  check(waits() && page.gg.outbox.length === 1, "photo: one sent ahead of its pull was let go");
+  reply = null;
+  await page.reconnect();
+  check(same(sent, [pid, pid]) && !shown.has("show"), "photo: one sent ahead of its pull was not sent again: " + sent);
 }
 
 // A label read ends by itself, belongs to the can it was asked for, and offers the picture search only
@@ -2436,6 +2522,113 @@ for (const [search, test] of [["", false], ["?board=test", true]]) {
   check(!shown.has("show"), "message: a short message outstayed 2.6 seconds");
 }
 
+// The second half of a double tap in the beer log lands on the next beer's button, and does nothing.
+{
+  const KEY = "goldens-guzzlers-admin";
+  const mark = (name, at) => ({ name, brewery: "Maker", style: "", at });
+  for (const [tab, act, list] of [["back", "bring-back", "bringBack"], ["banned", "ban", "banned"]]) {
+    const marks = { bringBack: {}, banned: {} };
+    marks[list] = { "beer 1|maker": mark("Beer 1", 1), "beer 2|maker": mark("Beer 2", 2) };
+    const library = { boards: {}, marks, stash: [], years: [2026], libRev: 0 };
+    const server = makeBoard(night([beer("aaaa", 1), beer("bbbb", 2)]), library);
+    const page = await treePage(server, { storage: new Map([[KEY, "1900000000000." + "a".repeat(64)]]) });
+    await page.gg.loadLibrary();
+    await page.press(`#log-body [data-act="tab"][data-tab="${tab}"]`);
+    const sel = `#log-body [data-act="${act}"]`;
+    const tap = async timeStamp => {
+      const b = page.find(sel);
+      page.events.click.forEach(fn => fn({ target: b, timeStamp }));
+      await settle();
+    };
+    await tap(5000);
+    check(server.posts.length === 1 && page.find(sel)?.dataset.name === "Beer 2", `marks: the test could not take a beer off the ${tab} list`);
+    await tap(5150);
+    check(server.posts.length === 1 && page.find(sel)?.dataset.name === "Beer 2", `marks: a double tap took the next beer off the ${tab} list too`);
+    await tap(6000);
+    check(server.posts.length === 2 && !page.find(sel), `marks: a later press on the ${tab} list was dropped`);
+  }
+}
+
+// Opening a beer in the standings draws the standings alone.
+{
+  const page = await treePage(makeBoard(night([beer("aaaa", 1), beer("bbbb", 2)])));
+  const kept = page.find('#log-body [data-act="bring-back"]');
+  await page.press('#board-list [data-act="toggle-row"][data-pid="bbbb"]');
+  check(page.find('#board-list [data-act="edit"][data-pid="bbbb"]'), "row: a press did not open the beer");
+  check(kept.isConnected, "row: opening a beer drew the beer log again");
+  await page.press('#board-list [data-act="toggle-row"][data-pid="bbbb"]');
+  check(!page.find('#board-list [data-act="edit"]'), "row: a second press did not close the beer");
+}
+
+// The surprise list left open without a choice holds the awards back for 30 seconds, and no longer.
+{
+  const server = makeBoard(night([beer("aaaa", 1), pour("bbbb", 2), pour("cccc", 3)]));
+  const page = await clockPage(server, { open: treePage });
+  const list = page.el("#awards-body").controls().find(c => c.tagName === "SELECT");
+  list.matches = sel => sel === 'select[data-act="surprise"]';
+  const fire = type => (page.events[type] || []).forEach(fn => fn({ target: list }));
+  const drawn = name => page.el("#awards-body").innerHTML.includes(name);
+  list.focus();
+  fire("focusin");
+  server.apply({ op: "reveal", pid: "bbbb", name: "Newcomer", brewery: "", style: "", provider: "" });
+  await page.gg.poll();
+  check(page.gg.S.pours[1].revealed && !drawn("Newcomer") && page.active === list, "surprise: another phone's reveal closed a list just opened");
+  // Opened again with the focus still on it, it gets its time again.
+  await page.pass(20000);
+  fire("pointerdown");
+  await page.pass(20000);
+  check(!drawn("Newcomer"), "surprise: a list opened again was drawn over");
+  await page.pass(11000);
+  check(drawn("Newcomer"), "surprise: a list left without a choice held the awards back for good");
+  check(page.at() === "awards-h", "surprise: drawing the awards at last left the focus on " + page.at());
+}
+
+// A recap opens once however often it is tapped, and without a photo or a font that never comes.
+{
+  const server = makeBoard(night([beer("aaaa", 1, { photo: 5 })], { final: 5 }));
+  const cards = [], shown = new Set();
+  const page = await recapPage(server, cards, { open: clockPage, tweak: ctx => {
+    ctx.document.fonts = { load: () => new Promise(() => {}) };
+    ctx.Image = class { set src(v) {} };
+  } });
+  page.el("#toast").classList = { add: c => shown.add(c), remove: c => shown.delete(c) };
+  const sel = '#now [data-act="recap"]';
+  await page.press(sel);
+  await page.press(sel);
+  await page.pass(3000);
+  check(!cards.length && shown.has("show") && page.toasts.at(-1) === "Making the recap\u2026", "recap: nothing says it is still being made");
+  await page.pass(1000);
+  await page.pass(7000);
+  check(!cards.length && shown.has("show"), "recap: the photo was given up on too soon, or the message went away");
+  await page.pass(1000);
+  check(cards.length === 1, `recap: two taps and a photo that never came opened ${cards.length} cards, not 1`);
+  check(!shown.has("show"), "recap: the message stayed up over the card");
+  if (cards.length) closeRecap(cards[0]);
+  await page.press(sel);
+  await page.pass(4500);
+  await page.pass(8500);
+  check(cards.length === 2, "recap: a tap after closing the card did not open another");
+}
+
+// Every button in a beer log row sits in the row's own button group, which a phone puts under the words.
+{
+  const marks = { bringBack: { "gone|maker": { name: "Gone", brewery: "Maker", style: "", at: 1 } }, banned: {} };
+  const library = { boards: {}, marks, stash: [{ id: "stash001", name: "Lake Fog Pils", brewery: "", style: "", who: "", at: 1 }], years: [2026], libRev: 0 };
+  for (const admin of [false, true]) {
+    const storage = new Map(admin ? [["goldens-guzzlers-admin", "1900000000000." + "a".repeat(64)]] : []);
+    const page = await openPage(makeBoard(night([beer("aaaa", 1, { photo: 5 })]), library), { storage });
+    await page.gg.loadLibrary();
+    for (const [tab, want] of [["all", admin ? 3 : 2], ["back", 1], ["stash", admin ? 2 : 1]]) {
+      page.gg.LOG.tab = tab;
+      page.gg.renderLog();
+      const row = page.logBody.innerHTML.split('<li class="log-item')[1] || "";
+      const [words, group = ""] = row.split("</li>")[0].split('<div class="mark-btns">');
+      const inside = (group.match(/<button/g) || []).length;
+      check(!words.includes("<button") && inside === want, `log row: the ${tab} row for ${admin ? "the admin" : "a taster"} holds ${inside} grouped buttons, not ${want}`);
+    }
+  }
+}
+
 // The stylesheet's share of the same faults: text an iPhone does not zoom in on, a style list that wraps, a
 // message as wide as the phone allows, and nothing moving or blurring behind the pour view.
 {
@@ -2450,6 +2643,10 @@ for (const [search, test] of [["", false], ["?board=test", true]]) {
   check(/width: max-content; max-width: calc\(100vw - 32px\)/.test(rule(".toast")) && /border-radius: 22px/.test(rule(".toast")), "message: it is squeezed to half the phone, or its corners cut its words");
   check(/(^|[^-])backdrop-filter: none/.test(rule("#now.focus")) && /-webkit-backdrop-filter: none/.test(rule("#now.focus")), "pour view: the card still blurs a page nobody can see");
   check(/display: none/.test(rule("body.pour-mode .bubbles")), "pour view: the bubbles still rise behind it");
+  const wide = style.indexOf(".log-item.pic { grid-template-columns: 44px minmax(0, 1fr) auto; }");
+  const narrow = style.search(/@media \(max-width: 560px\) \{\s*\.log-item:not\(\.pic\) \{ grid-template-columns: minmax\(0, 1fr\); \}\s*\.log-item\.pic \{ grid-template-columns: 44px minmax\(0, 1fr\); \}\s*\.log-item > \.mark-btns \{ grid-column: 1 \/ -1; flex-flow: row wrap;/);
+  check(wide > 0 && narrow > wide, "log row: on a phone the buttons still take the width of the beer's words");
+  check(/min-width: 44px; min-height: 40px/.test(rule(".x")), "log row: the stash's pencil and cross are too small to press");
 }
 
 if (failed) { console.log(`family pages: ${failed} of ${checks} checks failed`); process.exit(1); }
