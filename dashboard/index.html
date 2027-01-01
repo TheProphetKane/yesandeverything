@@ -340,7 +340,7 @@
   .lensgrid.dimrow .lg-cell.off { opacity: 0.28; }
   .lensgrid.big { grid-template-columns: 132px repeat(12, 1fr); gap: 3px; }
   /* the score itself, small enough that 100 fits a column on a phone */
-  .lensgrid.big .lg-cell { color: var(--ink-0); font-size: 9px; font-weight: 700; letter-spacing: -.5px; line-height: 22px; text-align: center; }
+  .lensgrid.big .lg-cell { color: var(--ink-0); font-size: 9px; font-weight: 700; letter-spacing: -.5px; line-height: 22px; text-align: center; cursor: default; }
   .lensgrid .lg-tag { display: none; }
   @media (max-width: 400px) {
     .lensgrid.big { grid-template-columns: 88px repeat(12, minmax(0, 1fr)); gap: 2px; }
@@ -1032,7 +1032,16 @@
   }
 
   @media (pointer: coarse) {
-    .wdots button { width: 14px; height: 14px; }
+    /* A dot answers a finger 6 pixels to each side, half the gap, so no two overlap, and 15 above and
+       below. The chosen dot is drawn a quarter larger, so its area is set smaller to come out the same. */
+    .wdots { gap: 12px; padding: 15px 0; }
+    .wdots button { width: 14px; height: 14px; position: relative; }
+    .wdots button::after { content: ""; position: absolute; inset: -16px -7px; }
+    .wdots button.on::after { inset: -11.6px -4.4px; }
+    /* the two link arrows and the chips on the project card; the padding moves no line of text */
+    .spot-head .name .repo { display: inline-block; padding: 12px 14px; margin: -12px 0; }
+    .chips { max-height: none; }
+    .chips .chip { padding: 9px 12px; }
     .fpill, button.refresh, .auto-btn { min-height: 38px; }
     .ptabs { gap: 8px; }
     .ptab { line-height: 30px; padding: 0 12px; }
@@ -2457,11 +2466,8 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
         var c = el("span", { className: "lg-cell" + (v == null ? " void" : "") + off });
         c.style.background = lensColor(v);
         c.title = p.tag + " · " + L[1] + ": " + (v == null ? "not scored" : v);
-        if (v != null && !touch) c.addEventListener("click", function (e) {
-          e.stopPropagation();
-          var i = CYCLE.indexOf(p.id);
-          if (i >= 0) jumpTo(i);
-        });
+        var at = CYCLE.indexOf(p.id); // below zero for a retired project, whose cells leave the click to the panel
+        if (v != null && at >= 0 && !touch) c.addEventListener("click", function (e) { e.stopPropagation(); jumpTo(at); });
         box.appendChild(c);
       });
     });
@@ -2482,7 +2488,7 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
     if (!LAST) return;
     var rows = lensProjects();
     var outer = el("div");
-    outer.appendChild(el("div", { className: "list-meta", text: "each cell is one lens score from that project's latest review pass. Twelve core lenses run on every project; the domain lenses below are matched to each project's tags." }));
+    outer.appendChild(el("div", { className: "list-meta", text: "each cell is one lens score from that project's latest review pass. Twelve core lenses run on every project; the domain lenses below are matched to each project's tags. Press a project's name to show its card." }));
     var grid = el("div", { className: "lensgrid big" });
     grid.appendChild(el("span"));
     CORE_LENSES.forEach(function (L) {
@@ -2493,6 +2499,10 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
       var lab = el("span", { className: "lg-lab", title: p.displayName + reviewWords(p.id) }, [swatch(p.hue), el("span", { className: "lg-full", text: p.displayName }), el("span", { className: "lg-tag", text: p.tag })]);
       lab.style.fontSize = "11px";
       lab.style.color = "var(--fg-1)";
+      // the name turns the wheel and the cells do not, so a finger on a score leaves the dialog open
+      var about = lab.title;
+      spotlightRow(lab, "kr-link", p.id, p.displayName);
+      lab.title = about; // which says when the project was reviewed
       grid.appendChild(lab);
       CORE_LENSES.forEach(function (L) {
         var v = sc[L[0]];
@@ -2500,8 +2510,6 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
         c.style.background = lensColor(v);
         c.style.height = "22px";
         c.title = p.tag + " · " + L[1] + ": " + (v == null ? "not scored" : v);
-        var at = CYCLE.indexOf(p.id); // below zero for a retired project, which has no slot
-        if (v != null && at >= 0) c.addEventListener("click", function () { closeOverlay(); jumpTo(at); });
         grid.appendChild(c);
       });
     });

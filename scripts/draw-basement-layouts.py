@@ -5,8 +5,8 @@
                                                utilities), and prints each room's size, the bin count and the lane
 
 Feet throughout, measured from the basement's rear corner on the garage side: x runs toward the far
-wall, y runs from the walkout wall toward the street. The basement is a 36 by 33 rectangle with
-9-inch poured walls, plus a 12 by 2 foot bump-out under the front porch that the walk-through of
+wall, y runs from the walkout wall toward the street. The basement is a rectangle with
+9-inch poured walls, plus a bump-out under the front porch that the walk-through of
 November 5, 2026 found real. What the layout keeps where it is: the stair (the run under the loft
 stair, the landing, the run toward the front), the bath rough-in at the stair's foot, the walkout
 slider with the full-size window beside it in the rear wall, the two small high windows in the far

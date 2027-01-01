@@ -25,6 +25,10 @@
 // After those: a save or a read that never gets an answer, the drawings' spoken descriptions and their
 // zoom, and the old plans, file numbers and promises the closed page carried.
 //
+// Then: where the page sends a change and exactly what it sends, every figure the script prints, each hidden
+// control by itself, the strip at the foot, the reader's place when the controls arrive, a double tap on a
+// switch, the pop-out's bar, and the room kept for each drawing.
+//
 // The script is cut out of the built page and run against a small fake document, with its job
 // cards read from the page, so the test runs the code that ships.
 
@@ -52,6 +56,12 @@ const STALE = id => `Somebody changed ${label(id)} more recently. Check it and t
 const LATE = (id, field) => `No answer came for ${label(id, field)}, so that change may not have saved. Check it, and tap again if it did not.`;
 const FULL = { error: "The plan is full." };
 const REFUSED = (id, field) => `Not saved: ${label(id, field)}. ${FULL.error} Try it again.`;
+// The address the Worker answers for the plan, read from its source.
+const ROUTE = (/^export const PLAN_ROUTE = "([^"]+)";/m.exec(readFileSync(join(root, "workers", "family-votes", "src", "worker.js"), "utf8")) || [])[1] || "";
+// What the page built for every total: the three tiles, and each section's table.
+const builtTiles = [...page.matchAll(/ data-g="([^"]*)">([^<]*)</g)].map(m => [m[1], m[2]]);
+const builtTotals = [...page.matchAll(/<table class="t-total" data-sec="([^"]*)">(.*?)<\/table>/gs)]
+  .map(([, sec, body]) => ({ sec, cells: [...body.matchAll(/ data-t="([^"]*)">([^<]*)</g)].map(m => [m[1], m[2]]) }));
 const settle = () => new Promise(r => setTimeout(r, 5));
 
 const element = () => {
@@ -110,11 +120,16 @@ const cardTags = [...page.matchAll(/<article [^>]*data-job="[^>]*>/g)].map(m => 
 
 // Opens the page. Every request waits in `asked` until the test answers it.
 // `store` is the phone's storage, so two pages opened on one store are the same phone.
-const open = ({ storedName = "Jane", withList = false, typed = "Jane", store = new Map(), at = 1e12 } = {}) => {
+// `view` is what a scrolled reader sees: the page's scroll and the things in it, each with its place.
+const open = ({ storedName = "Jane", withList = false, typed = "Jane", store = new Map(), at = 1e12, view = null } = {}) => {
   const pages = [], clock = { now: at, reloads: 0 };
   const asked = [], cards = [], boxes = {}, switches = {}, tags = {}, timers = new Map();
   let timerId = 0;
-  const tiles = [...page.matchAll(/ data-g="([^"]*)">([^<]*)</g)].map(([, g, text]) => Object.assign(element(), { dataset: { g }, textContent: text }));
+  const tiles = builtTiles.map(([g, text]) => Object.assign(element(), { dataset: { g }, textContent: text }));
+  const totals = builtTotals.map(({ sec, cells }) => {
+    const tds = cells.map(([t, text]) => Object.assign(element(), { dataset: { t }, textContent: text }));
+    return Object.assign(element(), { dataset: { sec }, tds, querySelectorAll: sel => (sel === "[data-t]" ? tds : []) });
+  });
   for (const tag of cardTags) {
     const card = element();
     for (const [, k, v] of tag.matchAll(/data-([a-z]+)="([^"]*)"/g)) card.dataset[k] = v;
@@ -126,21 +141,29 @@ const open = ({ storedName = "Jane", withList = false, typed = "Jane", store = n
     cards.push(card);
   }
   const note = element(), saving = element(), progress = element(), log = listElement(), controls = element(), doc = element(), win = element(), newer = element();
+  const listDone = element(), changes = element(), noteClose = element();
+  const wrap = Object.assign(element(), { style: {} }), foot = Object.assign(element(), { offsetHeight: 120 });
   let nameButton = null;
   const whoBar = Object.assign(element(), { appendChild: b => { nameButton = b; } });
   class Clock extends Date { static now() { return clock.now; } }
+  const hiddenParts = { ".controls": controls, ".list-done": listDone, "#who-bar": whoBar, "#plan-progress": progress, "details.changes": changes };
   const document = Object.assign(doc, {
     visibilityState: "visible",
-    getElementById: id => ({ "plan-note": note, "plan-saving": saving, "plan-progress": progress, "plan-log": log, "who-bar": whoBar, "newer-build": newer })[id] || null,
-    querySelectorAll: sel => (sel.startsWith("article.job") ? cards : sel.startsWith(".controls") ? [controls]
+    getElementById: id => ({ "plan-note": note, "plan-note-close": noteClose, "plan-saving": saving, "plan-progress": progress, "plan-log": log, "who-bar": whoBar, "newer-build": newer })[id] || null,
+    querySelectorAll: sel => (sel.startsWith("article.job") ? cards
+      : sel.startsWith(".controls") ? sel.split(",").map(s => hiddenParts[s.trim()]).filter(Boolean)
+      : sel.startsWith(".wrap > ") ? (view ? view.things : [])
+      : sel === "table.t-total[data-sec]" ? totals
       : sel === "[data-g]" ? tiles
       : table && sel === "tr[data-job]" ? table.rows.filter(r => r.dataset.job)
       : table && sel === "tr[data-group]" ? table.rows.filter(r => r.dataset.group) : []),
     createElement: element,
-    querySelector: sel => (sel === 'meta[name="house-plan-build"]' && BUILD ? { content: BUILD } : null),
+    querySelector: sel => (sel === 'meta[name="house-plan-build"]' && BUILD ? { content: BUILD }
+      : sel === ".wrap" ? wrap : sel === ".plan-foot" ? foot : sel === ".site-nav" && view ? view.menu : null),
   });
   const table = withList ? list(document) : null;
-  const window = Object.assign(win, { prompt: () => typed });
+  const window = Object.assign(win, { prompt: () => typed, scrollY: view ? view.scrollY : 0, scrollBy: (x, y) => view.scrolls.push(y) });
+  if (view) view.controls = controls;
   vm.runInNewContext(script, {
     document, window, console, Date: Clock, AbortController,
     setTimeout: (fn, ms) => { timers.set(++timerId, { fn, at: clock.now + ms }); return timerId; },
@@ -154,7 +177,7 @@ const open = ({ storedName = "Jane", withList = false, typed = "Jane", store = n
       const cut = new Promise((_, no) => opts.signal?.addEventListener("abort", () => no(new Error("The user aborted a request."))));
       cut.catch(reject);
       (url === "/house-plan/" ? pages : asked).push({
-      cache: opts.cache, viewer: (opts.headers || {})["x-viewer-name"],
+      url, type: (opts.headers || {})["content-type"], cache: opts.cache, viewer: (opts.headers || {})["x-viewer-name"],
       page: async (html, status = 200) => { resolve({ ok: status < 400, status, text: async () => html }); await settle(); },
       post: opts.method === "POST", body: opts.body ? JSON.parse(opts.body) : null,
       answer: async (j, status = 200) => { resolve({ ok: status < 400, status, json: async () => j }); await settle(); },
@@ -167,7 +190,7 @@ const open = ({ storedName = "Jane", withList = false, typed = "Jane", store = n
     }),
   });
   return {
-    asked, boxes, switches, tags, tiles, note, saving, progress, log, controls, table, document, pages, clock, newer, timers,
+    asked, boxes, switches, tags, tiles, note, saving, progress, log, controls, hiddenParts, totals, noteClose, wrap, foot, table, document, pages, clock, newer, timers,
     wait: async seconds => {
       clock.now += seconds * 1000;
       for (const [id, t] of [...timers]) if (t.at <= clock.now) { timers.delete(id); t.fn(); }
@@ -178,6 +201,7 @@ const open = ({ storedName = "Jane", withList = false, typed = "Jane", store = n
     flip: async id => { switches[id].fire("click"); await settle(); },
     show: async () => { document.visibilityState = "visible"; document.fire("visibilitychange"); await settle(); },
     hide: async () => { document.visibilityState = "hidden"; document.fire("visibilitychange"); await settle(); },
+    close: async () => { noteClose.fire("click"); await settle(); },
     online: async () => { window.fire("online"); await settle(); },
     // True when closing the page asks first.
     leave: () => { let asks = false; window.fire("beforeunload", { preventDefault: () => { asks = true; } }); return asks; },
@@ -198,9 +222,15 @@ const [A, B] = marked.map(c => c.id);
   await p.tick(A, true);
   await p.flip(A);
   check(p.boxes[A].checked && p.switches[A].textContent === "Move to Needed", "both taps show before their answers");
+  const sent = { job: A, name: "Jane", set: p.clock.now };
+  check(ROUTE.length > 1 && !p.asked[0].post && p.asked[0].url === ROUTE, "the plan is read at the address the Worker answers");
+  check(p.asked[1].post && p.asked[1].url === ROUTE && p.asked[1].type === "application/json", "a change goes to that address as JSON");
+  check(JSON.stringify(Object.entries(p.asked[1].body).sort()) === JSON.stringify(Object.entries({ ...sent, field: "done", value: true }).sort()), "a Done tap sends its job, field, value, name, and time");
   await p.asked[1].fail();
   check(!p.boxes[A].checked, "the failed tick comes off while the second change waits");
   check(p.switches[A].textContent === "Move to Needed", "the change still waiting stays on the page");
+  check(p.asked[2].post && p.asked[2].url === ROUTE && p.asked[2].type === "application/json"
+    && JSON.stringify(Object.entries(p.asked[2].body).sort()) === JSON.stringify(Object.entries({ ...sent, field: "mark", value: "want" }).sort()), "a switch sends its job, field, value, name, and time");
   await p.asked[2].fail();
   check(!p.boxes[A].checked, "two failed changes leave the box unticked");
   check(p.switches[A].textContent === "Move to Wanted", "two failed changes leave the job in Needed");
@@ -250,17 +280,26 @@ const [A, B] = marked.map(c => c.id);
   check(p.note.hidden && p.boxes[A].checked, "a read that holds the change, made from another phone, clears its message");
 }
 
-// 2. The shared state is read again, and a failed read is said out loud.
+// 2. The shared state is read again, and a failed read is said out loud. Five kinds of control are built
+// hidden, and each one shows after the first good read.
 {
-  const p = open();
+  const p = open(), parts = Object.entries(p.hiddenParts);
+  for (const [sel, el] of parts) check(el.hidden, `${sel} is hidden before the first answer`);
   await p.asked[0].fail();
-  check(p.controls.hidden, "with no shared state the controls stay hidden");
+  for (const [sel, el] of parts) check(el.hidden, `with no shared state ${sel} stays hidden`);
   check(p.note.textContent === FIRST && !p.note.hidden, "a failed first read shows the note and says the controls are missing");
   await p.online();
   check(p.asked.length === 2, "coming online reads again");
   if (p.asked[1]) await p.asked[1].answer(plan({ [A]: { done: true } }));
   check(!p.controls.hidden && p.boxes[A].checked, "a later read reveals the controls and the finished job");
+  for (const [sel, el] of parts) check(!el.hidden, `a good read shows ${sel}`);
   check(p.note.hidden, "a later read clears the note");
+  const tags = re => [...page.matchAll(re)].map(m => m[0]), all = list => list.every(t => / hidden>$/.test(t));
+  const controls = tags(/<div class="controls"[^>]*>/g), boxes = tags(/<label class="list-done"[^>]*>/g);
+  check(controls.length === cardTags.length && all(controls), "every card's controls are built hidden");
+  check(boxes.length === listTags.filter(t => t.includes("data-job=")).length && boxes.length > 1 && all(boxes), "every Done box in the list is built hidden");
+  for (const re of [/<p [^>]*id="who-bar"[^>]*>/g, /<p [^>]*id="plan-progress"[^>]*>/g, /<details class="changes"[^>]*>/g])
+    check(tags(re).length === 1 && all(tags(re)), `${re.source} is built once, hidden`);
 }
 {
   const p = open();
@@ -470,6 +509,33 @@ check(!/the one replacements|The (?:1|one) jobs/.test(page), "the budget note an
 
 // 12. The totals say they are rounded, since the lines do not always add up.
 check(page.includes("Each total is rounded outward to the hundred on its own, so the lines can differ from their sum by $100."), "the plan says how its totals are rounded");
+// Python writes each total into the page and the script draws over it, so both are held to the sums here.
+{
+  const jobs = cardTags.map(t => Object.fromEntries([...t.matchAll(/data-(job|mark|sec|fam)="([^"]*)"/g)].map(m => [m[1], m[2]])));
+  const hundred = (v, round) => "$" + (round(v / 100) * 100).toLocaleString("en-US");
+  const total = (list, marks) => {
+    const [low, high] = list.filter(j => j.fam && marks.includes(j.mark)).map(j => j.fam.split(",").map(Number)).reduce((a, b) => [a[0] + b[0], a[1] + b[1]], [0, 0]);
+    return high ? `${hundred(low, Math.floor)} to ${hundred(high, Math.ceil)}` : "$0";
+  };
+  const MARKS = { need: ["need"], want: ["want"], all: ["need", "want"], both: ["need", "want"] };
+  const due = (list, key) => total(list, MARKS[key.replace(/-fam$/, "")]);
+  const wrong = (p, list) => [
+    ...p.tiles.filter(t => t.textContent !== due(list, t.dataset.g)).map(t => `${t.dataset.g} reads ${t.textContent}`),
+    ...p.totals.flatMap(s => s.tds.filter(t => t.textContent !== due(list.filter(j => j.sec === s.dataset.sec), t.dataset.t)).map(t => `section ${s.dataset.sec} ${t.dataset.t} reads ${t.textContent}`)),
+  ];
+  const sections = new Set(jobs.map(j => j.sec));
+  check(builtTiles.length === 3 && sections.size > 1 && builtTotals.length === sections.size && builtTotals.every(s => sections.has(s.sec) && s.cells.length === 3), "the page has its three headline totals and three for every section");
+  const p = open();
+  await p.asked[0].answer(plan());
+  check(JSON.stringify(p.tiles.map(t => t.textContent)) === JSON.stringify(builtTiles.map(t => t[1])), "the script prints the headline totals the page was built with");
+  check(JSON.stringify(p.totals.map(s => s.tds.map(t => t.textContent))) === JSON.stringify(builtTotals.map(s => s.cells.map(c => c[1]))), "the script prints the section totals the page was built with");
+  check(!wrong(p, jobs).length, `every total is its jobs' sum, rounded outward: ${wrong(p, jobs).join(", ")}`);
+  const moved = jobs.find(j => j.mark === "need" && /^[1-9]/.test(j.fam));
+  await p.online();
+  await p.asked[1].answer(plan({ [moved.job]: { mark: "want" } }));
+  const after = jobs.map(j => (j === moved ? { ...j, mark: "want" } : j));
+  check(!wrong(p, after).length, `a job moved to Wanted moves its price in every total: ${wrong(p, after).join(", ")}`);
+}
 
 // 13. A plan left open offers a newer version once two reads more than ten minutes apart both differ, and
 // never reloads by itself.
@@ -555,6 +621,8 @@ check(page.includes("Each total is rounded outward to the hundred on its own, so
   const WORD = "f57dbb83bc838bda3c0cf7d6091e9a3c16f824cef7ebef8faad554bf5ebc7ad4";
   const carries = text => [...new Set(text.toLowerCase().match(/[\p{L}\p{N}]+/gu) || [])]
     .some(w => createHash("sha256").update(w).digest("hex") === WORD);
+  const SOURCE = /brochure|\bcounty\b[^.|<]{0,60}\b(?:outline|sketch|measured)|\b(?:outline|sketch|measured)\b[^.|<]{0,60}\bcounty\b/i;
+  const EXACT = /(?<!about )\b36 (?:by|x) 33\b|(?<!about )\b12 (?:by|x) 2\b(?! inch)/i;
   const files = ["", "floors", "basement", "bins", "dnd-room", "done"].map(n => ["house-plan", n, "index.html"])
     .concat(readdirSync(join(root, "docs")).filter(n => /^HOUSE-PLAN-.*\.md$/i.test(n)).map(n => ["docs", n]));
   for (const parts of files) {
@@ -575,6 +643,10 @@ check(page.includes("Each total is rounded outward to the hundred on its own, so
     check(!/\brun by [A-Z][a-z]+ [A-Z][a-z]+ of\b/.test(text), `${at}: the radon test names its company and no person`);
     check(!/media folder/i.test(text), `${at}: no private folder is named`);
     check(!/signed contract|earnest money/i.test(text), `${at}: nothing dates the contract`);
+    // Nothing says where the plans came from, sizes the whole house to the foot, or dates it past the early 2000s.
+    check(!SOURCE.test(text), `${at}: nothing says what the plans were drawn from`);
+    check(!EXACT.test(text), `${at}: the basement's outline is given as about`);
+    check(!/\b200[1-9]\b/.test(text) && !/\b2[2-4][- ]years?\b/i.test(text), `${at}: no build year and no age that gives it`);
     // A yearly saving beside the tax bill lets a reader work out the price paid, so an appeal has no figure.
     const blocks = parts.at(-1).endsWith(".md") ? text.split("\n") : text.match(/<(tr|li|article)\b[\s\S]*?<\/\1>/g) || [];
     check(!blocks.some(b => /\bappeal/i.test(b) && /\$\s?\d/.test(b)), `${at}: an appeal carries no dollar figure`);
@@ -587,6 +659,17 @@ check(page.includes("Each total is rounded outward to the hundred on its own, so
   for (const dir of ["floors", "basement", "bins", "dnd-room"]) {
     for (const n of readdirSync(join(root, "house-plan", dir)).filter(n => /\.(svg|html)$/.test(n)))
       check(!/county record/i.test(readFileSync(join(root, "house-plan", dir, n), "utf8")), `${dir}/${n}: no size off the county record`);
+    for (const n of readdirSync(join(root, "house-plan", dir)).filter(n => n.endsWith(".svg"))) {
+      const text = readFileSync(join(root, "house-plan", dir, n), "utf8");
+      check(!SOURCE.test(text) && !EXACT.test(text), `${dir}/${n}: no source and no exact outline`);
+    }
+  }
+  // The scripts that draw and build the pages are public too.
+  const scripts = readdirSync(join(root, "scripts")).filter(n => /^(?:draw|build)-(?:house|basement).*\.py$/.test(n));
+  check(scripts.length === 4, "the house scripts are in scripts");
+  for (const n of scripts) {
+    const text = readFileSync(join(root, "scripts", n), "utf8").replace(/\s+/g, " ");
+    check(!SOURCE.test(text) && !EXACT.test(text) && !/builder's (?:own|printed)/i.test(text), `scripts/${n}: no source and no exact outline`);
   }
   // The association row gives round dues and no name: no capital past the first letter of a sentence.
   const row = (/<td [^>]*data-label="Item">Association<\/td>\s*<td [^>]*data-label="Fact">([^<]*)<\/td>/.exec(page) || [])[1];
@@ -683,6 +766,13 @@ for (const name of ["", "floors", "basement", "bins", "dnd-room", "done"]) {
   const style = html.slice(html.indexOf("<style>") + 7, html.indexOf("</style>"));
   check(/^html \{[^}]*scroll-padding-top: 4\.5rem;/m.test(style) && !/scroll-margin-top/.test(style), `${at}: a jump stops below the menu`);
   check(/^\.site-nav \{[^}]*flex-wrap: nowrap;[^}]*overflow-x: auto;/m.test(style) && /^\.site-nav > \* \{[^}]*flex-shrink: 0;[^}]*white-space: nowrap;/m.test(style), `${at}: the menu keeps to one row`);
+  // The pop-out: its bar keeps Full size and Close side by side, apart, and the picture takes the rest. A
+  // display rule on a closed dialog would show it.
+  check(/^dialog\[open\] \{ display: flex; flex-direction: column; \}/m.test(style) && !/^dialog \{[^}]*display:/m.test(style), `${at}: only an open pop-out is laid out`);
+  check(/^dialog \.bar > span:last-child \{ display: flex; flex: none; align-items: center; gap: 1rem; \}/m.test(style), `${at}: the pop-out's link and button do not shrink onto two lines`);
+  check(/^dialog \.bar button \{ min-height: 44px;/m.test(style), `${at}: the pop-out's Close is 44 pixels tall`);
+  check(/^dialog \.pic \{ flex: 1 1 auto; min-height: 0; overflow: auto;/m.test(style), `${at}: the picture scrolls in the room the bar leaves`);
+  check(/<span class="title"><\/span><span><a class="full"[^>]*>Full size<\/a> <button class="close"/.test(html), `${at}: the link and the button are the bar's last part`);
   if (name) continue;
   check(/^#newer-build \{ position: sticky; right: 0; \}/m.test(style), "the newer version button stays in sight at the end of a menu wider than the window");
   check(!/^\.job\.done [^{]*\{[^}]*opacity/m.test(style), "a finished job's text is not faded");
@@ -793,7 +883,7 @@ for (const name of ["", "floors", "basement", "bins", "dnd-room", "done"]) {
   }
   const floors = text("floors"), drawn = readFileSync(join(root, "house-plan", "floors", "main.svg"), "utf8");
   check(/About 510 square feet/.test(floors) && /about 510 sq ft/.test(drawn), "the garage has the size it is drawn at, on the page and the drawing");
-  check(/<li>The loft\. /.test(floors.slice(floors.indexOf("Where the drawing may not match"))), "the floors page says the loft departs from the builder's drawing");
+  check(/<li>The loft\. /.test(floors.slice(floors.indexOf("Where the drawing may not match"))), "the floors page says the loft departs from an earlier drawing");
   check(!/changes one thing from the drawing/.test(text("basement")), "the basement page does not call a wall already drawn a change");
 }
 
@@ -965,6 +1055,103 @@ for (const [how, lose] of [
     const q = open({ store: new Map([["house-plan-unsent", junk]]) });
     await settle();
     check(q.asked.length === 1 && !q.asked[0].post, `the page opens over ${junk}`);
+  }
+}
+
+// 29. The strip at the foot. Close takes a change's message away, the next failure shows again, and the failed
+// read's message stays. While the strip shows, the page ends that much lower.
+{
+  const ROOM = "calc(120px + 5rem)";
+  const p = open();
+  check(p.noteClose.hidden && !p.wrap.style.paddingBottom, "with no message there is no Close and no extra room");
+  await p.asked[0].fail();
+  check(p.noteClose.hidden && p.wrap.style.paddingBottom === ROOM, "the failed read's message makes room and has no Close");
+  await p.online();
+  await p.asked[1].answer(plan());
+  check(!p.wrap.style.paddingBottom, "the room goes with the message");
+  await p.tick(A, true);
+  check(p.wrap.style.paddingBottom === ROOM, "the saving line makes room too");
+  p.foot.offsetHeight = 60;
+  await p.asked[2].answer(FULL, 429);
+  check(!p.noteClose.hidden && p.wrap.style.paddingBottom === "calc(60px + 5rem)", "a failed change shows Close and the room fits the strip");
+  await p.close();
+  check(p.note.hidden && !p.note.textContent && p.noteClose.hidden && !p.wrap.style.paddingBottom, "Close takes the message, itself, and the room away");
+  await p.tick(A, true);
+  await p.asked[3].answer(FULL, 429);
+  check(p.note.textContent === REFUSED(A) && !p.note.hidden && !p.noteClose.hidden, "a later failure shows again");
+  await p.online();
+  await p.asked[4].fail();
+  check(p.note.textContent === REFUSED(A), "a change's message stands over the failed read's");
+  await p.close();
+  check(p.note.textContent === LOAD && !p.note.hidden && p.noteClose.hidden, "the failed read's message survives Close");
+  check(/<p [^>]*id="plan-note"[^>]*><\/p><button type="button" class="switch" id="plan-note-close" hidden>Close<\/button><\/div>/.test(page), "Close is built hidden, outside the message");
+}
+// A closed message still settles: the read that shows the change saved drops the phone's copy.
+{
+  const store = new Map(), p = open({ store });
+  await p.asked[0].answer(plan());
+  await p.tick(A, true);
+  await p.asked[1].fail();
+  await p.close();
+  await p.asked[2].answer(plan({ [A]: { done: true } }));
+  check(JSON.parse(store.get("house-plan-unsent")).length === 0 && p.note.hidden, "a read that shows a closed message's change saved drops the phone's copy");
+}
+
+// 30. The first good read shows every control at once. What the reader was looking at stays where it was, and
+// a later read moves nothing.
+{
+  const at = (top, height, grows = 0) => ({ getBoundingClientRect() {
+    const t = top + (view.controls.hidden ? 0 : grows) + (view.box?.checked ? 30 : 0);
+    return { top: t, bottom: t + height };
+  } });
+  const view = { scrollY: 9000, scrolls: [], menu: { getBoundingClientRect: () => ({ top: 0, bottom: 50 }) } };
+  view.things = [at(-900, 300, 180), at(-100, 140, 1100), at(40, 300, 1200), at(360, 300, 1241)];
+  const p = open({ view });
+  view.box = p.boxes[A];
+  await p.asked[0].fail();
+  check(!view.scrolls.length, "a failed read scrolls nothing");
+  await p.online();
+  await p.asked[1].answer(plan());
+  check(view.scrolls.join() === "1200", "the page scrolls once, by what the first thing below the menu moved");
+  await p.online();
+  await p.asked[2].answer(plan({ [A]: { done: true } }));
+  check(view.scrolls.length === 1, "a later read scrolls nothing");
+  for (const [what, change] of [["a page at its top", { scrollY: 0 }], ["a browser that held the place", { things: [at(40, 300)] }]]) {
+    Object.assign(view, { scrollY: 9000, scrolls: [], box: null }, change);
+    const q = open({ view });
+    await q.asked[0].answer(plan());
+    check(!q.controls.hidden && !view.scrolls.length, `${what} is not scrolled`);
+  }
+}
+
+// 31. The second tap of a double tap on a switch is not a second move.
+{
+  const p = open();
+  await p.asked[0].answer(plan());
+  await p.flip(A);
+  await p.flip(A);
+  p.clock.now += 400;
+  await p.flip(A);
+  await p.asked[1].answer(plan({ [A]: { mark: "want" } }));
+  check(p.asked.length === 2 && p.switches[A].textContent === "Move to Needed", "a double tap moves the job once");
+  p.clock.now += 200;
+  await p.flip(A);
+  check(p.asked.length === 3 && p.asked[2].body.value === "need", "a tap after that moves it back");
+  await p.flip(B);
+  await p.asked[2].answer(plan({ [A]: { mark: "need" } }));
+  check(p.asked.length === 4 && p.asked[3].body.job === B, "another job's switch does not wait");
+}
+
+// 32. Every drawing on a page states its own width and height there, so its room is kept before it arrives.
+for (const name of ["floors", "basement", "bins", "dnd-room"]) {
+  const html = readFileSync(join(root, "house-plan", name, "index.html"), "utf8");
+  const shown = [...html.matchAll(/<figure class="layout".*?<img ([^>]*)>/gs)].map(m => m[1]);
+  check(shown.length > 0, `${name}: the page shows a drawing`);
+  const size = (text, side) => (new RegExp(`(?:^|\\s)${side}="(\\d+)"`).exec(text) || [])[1];
+  for (const img of shown) {
+    const src = (/src="([^"?]*)/.exec(img) || [])[1];
+    const svg = (/<svg\b[^>]*>/.exec(readFileSync(join(root, "house-plan", name, src), "utf8")) || [""])[0];
+    check(["width", "height"].every(s => size(img, s) && size(img, s) === size(svg, s)), `${name}: ${src} keeps its own shape on the page`);
   }
 }
 

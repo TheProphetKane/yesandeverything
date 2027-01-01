@@ -6,7 +6,7 @@
 <meta name="robots" content="noindex, nofollow">
 <meta name="color-scheme" content="dark">
 <meta name="theme-color" content="#070b17">
-<meta name="gg-build" content="2027-01-01-0045">
+<meta name="gg-build" content="2027-01-01-0525">
 <meta name="description" content="Golden&rsquo;s Guzzlers, the family's annual blind beer tasting: thumbs votes, reveals, standings and awards.">
 <title>Golden&rsquo;s Guzzlers · Beer Tasting Night</title>
 <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
@@ -341,8 +341,9 @@ details.more > summary b { font-family: var(--font-data); font-weight: 600; colo
 .guess-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; padding: 2px 0 12px; }
 @media (min-width: 560px) { .guess-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 .g { display: grid; gap: 4px; font-size: .82rem; color: var(--muted); }
+/* An iPhone zooms the page in on a field with text under 16 pixels, so none goes below 1rem. */
 select, input {
-  width: 100%; font: inherit; color: var(--ink); background: #0a1126;
+  width: 100%; font: inherit; font-size: 1rem; color: var(--ink); background: #0a1126;
   border: 1.5px solid rgba(255, 214, 90, .3); border-radius: 10px; padding: 9px 10px;
 }
 select:focus, input:focus { outline: none; border-color: var(--gold-2); box-shadow: 0 0 0 3px rgba(255, 204, 51, .22); }
@@ -404,11 +405,11 @@ input::placeholder { color: #6f7ca3; }
   background: #0d1532; border: 1.5px solid rgba(255, 214, 90, .6); border-radius: 12px;
   box-shadow: 0 18px 36px rgba(0, 0, 0, .6);
 }
-.sugs li { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; padding: 8px 10px; border-radius: 8px; cursor: pointer; }
+.sugs li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 2px 10px; padding: 8px 10px; border-radius: 8px; cursor: pointer; }
 .sugs li.active, .sugs li:hover { background: rgba(72, 104, 255, .24); }
-.sugs .sn { min-width: 0; overflow-wrap: anywhere; }
+.sugs .sn { flex: 1 1 9em; min-width: 0; overflow-wrap: anywhere; }
 .sugs .sn b { color: var(--gold-1); }
-.sugs .sf { flex: none; font-size: .76rem; color: var(--muted); text-align: right; }
+.sugs .sf { flex: 0 1 auto; max-width: 100%; font-size: .76rem; color: var(--muted); text-align: right; }
 .sugs li.free .sn { color: var(--gold-1); }
 
 .just {
@@ -511,7 +512,7 @@ input::placeholder { color: #6f7ca3; }
 .award .win { margin: 0; font-weight: 700; font-size: 1.06rem; overflow-wrap: anywhere; }
 .award .win.muted { font-weight: 400; color: var(--muted); }
 .award .win-sub { margin: 2px 0 0; font-size: .85rem; color: var(--muted); }
-.award .pick select { margin-top: 8px; padding: 7px 9px; font-size: .9rem; }
+.award .pick select { margin-top: 8px; padding: 7px 9px; }
 .award.feature { padding: 18px; border-color: rgba(255, 214, 90, .65); background: radial-gradient(120% 170% at 0% 0%, #2a3f86, #131d44 62%); box-shadow: 0 0 26px rgba(255, 204, 51, .12); }
 .award.feature .medal { width: 72px; height: 72px; font-size: 2.1rem; }
 .award.feature h3 { font-size: 1.25rem; }
@@ -578,7 +579,7 @@ footer .mini-cap { width: 34px; height: 34px; }
 
 .toast {
   position: fixed; left: 50%; bottom: 22px; z-index: 50; translate: -50% 16px; opacity: 0; pointer-events: none;
-  padding: 10px 18px; border-radius: 999px; font-weight: 700; color: var(--navy);
+  width: max-content; max-width: calc(100vw - 32px); padding: 10px 18px; border-radius: 22px; font-weight: 700; color: var(--navy);
   background: linear-gradient(180deg, #fff3c4, #ffd84d 45%, #f2b705); box-shadow: 0 10px 30px rgba(0, 0, 0, .5);
   transition: opacity .25s, translate .25s;
 }
@@ -617,7 +618,9 @@ footer .mini-cap { width: 34px; height: 34px; }
 .log-edit { display: grid; gap: 12px; }
 /* the pour view: the beer being poured fills the screen, so nothing needs the page scrolled */
 body.pour-mode { overflow: hidden; }
-#now.focus { position: fixed; inset: 0; z-index: 55; margin: 0; border-radius: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; padding: max(14px, env(safe-area-inset-top, 0px)) max(16px, env(safe-area-inset-right, 0px)) 28px max(16px, env(safe-area-inset-left, 0px)); background: linear-gradient(180deg, #16224a, #070b17 70%); }
+/* the card covers the screen and nothing shows through it, so nothing moves or blurs behind it */
+body.pour-mode .bubbles { display: none; }
+#now.focus { position: fixed; inset: 0; z-index: 55; margin: 0; border-radius: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; padding: max(14px, env(safe-area-inset-top, 0px)) max(16px, env(safe-area-inset-right, 0px)) 28px max(16px, env(safe-area-inset-left, 0px)); background: linear-gradient(180deg, #16224a, #070b17 70%); -webkit-backdrop-filter: none; backdrop-filter: none; }
 #now.focus::before { display: none; }
 #now.focus > * { max-width: 820px; margin-left: auto; margin-right: auto; }
 .focus-btn { flex: none; }
@@ -1651,6 +1654,17 @@ Not quite beer|Hard Kombucha|kombucha
     back(to);
   }
 
+  // Writes a section only when its markup changed since the last write, so a vote that moves nothing in it
+  // leaves it alone. When it did change, a table pushed sideways stays where it was.
+  const WRITTEN = new WeakMap();
+  function writeSection(el, markup) {
+    if (WRITTEN.get(el) === markup) return;
+    WRITTEN.set(el, markup);
+    const at = [...el.querySelectorAll('.table-scroll')].map(t => t.scrollLeft);
+    el.innerHTML = markup;
+    [...el.querySelectorAll('.table-scroll')].forEach((t, i) => { if (at[i]) t.scrollLeft = at[i]; });
+  }
+
   // Draw what another phone changed without wiping a form someone is filling in.
   function renderLive() { keepFocus(drawLive); }
   function drawLive() {
@@ -2199,7 +2213,7 @@ Not quite beer|Hard Kombucha|kombucha
       : `<tr><th scope="row">${esc(r.n)}</th><td>0</td><td colspan="3">No votes on their own beers yet</td></tr>`).join('');
     const feud = a.feud.length ? feudWin(a.feud) : waiting(a.full ? 'No set has split the room yet.' : 'Waiting until a bringer has two beers revealed.');
 
-    $('#awards-body').innerHTML = `<p class="group-label">For the beers</p>
+    writeSection($('#awards-body'), `<p class="group-label">For the beers</p>
       <div class="awards">
         ${awardCard('&#127942;', 'Pour of the Night', 'Most points of the night', topPour, true)}
       </div>
@@ -2229,7 +2243,7 @@ Not quite beer|Hard Kombucha|kombucha
         ${awardCard('&#128584;', 'Own Worst Critic', 'Gave their own beers the largest share of thumbs down', ownCritic)}
         ${awardCard('&#129392;', 'Proud Parent', 'Gave their own beers the largest share of thumbs up', ownFan)}
       </div>
-      <div class="table-scroll"><table class="who-brought"><thead><tr><th>Taster</th><th>Own beers</th><th>Up</th><th>Sideways</th><th>Down</th></tr></thead><tbody>${ownRows}</tbody></table></div>`;
+      <div class="table-scroll"><table class="who-brought"><thead><tr><th>Taster</th><th>Own beers</th><th>Up</th><th>Sideways</th><th>Down</th></tr></thead><tbody>${ownRows}</tbody></table></div>`);
   }
   function renderAll() { keepFocus(drawAll); }
   function drawAll() {
@@ -2250,7 +2264,7 @@ Not quite beer|Hard Kombucha|kombucha
   function renderStyles(list) {
     const el = $('#styles-body');
     if (!el) return;
-    if (!list.length) { el.innerHTML = '<div class="log-empty"><p>Waiting on the first reveal.</p></div>'; return; }
+    if (!list.length) { writeSection(el, '<div class="log-empty"><p>Waiting on the first reveal.</p></div>'); return; }
     const tenth = n => (Math.round(n * 10) / 10).toFixed(1).replace(/\.0$/, '');
     const pct = (a, b) => (b ? Math.round(100 * a / b) : 0) + '%';
     // Voted down by most of the table: more than half the thumbs on the beer were thumbs down.
@@ -2332,7 +2346,7 @@ Not quite beer|Hard Kombucha|kombucha
       seen.forEach(e => { if (e.c > 1) repeats.push(`<b>${esc(n)}</b>, ${esc(e.name)} ${e.c === 2 ? 'twice' : e.c + ' times'}`); });
     });
 
-    el.innerHTML = `${lager}
+    writeSection(el, `${lager}
       <p class="group-label">Families, best first</p>
       <ol class="style-fams">${fams.map(famRow).join('')}</ol>
       <p class="group-label">Voted down by most of the table</p>
@@ -2341,7 +2355,7 @@ Not quite beer|Hard Kombucha|kombucha
       <p class="group-label">Who brought what</p>
       <p class="group-note">How many beers each person brought in each family. Two or more in one family is lit.</p>
       <div class="table-scroll">${matrix}</div>
-      <p class="taster-line">${repeats.length ? 'The same style twice in one lineup: ' + repeats.join('; ') + '.' : 'No lineup repeats a style.'}</p>`;
+      <p class="taster-line">${repeats.length ? 'The same style twice in one lineup: ' + repeats.join('; ') + '.' : 'No lineup repeats a style.'}</p>`);
   }
   // The night called final (Kane, 2026-11-26): the results stay on screen, and only the admin can reopen it.
   function finalHTML() {
@@ -2422,7 +2436,7 @@ Not quite beer|Hard Kombucha|kombucha
     const tableAvg = tableN ? tableSum / tableN : 0;
     const nightRows = rows.filter(h => h.year === S.year);
     const nightPoints = nightRows.reduce((s, h) => s + beerPoints(h.t), 0);
-    el.innerHTML = ROSTER.map(n => {
+    writeSection(el, ROSTER.map(n => {
       const mine = rows.filter(h => h.p.votes[n]).map(h => ({ h, v: h.p.votes[n], pts: val(h.p.votes[n]) }));
       const all = mine.length;
       const share = k => (all ? Math.round(100 * mine.filter(x => x.v === k).length / all) : 0) + '%';
@@ -2531,13 +2545,16 @@ Not quite beer|Hard Kombucha|kombucha
         <h4>Their beers</h4>
         ${beers}
       </article>`;
-    }).join('');
+    }).join(''));
   }
 
   /* ---------- actions ---------- */
   // A second press of the same thumb this soon is a double tap, not a change of mind, so it is dropped.
   const DOUBLE_TAP_MS = 400;
   let lastThumb = { key: '', at: 0 };
+  // A pull and a reveal draw the card again under the finger, so a tap on the card this soon after one
+  // is the second half of a double tap and lands on a button nobody aimed at. Event times are compared.
+  let cardDrawn = -Infinity;
   function doVote(btn, at) {
     const inEditor = !!btn.closest('.editor');
     const p = inEditor ? UI.draft : byId(btn.dataset.pid);
@@ -2589,7 +2606,7 @@ Not quite beer|Hard Kombucha|kombucha
     if (!boardRead) toast(NOT_READ);
     return !boardRead;
   }
-  function newPour() {
+  function newPour(at) {
     if (notRead()) return;
     if (current()) return;
     if (S.final) { toast(`${S.year} is final. Reopen it to pour another.`); return; }
@@ -2598,16 +2615,30 @@ Not quite beer|Hard Kombucha|kombucha
     S.pours.push(p);
     // The same person pulls every beer, so the puller stays put.
     UI.mode = 'vote'; UI.justRevealed = null; UI.guessOpen = false;
+    cardDrawn = at;
     renderAll();
     send({ op: 'pour', pid: p.id }, { n });
     setFocus(true);
+  }
+  // The pour view has an entry of its own in the browser's history, so the phone's back press closes the
+  // view and not the board. Closing it any other way steps back off that entry. A page loaded again can
+  // start on the entry with the view closed; the next pour view then uses it and adds none.
+  // The page has a `history` of its own, the list of past beers.
+  const onPour = () => !!(window.history.state && window.history.state.pour);
+  function markPour(on) {
+    if (on === onPour()) return;
+    if (!on) { window.history.back(); return; }
+    // A browser can refuse an entry after too many. The view works without one.
+    try { window.history.pushState({ pour: true }, ''); } catch (e) { /* back leaves the board, as before */ }
   }
   const covered = [];
   // The pour view: the Now pouring card covers the page while a beer is poured, voted and revealed,
   // and each step starts at its top. It stays open until Back to the board.
   function setFocus(on) {
     if (VIEW || TV) on = false;
+    const was = !!UI.focus;
     UI.focus = on;
+    if (on !== was) markPour(on);
     const card = $('#now'), b = $('#focus-btn');
     card.classList.toggle('focus', on);
     document.body.classList.toggle('pour-mode', on);
@@ -2645,12 +2676,13 @@ Not quite beer|Hard Kombucha|kombucha
       provider: String(fd.get('provider') || '')
     };
   }
-  function submitReveal(form) {
+  function submitReveal(form, at) {
     const p = byId(form.dataset.pid);
     if (!p) return;
     // Another phone revealed this pour while the form was open here. Its words stay.
     if (p.revealed) {
       UI.mode = 'vote';
+      cardDrawn = at;
       renderAll();
       toast('Another phone already put this beer on the board.');
       return;
@@ -2663,6 +2695,7 @@ Not quite beer|Hard Kombucha|kombucha
     p.revealed = true;
     UI.mode = 'vote'; UI.justRevealed = p.id; UI.flash = p.id; UI.guessOpen = false;
     sweepWords();
+    cardDrawn = at;
     renderAll();
     send({ op: 'reveal', pid: p.id, ...f });
     if (file) uploadPhoto(p.id, file);
@@ -2764,7 +2797,8 @@ Not quite beer|Hard Kombucha|kombucha
       ta.remove();
     }
   }
-  function toast(msg, ms = 2600) {
+  // A message with no time of its own stays up long enough to be read.
+  function toast(msg, ms = Math.max(2600, msg.length * 70)) {
     const t = $('#toast');
     t.textContent = msg;
     t.classList.add('show');
@@ -3845,6 +3879,7 @@ Not quite beer|Hard Kombucha|kombucha
     }
     const b = e.target.closest('[data-act]');
     if (!b || b.tagName === 'SELECT') return;
+    if (e.timeStamp - cardDrawn < DOUBLE_TAP_MS && b.closest('#now')) return;
     keepFocus(() => press(b, e.timeStamp), focusAfter(b));
   });
   // Where focus goes when a press takes its own button away: the form it opened, or the button that
@@ -3865,7 +3900,7 @@ Not quite beer|Hard Kombucha|kombucha
   function press(b, at) {
     switch (b.dataset.act) {
       case 'vote': doVote(b, at); break;
-      case 'new-pour': newPour(); break;
+      case 'new-pour': newPour(at); break;
       case 'cycle-puller':
         if (notRead()) break;
         S.nextPuller = nextAfter(S.nextPuller);
@@ -4021,7 +4056,7 @@ Not quite beer|Hard Kombucha|kombucha
   });
   document.addEventListener('submit', e => {
     const f = e.target;
-    if (f.matches('.reveal-form')) { e.preventDefault(); submitReveal(f); }
+    if (f.matches('.reveal-form')) { e.preventDefault(); submitReveal(f, e.timeStamp); }
     else if (f.matches('.editor')) { e.preventDefault(); keepFocus(() => saveEdit(f), '#board-list [data-act="edit"]'); }
     else if (f.matches('.stash-form')) { e.preventDefault(); keepFocus(() => addToStash(f), '#log-body [data-act="stash-open"]'); }
     else if (f.matches('.log-edit')) { e.preventDefault(); keepFocus(() => saveLogEdit(f), `#log-body [data-act="log-edit"][data-id="${f.dataset.pid || f.dataset.sid}"]`); }
@@ -4084,6 +4119,7 @@ Not quite beer|Hard Kombucha|kombucha
   document.addEventListener('fullscreenchange', () => { $('#tv-full').textContent = document.fullscreenElement ? 'Leave full screen' : 'Full screen'; });
   // The key is null when the whole storage was cleared.
   window.addEventListener('storage', e => { if (e.key === ADMIN_KEY || e.key === null) rereadAdmin(); });
+  window.addEventListener('popstate', () => { if (UI.focus && !onPour()) keepFocus(() => setFocus(false)); });
   window.addEventListener('online', () => { if (outbox.length) flush(); else poll(); connectLive(); });
   window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvt = e; renderInstall(); });
   window.addEventListener('appinstalled', () => { installEvt = null; keepFocus(renderInstall); toast('Installed. It opens from the home screen now.'); });

@@ -8,7 +8,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import familyVotes, { VoteBox, HouseMarks, PlanState, PLAN_ROUTE, PLAN_WRITES, PLAN_MAX_JOBS, PLAN_NEW_JOBS, callerOf, cleanDevice, cleanName, rateStep, ROUTE, KV_PREFIX, IP_NEW_DEVICES, IP_WINDOW_MS, HOUSE_ROUTE, HOUSE_WRITES, HOUSE_MAX_SLUGS, BeerBoard, BEER_ROUTE, BEER_LIVE_ROUTE, BEER_WRITES, BEER_MAX_POURS, BEER_ADMIN_FAILS, BEER_ADMIN_FAILS_ALL, BEER_LABEL_READS, BEER_COPY_WRITES, BEER_PHOTO_MAX, beerText, beerKey, beerAdminKey, beerIsAdmin, beerAdminPassword } from "./worker.js";
 import { knownName, beerApply, beerFresh, PLAN_LOG_KEEP, PLAN_LOG_SEND, BEER_LIVE_MAX, BEER_LIVE_PER_ADDRESS, BEER_PHOTO_WAS_KEEP, BEER_SNAPSHOT_RETRY_MS } from "./worker.js";
-import { PLAN_NEW_JOBS_MS, PLAN_NEW_JOBS_ALL, PLAN_NEW_JOBS_ALL_MS, BEER_MARKS_MAX, BEER_STASH_MAX, BEER_NEW_STASH, BEER_NEW_STARS, BEER_NEW_POURS, BEER_LABEL_SHARE, BEER_LABEL_DAY, BEER_SHARE_MS, BEER_LOG_KEEP, BEER_LOG_YOUNG_MS, BEER_LOG_MAX, BEER_LOG_SEND, BEER_SPARE_MS, BEER_TOTALS, BEER_TOTAL_MS, beerLibApply } from "./worker.js";
+import { PLAN_PAGE, PLAN_COPY, PLAN_COPY_RETRY_MS, PLAN_NEW_JOBS_MS, PLAN_NEW_JOBS_ALL, PLAN_NEW_JOBS_ALL_MS, BEER_MARKS_MAX, BEER_STASH_MAX, BEER_NEW_STASH, BEER_NEW_STARS, BEER_NEW_POURS, BEER_LABEL_SHARE, BEER_LABEL_DAY, BEER_SHARE_MS, BEER_LOG_KEEP, BEER_LOG_YOUNG_MS, BEER_LOG_MAX, BEER_LOG_SEND, BEER_SPARE_MS, BEER_TOTALS, BEER_TOTAL_MS, beerLibApply } from "./worker.js";
 
 // Every request below goes through here, so every answer the test provokes is held to both headers:
 // the noindex one, the second guard behind the robots.txt line that keeps an obedient crawler off these
@@ -23,6 +23,13 @@ const worker = {
     return r;
   },
 };
+
+// The Worker reads the served plan page for a job it holds no record of. No request leaves this test: the
+// read fails unless a check below puts a page in its place, and the line each failed read logs is counted.
+globalThis.fetch = async () => { throw new Error("no network in this test"); };
+let pageLines = 0;
+const logged = console.error;
+console.error = (...a) => { if (String(a[0]).startsWith("house plan: the plan page")) pageLines++; else logged(...a); };
 
 // A stand-in admin password, hashed the way the real secret is, with fewer rounds to keep the test quick.
 const TEST_ADMIN_PASSWORD = "selftest admin password";
@@ -86,7 +93,7 @@ function makeEnv(kv) {
     idFromName: () => "house",
     get: () => ({ fetch: req => (hqueue = hqueue.then(() => houseBox.fetch(req))) }),
   };
-  const planBox = new PlanState({ storage: new FakeStorage() });
+  const planBox = new PlanState({ storage: new FakeStorage() }, env);
   env._planBox = planBox;
   let pqueue = Promise.resolve();
   env.PLAN = {
@@ -1629,6 +1636,102 @@ const DAY = 24 * 60 * 60 * 1000;
   });
 }
 
+// A caller with many addresses cannot fill the plan: a new job counts only when the served page shows it.
+{
+  const env = makeEnv(new FakeKV());
+  const send = (job, ip, value = true) => worker.fetch(new Request("https://yesandeverything.com" + PLAN_ROUTE, { method: "POST", headers: { "content-type": "application/json", "cf-connecting-ip": ip, "x-plan-pass": "second" }, body: JSON.stringify({ job, field: "done", value }) }), env).then(async r => ({ status: r.status, j: await r.json() }));
+  const store = env._planBox.storage;
+  const ids = async () => [...(await store.list({ prefix: "j:" })).keys()].join();
+  const offline = globalThis.fetch;
+  let page = '<article class="job need" id="job-office" data-job="job-office" data-mark="need">', status = 200, reads = [];
+  globalThis.fetch = async url => { reads.push(String(url)); return new Response(page, { status }); };
+  try {
+    const made = [];
+    for (let i = 0; i < 5; i++) made.push((await send("job-made-up", "2001:db8:0:" + i + "::1")).status);
+    let x = await send("job-offic", "203.0.113.70");
+    check("a job the plan page does not show is refused and stores nothing, whatever the address", made.every(c => c === 400) && x.status === 400 && /not on the plan/.test(x.j.error) && (await ids()) === "" && !(await store.list({ prefix: "alljobs:" })).size);
+    check("and each refusal counts once against the address's changes, whatever its own headers say", reads.length === 6 && reads.every(u => u === PLAN_PAGE) && (await store.get("r:203.0.113.70")).n === 1);
+    x = await send("job-office", "203.0.113.71");
+    check("a job the page shows is added, and counted once", x.status === 200 && x.j.jobs["job-office"].done === true && (await store.get("r:203.0.113.71")).n === 1 && (await store.get("new:203.0.113.71")).n === 1);
+    reads = [];
+    x = await send("job-office", "203.0.113.71", false);
+    check("a job already stored changes with no read of the page", x.status === 200 && x.j.jobs["job-office"].done === false && reads.length === 0);
+    const lines = pageLines;
+    status = 503;
+    const down = (await send("job-paint", "203.0.113.72")).status;
+    status = 200; page = "<p>Back soon.</p>";
+    const bare = (await send("job-deck", "203.0.113.72")).status;
+    globalThis.fetch = offline;
+    const cut = (await send("job-move", "203.0.113.72")).status;
+    check("a page that cannot be read, or shows no job, leaves the counts alone to hold, and says so", [down, bare, cut].join() === "200,200,200" && (await store.get("new:203.0.113.72")).n === 3 && pageLines === lines + 3);
+  } finally { globalThis.fetch = offline; }
+}
+
+// The plan as it stood before each day's first change is copied out of the object, so a wrecked plan can be put back.
+{
+  const kvC = new FakeKV();
+  const env = makeEnv(kvC);
+  const send = (job, field, value, name) => worker.fetch(new Request("https://yesandeverything.com" + PLAN_ROUTE, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ job, field, value, name }) }), env).then(r => r.status);
+  const store = env._planBox.storage;
+  const fire = async () => { store.alarmAt = null; await env._planBox.alarm(); };
+  // One o'clock in universal time, so the days below never turn over inside a step.
+  const base = Date.parse(new Date().toISOString().slice(0, 10) + "T01:00:00Z") + DAY - Date.now();
+  const second = PLAN_COPY + new Date(Date.now() + base + DAY).toISOString().slice(0, 10);
+  await later(base, async () => {
+    await send("job-office", "done", true, "Jane");
+    await send("job-deck-rebuild", "mark", "want", "Donut");
+    await fire();
+  });
+  const firstWrites = kvC.writes;
+  await later(base + DAY, async () => {
+    await send("job-office", "done", true, "Jane");
+    check("a tap that changes nothing makes no copy", !(await store.list({ prefix: "copy:" })).size);
+    for (const job of ["job-office", "job-deck-rebuild"]) for (let i = 0; i < 4; i++) await send(job, "done", i % 2 === 0);
+    for (let i = 0; i < PLAN_LOG_KEEP; i++) await send("job-deck-rebuild", "done", i % 2 === 0);
+    check("nothing is written outside the object while changes land, and an alarm is set", kvC.writes === firstWrites && !!store.alarmAt);
+    // The store is down at first: the copy stays set aside, a line says so, and another try is set.
+    const lines = [], real = console.error;
+    console.error = (...a) => lines.push(a.join(" "));
+    try { kvC.put = async () => { throw new Error("the second store is down"); }; await fire(); } finally { console.error = real; delete kvC.put; }
+    check("a copy that cannot be written is logged and tried again in an hour", lines.length === 1 && lines[0].includes("the second store is down") && Math.abs(store.alarmAt - Date.now() - PLAN_COPY_RETRY_MS) < 60000 && (await kvC.get(second)) === null);
+    await fire();
+  });
+  const now = [...(await store.list({ prefix: "log:" })).values()];
+  const copy = JSON.parse(await kvC.get(second));
+  check("a day of wrecking leaves the day's copy with the real ticks, names and log", !now.some(e => e.name) && (await store.get("j:job-office")).done === false
+    && copy.jobs["job-office"].done === true && copy.jobs["job-office"].lasts.done.name === "Jane" && copy.jobs["job-deck-rebuild"].mark === "want"
+    && copy.log.map(e => [e.seq, e.job, e.name].join(" ")).join() === "1 job-office Jane,2 job-deck-rebuild Donut");
+  check("one copy is written a day, and nothing is left waiting", kvC.writes === firstWrites + 1 && !(await store.list({ prefix: "copy:" })).size && !store.alarmAt);
+  check("and a copy carries no address", !/203\.0\.113|alljobs|"r:/.test(JSON.stringify(copy)));
+  // With no second store bound there is nowhere to copy to, and a change still lands.
+  const bare = makeEnv(undefined);
+  const r = await worker.fetch(new Request("https://yesandeverything.com" + PLAN_ROUTE, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ job: "job-office", field: "done", value: true }) }), bare);
+  await bare._planBox.alarm();
+  check("with no second store a change still lands and sets nothing aside", r.status === 200 && !(await bare._planBox.storage.list({ prefix: "copy" })).size);
+}
+
+// Who pulled a pour is kept under a plain address, and only while that pour can still be put back.
+{
+  const env = makeEnv(new FakeKV());
+  const key = await beerAdminKey(env, Date.now());
+  let n = 0;
+  const send = body => worker.fetch(new Request("https://yesandeverything.com" + BEER_ROUTE, { method: "POST", headers: { "content-type": "application/json", "cf-connecting-ip": "203.0.113.75" }, body: JSON.stringify({ opId: "puller0" + String(++n).padStart(8, "0"), ...body }) }), env).then(r => r.json());
+  const puller = async () => ((await env._beer.get("goldens-guzzlers").storage.get("pouredBy")) || {}).pid;
+  await send({ op: "pour", pid: "pulled01" });
+  await send({ op: "vote", pid: "pulled01", name: "Mike", v: "up" });
+  const held = await puller();
+  await send({ op: "reveal", pid: "pulled01", name: "Hop Goblin" });
+  check("a pour's puller is kept until its reveal, and no longer", held === "pulled01" && (await puller()) === undefined);
+  await send({ op: "pour", pid: "pulled02" });
+  await send({ op: "edit", pid: "pulled01", name: "Hop Goblins" });
+  const other = await puller();
+  await send({ op: "edit", pid: "pulled02", name: "Lake Fog" });
+  check("a fix that reveals the pour clears it too, and a fix to another pour does not", other === "pulled02" && (await puller()) === undefined);
+  await send({ op: "pour", pid: "pulled03" });
+  await send({ op: "remove", pid: "pulled03", admin: key, confirm: "DELETE" });
+  check("so does deleting the pour", (await puller()) === undefined);
+}
+
 // Label reads: a picture that is not one costs nothing, and one address cannot spend the table's day.
 {
   const env = makeEnv(new FakeKV());
@@ -1652,6 +1755,12 @@ const DAY = 24 * 60 * 60 * 1000;
   await later(base + 2 * IP_WINDOW_MS, async () => {
     check("one address stops at its share of the day's label reads", BEER_LABEL_SHARE < BEER_LABEL_DAY && codes.filter(c => c === 200).length === BEER_LABEL_SHARE && refused.status === 429 && /today/.test(refused.j.error) && !refused.j.snap && (await store.get(today())) === BEER_LABEL_SHARE);
     check("and another address still gets a read", (await read(jpeg, two)).status === 200);
+  });
+
+  // The hourly count is kept under the plain address, so one past its hour goes at the next read by anyone.
+  await later(base + 4 * IP_WINDOW_MS, async () => {
+    await read(jpeg, "198.51.100.51");
+    check("a label read clears every address whose hour is over", [...(await store.list({ prefix: "a:" })).keys()].join() === "a:198.51.100.51");
   });
 
   // An address's share starts over with the table's count, so a read the day before buys no second share.

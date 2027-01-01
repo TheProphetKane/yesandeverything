@@ -4,12 +4,9 @@
                                            and prints each room's size
 
 Feet throughout, on the basement layout's grid: x runs from the house's garage-side wall toward the far
-wall, so the garage sits at negative x, and y runs from the rear wall toward the street. The rooms are the
-builder's own drawing, read off a 1-foot grid laid over it and fitted
-to the county's measured outline: a 36 by 33 block with a 12 by 2 projection at the front door. Where the
-brochure prints a room's size, the label carries it; every other size is measured off the drawing. The
-upper floor departs from the drawing in one place, on Nick's word: the loft is floored to the front wall,
-with no lookdown over the foyer.
+wall, so the garage sits at negative x, and y runs from the rear wall toward the street. The rooms run
+close, not exact. A room given a size carries it on its label; every other size is measured off the
+drawing. The loft is floored to the front wall, on Nick's word, with no lookdown over the foyer.
 """
 
 import html
@@ -73,7 +70,7 @@ class Plan:
                 f'rx="{rx}" fill="{fill}" stroke="{stroke}" stroke-width="{sw}"{d}/>')
 
     def room(self, name, kind, rects, label_at, size=None, polys=(), compact=False, line2=None, turn=False):
-        """A room filled in its kind's color. `size` is the builder's printed size, (width, depth) in feet;
+        """A room filled in its kind's color. `size` is the size its label gives, (width, depth) in feet;
         without it the label gives the size measured off the drawing."""
         fill, ink = COLORS[kind]
         for x0, y0, x1, y1 in rects:
@@ -95,7 +92,7 @@ class Plan:
             area = round(drawn)
             text = f"about {area} sq ft"
         text = text if line2 is None else line2
-        self.rooms.append({"name": name, "kind": kind, "area": area, "label": text, "builder": bool(size)})
+        self.rooms.append({"name": name, "kind": kind, "area": area, "label": text, "given": bool(size)})
         lx, ly = label_at
         big = 11 if compact else 14
         spin = f' transform="rotate(-90 {self.X(lx):.1f} {self.Y(ly):.1f})"' if turn else ""
@@ -153,7 +150,7 @@ class Plan:
         self.over.append(f'<line x1="{self.X(a[0]):.1f}" y1="{self.Y(a[1]):.1f}" x2="{self.X(b[0]):.1f}" y2="{self.Y(b[1]):.1f}" stroke="#15803d" stroke-width="1.4" stroke-dasharray="5,3"/>')
 
     def open_side(self, a, b):
-        """A side left open to the next room, as the builder drew it: a dashed line."""
+        """A side left open to the next room, as a dashed line."""
         self.over.append(f'<line x1="{self.X(a[0]):.1f}" y1="{self.Y(a[1]):.1f}" x2="{self.X(b[0]):.1f}" y2="{self.Y(b[1]):.1f}" stroke="#64748b" stroke-width="2" stroke-dasharray="4,4"/>')
 
     def rail(self, pts):
@@ -195,8 +192,8 @@ class Plan:
 
     def stairs(self, x0, y0, x1, y1, n, across, arrow=None, fill=None):
         """A flight of n treads. `across` is True when the treads run across x (the flight climbs along y).
-        `arrow` points 'up', 'down', 'left' or 'right' on the page, the way a walker goes from this floor, as
-        the builder draws it: up the flights on the main floor, down them on the upper floor."""
+        `arrow` points 'up', 'down', 'left' or 'right' on the page, the way a walker goes from this floor:
+        up the flights on the main floor, down them on the upper floor."""
         if "stair" not in self.kinds:
             self.kinds.append("stair")
         self.over.append(self.rect(x0, y0, x1, y1, fill or COLORS["stair"][0], "#3730a3", 1.5))

@@ -1,6 +1,6 @@
 # The floor plans for the new house
 
-The main and upper floors are the builder's own drawing, taken from its brochure and laid over the county's measured outline one square to the foot. The basement below them is Nick's layout on the same grid, so a spot on one floor sits right over the same spot on the floor below. Each room is colored by its use. Where the brochure prints a room's size, the plan carries it; every other size is read off the drawing and runs close, not exact. It is a sales drawing. An owner may have moved a wall since it was built, so the tape settles anything that matters.
+The main and upper floors are drawn one square to the foot. The basement below them is Nick's layout on the same grid, so a spot on one floor sits right over the same spot on the floor below. Each room is colored by its use. The sizes run close, not exact. An owner may have moved a wall since the house was built, so the tape settles anything that matters.
 
 The furniture is a first placement, there to be moved. Pieces the family owns are drawn at the size Nick gave, and the rest at a common size; the table under each plan says which is which.
 
@@ -10,7 +10,7 @@ The furniture is a first placement, there to be moved. Pieces the family owns ar
 
 | Room | Size | What the plan does there |
 |---|---|---|
-| Kitchen | 9 by 16 feet | Oak cabinets from 2003, black laminate counters, a gas range and a loose island. |
+| Kitchen | 9 by 16 feet | Original oak cabinets, black laminate counters, a gas range and a loose island. |
 | Breakfast room | 11 by 12 feet | It fills the rear bay, with the sliding glass door to the deck. A small rectangular table sits in the middle, a bench down each long side and a chair at each end. |
 | Family room | 15.5 by 19 feet | The sectional's long side backs onto the breakfast room and faces the fireplace on the end wall, its short side toward the toy room. The 4 by 4 coffee table sits 18 inches off both. |
 | Toy room, the living room | 12 by 13 feet | The main floor's toy room and play room, right of the front door. The train table stands in the middle, the bookshelf on the far wall and the toy chest under the front windows. |
@@ -81,7 +81,7 @@ The frogs go in the dining room. The shelf stands on an inside wall there, out o
 
 ## Where the drawing may not match
 
-- The loft. The builder's drawing leaves it open over the foyer. The plan floors it to the front wall, on Nick's word.
-- The rear bays. The builder centers one on the breakfast room and one on the family room, and the plan follows that. The county's sketch puts the pair about four feet toward the garage.
+- The loft. An earlier drawing left it open over the foyer. The plan floors it to the front wall, on Nick's word.
+- The rear bays. The plan centers one on the breakfast room and one on the family room. The pair may sit about four feet closer to the garage.
 - The fridge. A dashed outline marks its spot on the drawing, where the counter ends beside the laundry door. The plan reads it that way.
-- The closets and the linen shelves. They are drawn as the brochure shows them. A previous owner may have changed any of them.
+- The closets and the linen shelves. A previous owner may have changed any of them.

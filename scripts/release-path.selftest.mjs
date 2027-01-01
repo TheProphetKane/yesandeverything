@@ -8,10 +8,11 @@
 // Reports written into docs stay local too, in markdown and as the page rendered from it.
 // The ignore file is what keeps them out, so this reads the ignore file two ways: it asks git about the
 // paths in this repository, and it runs a wide add in a scratch repository that holds a copy of it.
+// The ignore file and the handler annex are public, so each says where private files live and stops there.
 // Nothing here uses the network, and nothing is written in this repository.
 
 import { spawnSync } from "node:child_process";
-import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -30,7 +31,10 @@ const REPORTS = ["docs/CANONICAL_AUDIT-2026-12-31", "docs/CANONICAL_AUDIT-HUB-20
   "docs/drift-fixes-2026-12-31", "docs/drift-fix-2026-12-31", "docs/digest-2026-12-31",
   "docs/DASHBOARD-IMPROVEMENTS-2026-12-31", "docs/IMPROVEMENTS-anything-2026-12-31",
   "docs/TRUNCATION_INVESTIGATION-2026-12-31", "docs/WORK_INVENTORY-2026-12-31", "docs/HUB-PROPOSAL-anything"];
-const LEFT = [...STOPPED, ...REPORTS.flatMap((name) => [`${name}.md`, `${name}.html`]), "docs/proofs/anything.png"];
+// The work queue, its feed and its backups, and the cards of private projects.
+const PRIVATE = [".work-queue.json", ".work-queue-archive.json", "dashboard/data/queue.json", ".work-queue.json.bak-1",
+  ".work-queue.json.bak.1", "status/data/Skylight.json", "status/data/Counselor.json", "status/data/backlog-trend.json"];
+const LEFT = [...STOPPED, ...PRIVATE, ...REPORTS.flatMap((name) => [`${name}.md`, `${name}.html`]), "docs/proofs/anything.png"];
 const SHIPS = ["status/data/Anything.json", "dashboard/data/usage.json", "projects/anything/index.html",
   "docs/HANDLER_ANNEX.md", "docs/HOUSE-PLAN-MAIN.md"];
 
@@ -53,6 +57,16 @@ try {
   for (const path of SHIPS) check(staged.includes(path), `a wide add takes ${path}`);
 } finally {
   rmSync(scratch, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+}
+
+// 3. The two public files say where a private file lives, and nothing of its past.
+const ignore = readFileSync(join(root, ".gitignore"), "utf8").replace(/\s*\n#\s*/g, " ");
+for (const phrase of [/publicly/i, /privatized/i, /sat tracked/i, /left this repo/i])
+  check(!phrase.test(ignore), `the ignore file does not say ${phrase}`);
+const annex = readFileSync(join(root, "docs", "HANDLER_ANNEX.md"), "utf8").split(/\r?\n/);
+for (const name of [".work-queue.json", "invoices/"]) {
+  const row = annex.find((line) => line.startsWith(`| \`${name}\` |`));
+  check(!!row && !/\|\s*MOVED/i.test(row), `the annex gives no day ${name} left`);
 }
 
 if (failed) { console.log(`release-path self-test: ${failed} of ${ran} checks failed`); process.exit(1); }

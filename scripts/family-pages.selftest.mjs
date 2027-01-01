@@ -71,9 +71,10 @@ const element = () => {
 };
 
 // One open copy of the page. Two copies on one phone share a storage.
-const openPage = async (server, { storage = new Map(), search = "", online = true, tree = null, tweak = null } = {}) => {
+const openPage = async (server, { storage = new Map(), search = "", online = true, tree = null, tweak = null, trail = [null] } = {}) => {
   const els = new Map(), events = {}, toasts = [];
-  const page = { online, toasts, storage, events, document: null, active: null };
+  // `asked` holds every address the page asks the board for, whether or not the line was up.
+  const page = { online, toasts, storage, events, server, asked: [], document: null, active: null };
   const on = (type, fn) => { (events[type] = events[type] || []).push(fn); };
   const logBody = element();
   const toastEl = element();
@@ -106,6 +107,15 @@ const openPage = async (server, { storage = new Map(), search = "", online = tru
     static now() { return server.now; }
   }
   const window = { addEventListener: on, innerWidth: 400, confirm: () => true, alert() {}, prompt: () => null, matchMedia: () => ({ matches: false }) };
+  // The browser's own history: the state of each entry, and the one the page stands on.
+  trail = Object.assign([...trail], { at: trail.length - 1 });
+  window.history = {
+    trail,
+    get state() { return trail[trail.at]; },
+    pushState(state) { trail.length = ++trail.at; trail.push(state); },
+    replaceState(state) { trail[trail.at] = state; },
+    back() { setImmediate(() => { if (trail.at) { trail.at--; (events.popstate || []).forEach(fn => fn({ state: trail[trail.at] })); } }); },
+  };
   const ctx = {
     window, document, Date: Clock, console,
     location: { search, protocol: "https:", host: "test.invalid", href: "https://test.invalid/goldens-guzzlers/", pathname: "/goldens-guzzlers/", replace() {} },
@@ -115,6 +125,7 @@ const openPage = async (server, { storage = new Map(), search = "", online = tru
     setTimeout: () => 0, clearTimeout() {}, setInterval: () => 0, clearInterval() {},
     FormData: class { constructor(form) { this.f = form.fields; } get(k) { return this.f[k]; } },
     fetch: async (url, init = {}) => {
+      if (String(url).includes("/api/")) page.asked.push({ url: String(url), method: init.method || "GET" });
       if (!page.online) throw new TypeError("Failed to fetch");
       if (page.site && !String(url).includes("/api/")) return page.site(String(url), init);
       let status = 200, body;
@@ -2254,6 +2265,191 @@ for (const where of ["card", "editor"]) {
   const style = html.slice(html.indexOf("<style>"), html.indexOf("</style>"));
   check(/^body\.pour-mode \.update-bar \{ display: none; \}/m.test(style), "newer page: the bar lies over Back to the board in the pour view");
   check(/^\.update-bar \{[^}]*width: max-content; max-width: calc\(100vw - 32px\);/m.test(style), "newer page: the bar is squeezed to half the screen");
+}
+
+// A test board page names the test board in every address it asks for and every name it stores under. A
+// page without one names it nowhere, so a practice pour never reaches the real standings.
+for (const [search, test] of [["", false], ["?board=test", true]]) {
+  const storage = new Map(), lines = [], which = test ? "test" : "real";
+  const page = await openPage(makeBoard(night([pour("aaaa", 1)])), { search, storage, tweak: ctx => {
+    ctx.WebSocket = ctx.window.WebSocket = class { constructor(url) { this.readyState = 1; lines.push(String(url)); } send() {} close() {} };
+  } });
+  const ask = async (what, go) => {
+    const from = page.asked.length;
+    await go();
+    await settle();
+    const got = page.asked.slice(from);
+    check(got.length > 0, `which board: the ${which} board's ${what} asked for nothing`);
+    return got;
+  };
+  check((await ask("vote", () => page.vote("aaaa", "Nick", "up"))).some(a => a.method === "POST"), `which board: the ${which} board's vote was not posted`);
+  await ask("poll", () => page.gg.poll());
+  check((await ask("library read", () => page.gg.loadLibrary())).some(a => a.url.includes("view=library")), `which board: the ${which} board's library was not read`);
+  const all = [...page.asked.map(a => a.url), ...lines];
+  check(lines.length > 0, `which board: the ${which} board opened no live connection`);
+  const wrong = all.filter(u => new URL(u, "https://test.invalid").searchParams.get("board") !== (test ? "test" : null));
+  check(!wrong.length, `which board: the ${which} board asked for ${wrong.join(" | ")}`);
+  // With the line down a vote waits in storage.
+  page.online = false;
+  await page.vote("aaaa", "Bill", "down");
+  const names = ["board", "outbox", "library"].map(n => "goldens-guzzlers-" + n);
+  check(names.every(n => storage.has(n + (test ? "-test" : "")) && !storage.has(n + (test ? "" : "-test"))), `which board: the ${which} board stored under ${[...storage.keys()].join(", ")}`);
+}
+
+// The second half of a double tap on a pull or a reveal lands on the card just drawn, and does nothing.
+{
+  const server = makeBoard(night([beer("aaaa", 1)]));
+  const page = await treePage(server);
+  const tap = async (sel, timeStamp) => {
+    const b = page.find(sel);
+    if (!b) throw new Error("no button " + sel);
+    page.events.click.forEach(fn => fn({ target: b, timeStamp }));
+    await settle();
+  };
+  const thumb = '#now [data-act="vote"][data-name="Nick"][data-v="down"]';
+  await tap('#now [data-act="new-pour"]', 5000);
+  check(server.board.pours.length === 2, "second tap: the test could not pull a beer");
+  await tap(thumb, 5100);
+  check(!server.board.pours[1].votes.Nick && !page.gg.outbox.length, "second tap: a double tap on the pull saved a thumb");
+  // The guard is for the card alone.
+  await tap('#board-list [data-act="toggle-row"]', 5150);
+  check(page.gg.UI.open === "aaaa", "second tap: a button outside the card was held back too");
+  await tap(thumb, 6000);
+  check(server.board.pours[1].votes.Nick === "down", "second tap: a later thumb was dropped");
+
+  const reveal = async timeStamp => {
+    await tap('#now [data-act="open-reveal"]', timeStamp - 2000);
+    const form = page.find("#now .reveal-form");
+    form.fields = { name: "Newcomer", brewery: "", style: "", provider: "" };
+    form.matches = sel => sel === ".reveal-form";
+    page.events.submit.forEach(fn => fn({ target: form, timeStamp, preventDefault() {} }));
+    await settle();
+  };
+  await reveal(10000);
+  check(server.board.pours[1].revealed, "second tap: the test could not reveal the beer");
+  await tap('#now [data-act="new-pour"]', 10100);
+  check(server.board.pours.length === 2, "second tap: a double tap on the reveal pulled the next beer");
+  await tap('#now [data-act="vote"][data-name="Nick"][data-v="up"]', 10200);
+  check(server.board.pours[1].votes.Nick === "down", "second tap: a double tap on the reveal changed a thumb");
+  await tap('#now [data-act="new-pour"]', 11000);
+  check(server.board.pours.length === 3, "second tap: a later pull was dropped");
+}
+
+// Another phone's vote on a blind beer leaves the styles, the awards, and the tasters as they stand, and a
+// reveal draws them once with a table pushed sideways still where it was.
+{
+  const server = makeBoard(night([beer("aaaa", 1, { votes: { Nick: "up" } }), pour("bbbb", 2)]));
+  const ids = ["styles-body", "awards-body", "tasters-body"], wrote = {}, tables = {};
+  const page = await openPage(server, { tree: (p, els) => ids.forEach(id => {
+    const el = element();
+    let markup = "";
+    wrote[id] = 0;
+    Object.defineProperty(el, "innerHTML", { get: () => markup, set: v => { markup = v; wrote[id]++; tables[id] = (v.match(/class="table-scroll"/g) || []).map(() => ({ scrollLeft: 0 })); } });
+    el.querySelectorAll = sel => (sel === ".table-scroll" ? tables[id] || [] : []);
+    els.set("#" + id, el);
+  }) });
+  check(ids.every(id => wrote[id] > 0) && tables["styles-body"].length === 1 && tables["awards-body"].length === 1, "sideways: the test's own start is wrong");
+  const pushed = { styles: tables["styles-body"][0], awards: tables["awards-body"][0] };
+  pushed.styles.scrollLeft = 120;
+  pushed.awards.scrollLeft = 80;
+  ids.forEach(id => { wrote[id] = 0; });
+  server.apply({ op: "vote", pid: "bbbb", name: "Bill", v: "down" });
+  await page.gg.poll();
+  check(page.gg.S.pours[1].votes.Bill === "down", "sideways: the other phone's vote did not arrive");
+  check(ids.every(id => wrote[id] === 0), "sideways: a vote on a blind beer wrote the sections again: " + JSON.stringify(wrote));
+  server.apply({ op: "reveal", pid: "bbbb", name: "Newcomer", brewery: "", style: "Stout", provider: "Mike" });
+  await page.gg.poll();
+  check(ids.every(id => wrote[id] === 1), "sideways: a reveal did not write each section once: " + JSON.stringify(wrote));
+  check(tables["styles-body"][0] !== pushed.styles && tables["styles-body"][0].scrollLeft === 120 && tables["awards-body"][0].scrollLeft === 80, "sideways: a table jumped back to its first column when its section was drawn again");
+}
+
+// The phone's back press in the pour view closes the view. One entry stands for the view however it opened,
+// and closing it any other way takes that entry off again.
+{
+  const server = makeBoard(night([beer("aaaa", 1)]));
+  const page = await treePage(server);
+  const trail = page.window.history.trail, UI = page.gg.UI;
+  const back = async () => { page.window.history.back(); await settle(); };
+  check(trail.length === 1, "back: a page just opened added an entry");
+  await page.press('#now [data-act="new-pour"]');
+  check(UI.focus && trail.length === 2, `back: a pull left ${trail.length} entries, not 2`);
+  page.gg.setFocus(true);
+  check(trail.length === 2, "back: opening a view already open added another entry");
+  await back();
+  check(!UI.focus && trail.at === 0 && page.find("#now [data-act=\"vote\"]"), "back: the back press did not close the pour view and stay on the board");
+  check(!page.board.inert, "back: closing the view left the page behind it out of reach");
+  page.gg.setFocus(true);
+  page.gg.setFocus(false);
+  await settle();
+  check(!UI.focus && trail.at === 0 && trail.length === 2, "back: Back to the board left the view's entry on top");
+  // The night is called final on another phone.
+  page.gg.setFocus(true);
+  server.board.pours = [beer("aaaa", 1)];
+  server.board.final = server.now;
+  server.board.rev += 1;
+  await page.gg.poll();
+  await settle();
+  check(page.gg.S.final && !UI.focus && trail.at === 0, "back: a final night left the view's entry on top");
+}
+{
+  // A page loaded again on the view's entry starts with the view closed, and the next one uses that entry.
+  const page = await treePage(makeBoard(night([pour("aaaa", 1)])), { trail: [null, { pour: true }] });
+  const trail = page.window.history.trail;
+  check(!page.gg.UI.focus && trail.at === 1, "back: a page loaded again did not start as the test expects");
+  page.gg.setFocus(true);
+  check(page.gg.UI.focus && trail.length === 2, "back: a page loaded again stacked a second entry");
+  page.window.history.back();
+  await settle();
+  check(!page.gg.UI.focus && trail.at === 0, "back: after a reload the back press did not close the view");
+  // A browser that refuses the entry still opens the view.
+  page.window.history.pushState = () => { throw new Error("too many"); };
+  page.gg.setFocus(true);
+  page.gg.setFocus(false);
+  await settle();
+  check(!page.gg.UI.focus && trail.at === 0, "back: a refused entry broke the pour view");
+}
+
+// A message stays up long enough to be read, and a short one goes as soon as it did.
+{
+  const shown = new Set();
+  const page = await clockPage(makeBoard(night([pour("aaaa", 1)])), { tree: (p, els) => {
+    els.get("#toast").classList = { add: c => shown.add(c), remove: c => shown.delete(c), toggle() {}, contains: c => shown.has(c) };
+  } });
+  const server = page.server;
+  page.online = false;
+  await page.vote("aaaa", "Nick", "down");
+  server.apply({ op: "vote", pid: "aaaa", name: "Nick", v: "up" });
+  server.now += 60000;
+  await page.reconnect();
+  check(/not saved/.test(page.toasts.at(-1) || "") && shown.has("show"), "message: the test could not lose a vote to another phone: " + page.toasts.join(" | "));
+  await page.pass(5000);
+  check(shown.has("show"), "message: the line naming a lost vote is gone within 5 seconds");
+  await page.pass(5000);
+  check(!shown.has("show"), "message: the line naming a lost vote is still up after 10 seconds");
+  const b = { ...element(), dataset: { act: "lock-admin" } };
+  b.closest = sel => (sel === "[data-act]" ? b : null);
+  page.events.click.forEach(fn => fn({ target: b }));
+  check(shown.has("show") && page.toasts.at(-1).length < 37, "message: the test's short message is missing: " + page.toasts.at(-1));
+  await page.pass(2500);
+  check(shown.has("show"), "message: a short message went early");
+  await page.pass(100);
+  check(!shown.has("show"), "message: a short message outstayed 2.6 seconds");
+}
+
+// The stylesheet's share of the same faults: text an iPhone does not zoom in on, a style list that wraps, a
+// message as wide as the phone allows, and nothing moving or blurring behind the pour view.
+{
+  const style = html.slice(html.indexOf("<style>"), html.indexOf("</style>")).replace(/\/\*[\s\S]*?\*\//g, "");
+  const rules = [...style.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map(m => [m[1].trim(), m[2]]);
+  const rule = sel => rules.filter(([s]) => s === sel).map(r => r[1]).join(" ");
+  const boxes = rules.filter(([s]) => s.split(",").some(one => /(^|[\s>+~])(select|input)([.:[][^\s]*)?$/.test(one.trim())));
+  check(/font: inherit; font-size: 1rem;/.test((rules.find(([s]) => s === "select, input") || [])[1] || ""), "zoom: a field takes the small text of what it sits in");
+  const small = boxes.filter(([, body]) => { const m = /font-size:\s*([^;]+)/.exec(body); return m && !(/^[\d.]+rem$/.test(m[1].trim()) && parseFloat(m[1]) >= 1); });
+  check(boxes.length > 3 && !small.length, "zoom: a field has text under 1rem: " + small.map(r => r[0]).join(" | "));
+  check(/flex-wrap: wrap/.test(rule(".sugs li")) && /flex: 1 1 9em/.test(rule(".sugs .sn")) && /flex: 0 1 auto; max-width: 100%/.test(rule(".sugs .sf")), "style list: the tags still squeeze a style's name");
+  check(/width: max-content; max-width: calc\(100vw - 32px\)/.test(rule(".toast")) && /border-radius: 22px/.test(rule(".toast")), "message: it is squeezed to half the phone, or its corners cut its words");
+  check(/(^|[^-])backdrop-filter: none/.test(rule("#now.focus")) && /-webkit-backdrop-filter: none/.test(rule("#now.focus")), "pour view: the card still blurs a page nobody can see");
+  check(/display: none/.test(rule("body.pour-mode .bubbles")), "pour view: the bubbles still rise behind it");
 }
 
 if (failed) { console.log(`family pages: ${failed} of ${checks} checks failed`); process.exit(1); }

@@ -59,10 +59,12 @@ button.switch { font: inherit; font-family: var(--font-data); font-size: 0.78rem
 button.switch:hover { border-color: var(--sea); }
 #newer-build { position: sticky; right: 0; }
 dialog { border: 0; padding: 0; background: var(--surface); color: var(--ink); border-radius: 12px; width: min(96vw, 1800px); max-height: 94vh; }
+dialog[open] { display: flex; flex-direction: column; }
 dialog::backdrop { background: rgba(3, 8, 14, 0.82); }
 dialog .bar { display: flex; justify-content: space-between; align-items: center; gap: 1rem; padding: 0.6rem 0.9rem; border-bottom: 1px solid var(--line); font-family: var(--font-data); font-size: 0.85rem; }
-dialog .bar button { font: inherit; background: var(--raise); color: var(--ink); border: 1px solid var(--line); border-radius: 8px; padding: 0.35rem 0.8rem; cursor: pointer; }
-dialog .pic { overflow: auto; max-height: calc(94vh - 3.2rem); background: #fff; }
+dialog .bar > span:last-child { display: flex; flex: none; align-items: center; gap: 1rem; }
+dialog .bar button { min-height: 44px; font: inherit; background: var(--raise); color: var(--ink); border: 1px solid var(--line); border-radius: 8px; padding: 0.35rem 0.8rem; cursor: pointer; }
+dialog .pic { flex: 1 1 auto; min-height: 0; overflow: auto; background: #fff; }
 dialog .pic img { display: block; width: 100%; height: auto; }
 @media (max-width: 860px) {
   .table-wrap.cards { border: 0; background: none; overflow: visible; }
@@ -83,10 +85,10 @@ dialog .pic img { display: block; width: 100%; height: auto; }
 <p class="eyebrow">Every floor, 1 square to the foot</p>
 <h1>The floor plans for the new house</h1>
 </header>
-<p>The main and upper floors are the builder's own drawing, taken from its brochure and laid over the county's measured outline one square to the foot. The basement below them is Nick's layout on the same grid, so a spot on one floor sits right over the same spot on the floor below. Each room is colored by its use. Where the brochure prints a room's size, the plan carries it; every other size is read off the drawing and runs close, not exact. It is a sales drawing. An owner may have moved a wall since it was built, so the tape settles anything that matters.</p>
+<p>The main and upper floors are drawn one square to the foot. The basement below them is Nick's layout on the same grid, so a spot on one floor sits right over the same spot on the floor below. Each room is colored by its use. The sizes run close, not exact. An owner may have moved a wall since the house was built, so the tape settles anything that matters.</p>
 <p>The furniture is a first placement, there to be moved. Pieces the family owns are drawn at the size Nick gave, and the rest at a common size; the table under each plan says which is which.</p>
 <h2 id="the-main-floor">The main floor</h2>
-<figure class="layout" style="margin:0"><a class="shot" href="main.svg?v=74d49a7742" data-title="The main floor" target="_blank" rel="noopener"><img src="main.svg?v=74d49a7742" alt="The main floor, drawn to a 1-foot grid"></a><figcaption><a href="main.svg?v=74d49a7742" target="_blank" rel="noopener">Full size in a new tab</a></figcaption></figure>
+<figure class="layout" style="margin:0"><a class="shot" href="main.svg?v=74d49a7742" data-title="The main floor" target="_blank" rel="noopener"><img src="main.svg?v=74d49a7742" alt="The main floor, drawn to a 1-foot grid" width="1132" height="1000"></a><figcaption><a href="main.svg?v=74d49a7742" target="_blank" rel="noopener">Full size in a new tab</a></figcaption></figure>
 <div class="table-wrap cards"><table class="t-long">
 <thead>
 <tr>
@@ -99,7 +101,7 @@ dialog .pic img { display: block; width: 100%; height: auto; }
 <tr>
 <td class="c-other" data-label="Room">Kitchen</td>
 <td class="c-other" data-label="Size">9 by 16 feet</td>
-<td class="c-other" data-label="What the plan does there">Oak cabinets from 2003, black laminate counters, a gas range and a loose island.</td>
+<td class="c-other" data-label="What the plan does there">Original oak cabinets, black laminate counters, a gas range and a loose island.</td>
 </tr>
 <tr>
 <td class="c-other" data-label="Room">Breakfast room</td>
@@ -145,7 +147,7 @@ dialog .pic img { display: block; width: 100%; height: auto; }
 </table></div>
 <p>The stair splits. One flight climbs from the foyer and a second from the family room, both to one landing, and the run to the loft leaves from there. The basement door sits under the high end of that run.</p>
 <h2 id="the-upper-floor">The upper floor</h2>
-<figure class="layout" style="margin:0"><a class="shot" href="upper.svg?v=ad72408cd9" data-title="The upper floor" target="_blank" rel="noopener"><img src="upper.svg?v=ad72408cd9" alt="The upper floor, drawn to a 1-foot grid"></a><figcaption><a href="upper.svg?v=ad72408cd9" target="_blank" rel="noopener">Full size in a new tab</a></figcaption></figure>
+<figure class="layout" style="margin:0"><a class="shot" href="upper.svg?v=ad72408cd9" data-title="The upper floor" target="_blank" rel="noopener"><img src="upper.svg?v=ad72408cd9" alt="The upper floor, drawn to a 1-foot grid" width="776" height="773"></a><figcaption><a href="upper.svg?v=ad72408cd9" target="_blank" rel="noopener">Full size in a new tab</a></figcaption></figure>
 <div class="table-wrap cards"><table class="t-long">
 <thead>
 <tr>
@@ -204,7 +206,7 @@ dialog .pic img { display: block; width: 100%; height: auto; }
 </table></div>
 <p>Each bedroom gets a new smoke alarm before the first night, and the hall's alarm also senses carbon monoxide. The flooring and the paint on both floors are paid for and planned outside the house plan, so these tables leave them out.</p>
 <h2 id="the-basement">The basement</h2>
-<figure class="layout" style="margin:0"><a class="shot" href="../basement/layout-office.svg?v=f93ac7b0d0" data-title="The basement with the studio beside the office" target="_blank" rel="noopener"><img src="../basement/layout-office.svg?v=f93ac7b0d0" alt="The basement with the studio beside the office, drawn to a 1-foot grid"></a><figcaption><a href="../basement/layout-office.svg?v=f93ac7b0d0" target="_blank" rel="noopener">Full size in a new tab</a></figcaption></figure>
+<figure class="layout" style="margin:0"><a class="shot" href="../basement/layout-office.svg?v=f93ac7b0d0" data-title="The basement with the studio beside the office" target="_blank" rel="noopener"><img src="../basement/layout-office.svg?v=f93ac7b0d0" alt="The basement with the studio beside the office, drawn to a 1-foot grid" width="716" height="686"></a><figcaption><a href="../basement/layout-office.svg?v=f93ac7b0d0" target="_blank" rel="noopener">Full size in a new tab</a></figcaption></figure>
 <p>The layout Nick chose for the basement: the D&amp;D studio in the front corner beside the office, with a door between them, the bins in the corner by the utilities, and the finished room as the craft room. Each room's size, what it holds, the stair, the furnace and the two posts are on <a href="../basement/">the basement page</a>. <a href="../dnd-room/">The D&amp;D room page</a> has that room's own drawing, its closets back to back on the office wall.</p>
 <h2 id="who-sleeps-where">Who sleeps where</h2>
 <p>The infant takes bedroom 4, at the rear in the middle. Its door is about 19 feet from the primary bedroom's, three feet farther than bedroom 2, but the room sits on the quiet back side of the house, away from the street noise and the headlights, which matters for daytime naps. One of its walls backs onto the primary toilet room, so the crib goes on the opposite wall.</p>
@@ -334,10 +336,10 @@ dialog .pic img { display: block; width: 100%; height: auto; }
 </table></div>
 <h2 id="where-the-drawing-may-not-match">Where the drawing may not match</h2>
 <ul>
-<li>The loft. The builder's drawing leaves it open over the foyer. The plan floors it to the front wall, on Nick's word.</li>
-<li>The rear bays. The builder centers one on the breakfast room and one on the family room, and the plan follows that. The county's sketch puts the pair about four feet toward the garage.</li>
+<li>The loft. An earlier drawing left it open over the foyer. The plan floors it to the front wall, on Nick's word.</li>
+<li>The rear bays. The plan centers one on the breakfast room and one on the family room. The pair may sit about four feet closer to the garage.</li>
 <li>The fridge. A dashed outline marks its spot on the drawing, where the counter ends beside the laundry door. The plan reads it that way.</li>
-<li>The closets and the linen shelves. They are drawn as the brochure shows them. A previous owner may have changed any of them.</li>
+<li>The closets and the linen shelves. A previous owner may have changed any of them.</li>
 </ul>
 </main>
 <dialog id="pop" aria-label="Floor plan">

@@ -202,10 +202,12 @@ button.switch { font: inherit; font-family: var(--font-data); font-size: 0.78rem
 button.switch:hover { border-color: var(--sea); }
 #newer-build { position: sticky; right: 0; }
 dialog { border: 0; padding: 0; background: var(--surface); color: var(--ink); border-radius: 12px; width: min(96vw, 1800px); max-height: 94vh; }
+dialog[open] { display: flex; flex-direction: column; }
 dialog::backdrop { background: rgba(3, 8, 14, 0.82); }
 dialog .bar { display: flex; justify-content: space-between; align-items: center; gap: 1rem; padding: 0.6rem 0.9rem; border-bottom: 1px solid var(--line); font-family: var(--font-data); font-size: 0.85rem; }
-dialog .bar button { font: inherit; background: var(--raise); color: var(--ink); border: 1px solid var(--line); border-radius: 8px; padding: 0.35rem 0.8rem; cursor: pointer; }
-dialog .pic { overflow: auto; max-height: calc(94vh - 3.2rem); background: #fff; }
+dialog .bar > span:last-child { display: flex; flex: none; align-items: center; gap: 1rem; }
+dialog .bar button { min-height: 44px; font: inherit; background: var(--raise); color: var(--ink); border: 1px solid var(--line); border-radius: 8px; padding: 0.35rem 0.8rem; cursor: pointer; }
+dialog .pic { flex: 1 1 auto; min-height: 0; overflow: auto; background: #fff; }
 dialog .pic img { display: block; width: 100%; height: auto; }
 @media (max-width: 860px) {
   .table-wrap.cards { border: 0; background: none; overflow: visible; }
@@ -288,6 +290,7 @@ button.linkish { font: inherit; background: none; border: 0; padding: 0; color: 
 .plan-note, .plan-saving { color: var(--ink); border-radius: 10px; padding: 0.6rem 0.9rem; max-width: none; }
 .plan-note { background: var(--rose-soft); border: 1px solid var(--rose); white-space: pre-line; max-height: 40vh; overflow-y: auto; }
 .plan-saving { background: var(--raise); border: 1px solid var(--line); }
+#plan-note-close { justify-self: end; min-height: 44px; }
 details.changes { color: var(--muted); }
 details.changes summary { cursor: pointer; color: var(--ink); }
 details.changes ol { margin: 0.6rem 0 0; padding-left: 1.2rem; display: grid; gap: 0.25rem; font-size: 0.9rem; }
@@ -398,7 +401,9 @@ PLAN_SCRIPT = r"""
   const UNSENT = 'house-plan-unsent';
   const LABEL = { need: 'Needed', want: 'Wanted', fail: 'When it fails' };
   const note = document.getElementById('plan-note');
+  const noteClose = document.getElementById('plan-note-close');
   const saving = document.getElementById('plan-saving');
+  const wrap = document.querySelector('.wrap'), foot = document.querySelector('.plan-foot');
   const whoBar = document.getElementById('who-bar');
   const logEl = document.getElementById('plan-log');
   const rows = [...document.querySelectorAll('tr[data-job]')];
@@ -433,10 +438,25 @@ PLAN_SCRIPT = r"""
     notes.delete(owner);
     if (msg) notes.set(owner, { msg, about });
     if (!note) return;
-    const text = [...notes].filter(([k]) => k !== 'load').map(([, n]) => n.msg).join('\n') || (notes.get('load') || {}).msg || '';
+    const own = [...notes].filter(([k, n]) => k !== 'load' && n.msg).map(([, n]) => n.msg).join('\n');
+    const text = own || (notes.get('load') || {}).msg || '';
     if (note.textContent !== text) note.textContent = text;
     note.hidden = !text;
+    if (noteClose) noteClose.hidden = !own;
+    makeRoom();
   }
+  // The strip is fixed over the page, so while it shows the page ends that much lower.
+  function makeRoom() {
+    if (!wrap || !foot) return;
+    const shown = [note, saving].some(el => el && !el.hidden);
+    wrap.style.paddingBottom = shown ? 'calc(' + foot.offsetHeight + 'px + 5rem)' : '';
+  }
+  // Close takes the words away and keeps each change on record, so a later read can still settle it. The
+  // failed read's message stays until a read works.
+  if (noteClose) noteClose.addEventListener('click', () => {
+    notes.forEach((n, k) => { if (k !== 'load') n.msg = ''; });
+    warn('name', '');
+  });
   function render() {
     const zero = () => ({ need: [0, 0, 0, 0], want: [0, 0, 0, 0] });
     const sec = {}, all = zero();
@@ -554,6 +574,7 @@ PLAN_SCRIPT = r"""
     const n = waiting.length;
     saving.textContent = n ? 'Saving ' + n + (n === 1 ? ' change' : ' changes') + '. Keep this page open.' : '';
     saving.hidden = !n;
+    makeRoom();
   }
   function savedValue(id, field) {
     const kept = saved[id] || {};
@@ -652,6 +673,21 @@ PLAN_SCRIPT = r"""
     if (document.visibilityState !== 'visible') return;
     retry = setTimeout(load, wait);
   }
+  // The first answer shows every control at once, and Safari does not hold the reader's place through that.
+  // This notes the first thing in view below the menu and returns what puts it back where it was.
+  function holdPlace() {
+    if (!window.scrollY) return () => {};
+    const menu = document.querySelector('.site-nav');
+    const edge = menu ? menu.getBoundingClientRect().bottom : 0;
+    const seen = [...document.querySelectorAll('.wrap > :not(.site-nav, .jobs, .plan-foot), article.job')]
+      .find(el => el.getBoundingClientRect().bottom > edge);
+    if (!seen) return () => {};
+    const top = seen.getBoundingClientRect().top;
+    return () => {
+      const moved = seen.getBoundingClientRect().top - top;
+      if (moved) window.scrollBy(0, moved);
+    };
+  }
   function load() {
     clearTimeout(retry);
     // The answer to the change on its way carries the whole plan and drops this timer.
@@ -664,10 +700,12 @@ PLAN_SCRIPT = r"""
         if (turn < newest) return;
         take(j);
         newest = turn;
+        const putBack = loaded ? () => {} : holdPlace();
         loaded = true;
         draw();
         document.querySelectorAll('.controls, .list-done, #who-bar, #plan-progress, details.changes')
           .forEach(el => { el.hidden = false; });
+        putBack();
       })
       .catch(() => {
         // With no shared state yet the page stays the plan as written, with no controls.
@@ -714,7 +752,13 @@ PLAN_SCRIPT = r"""
     const box = c.querySelector('input.done-box');
     if (box) box.addEventListener('change', () => change(id, 'done', box.checked));
     const sw = c.querySelector('button.switch');
-    if (sw) sw.addEventListener('click', () => change(id, 'mark', markOf(id) === 'need' ? 'want' : 'need'));
+    // The switch asks for the opposite of what it shows, so the second tap of a double tap would undo the first.
+    let flipped = -Infinity;
+    if (sw) sw.addEventListener('click', () => {
+      if (Math.abs(Date.now() - flipped) < 500) return;
+      flipped = Date.now();
+      change(id, 'mark', markOf(id) === 'need' ? 'want' : 'need');
+    });
   });
   rows.forEach(r => {
     const box = r.querySelector('input.done-box');
@@ -733,6 +777,7 @@ PLAN_SCRIPT = r"""
       checkBuild();
     });
     window.addEventListener('online', () => load());
+    window.addEventListener('resize', makeRoom);
     // A change not yet answered goes out again only when this page is next opened, so leaving asks first.
     window.addEventListener('beforeunload', e => {
       if (!waiting.length) return;
@@ -864,16 +909,27 @@ FIGURES = {
 }
 
 
+def drawing_size(path):
+    """The width and height a drawing states in its own svg tag. The page repeats them, so a browser keeps
+    the drawing's room before it arrives."""
+    tag = re.search(r"<svg\b[^>]*>", path.read_text(encoding="utf-8"))
+    size = [re.search(rf'\s{side}="(\d+)"', tag.group(0)) if tag else None for side in ("width", "height")]
+    if not all(size):
+        sys.exit(f"{path.name} states no width and height in its svg tag")
+    return [m.group(1) for m in size]
+
+
 def layout_figure(marker, page_dir):
     """A drawing placed on a page, its address written relative to the page's own folder, so the floors page
     can show the basement drawing from the basement's folder."""
     folder, file, title, ending = FIGURES[marker]
+    width, height = drawing_size(ROOT / "house-plan" / folder / file)
     name = stamped(file, ROOT / "house-plan" / folder)
     if (ROOT / "house-plan" / folder) != page_dir:
         name = f"../{folder}/{name}"
     return (f'<figure class="layout" style="margin:0">'
             f'<a class="shot" href="{name}" data-title="{title}" target="_blank" rel="noopener">'
-            f'<img src="{name}" alt="{title}, {ending}"></a>'
+            f'<img src="{name}" alt="{title}, {ending}" width="{width}" height="{height}"></a>'
             f'<figcaption><a href="{name}" target="_blank" rel="noopener">Full size in a new tab</a></figcaption></figure>')
 
 
@@ -1178,7 +1234,8 @@ def glance(need, want, fails):
             f'<p class="who-bar" id="who-bar" hidden>Every job has a Done box and a switch between Needed and Wanted. '
             f'A change saves for everyone who opens the page.</p>'
             f'<div class="plan-foot"><p class="plan-saving" id="plan-saving" role="status" hidden></p>'
-            f'<p class="plan-note" id="plan-note" role="status" hidden></p></div>')
+            f'<p class="plan-note" id="plan-note" role="status" hidden></p>'
+            f'<button type="button" class="switch" id="plan-note-close" hidden>Close</button></div>')
 
 
 def summary(jobs, need, want):

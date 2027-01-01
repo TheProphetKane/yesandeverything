@@ -104,9 +104,18 @@ export const PLAN_NEW_JOBS = 60;
 export const PLAN_NEW_JOBS_MS = 24 * 60 * 60 * 1000;
 // Jobs one address may add in all, over a window that outlasts the plan (due down on 2027-06-02).
 // Nothing removes a job from the store, so this is what keeps one address from filling it and
-// shutting out the jobs nobody has touched yet.
+// shutting out the jobs nobody has touched yet. A caller who holds several addresses is not stopped by a
+// count kept for each, so a job the store does not hold is also looked for on the plan page below.
 export const PLAN_NEW_JOBS_ALL = 120;
 export const PLAN_NEW_JOBS_ALL_MS = 200 * 24 * 60 * 60 * 1000;
+// The served plan page, whose cards carry the job ids. A new job it does not show is refused. A read that
+// fails, or that runs past this long, leaves only the counts above.
+export const PLAN_PAGE = "https://yesandeverything.com/house-plan/";
+export const PLAN_PAGE_MS = 5000;
+// The plan as it stood before each day's first change goes to the key-value store under this and the date.
+// A copy that could not be written is tried again this long after.
+export const PLAN_COPY = "house-plan:day:";
+export const PLAN_COPY_RETRY_MS = 60 * 60 * 1000;
 // Change log entries kept, and how many of the newest the page is sent. Each job's newest tick
 // and newest move between Needed and Wanted are sent besides, so later changes to that job or to any
 // other never push them out of sight.
@@ -435,8 +444,41 @@ export class HouseMarks {
 // it was last set by the tapping person's clock, so an old tap that waited offline cannot undo a
 // newer one. One object serves every request in turn, so two people tapping at once never collide.
 export class PlanState {
-  constructor(ctx) {
+  constructor(ctx, env) {
     this.storage = ctx.storage;
+    this.env = env;
+  }
+
+  // Before the day's first change lands, the jobs and the log are set aside as they stood, and an alarm
+  // takes that copy to the key-value store. A copy taken after the change could already hold the damage it
+  // is there to undo. Days are in universal time.
+  async setAside(now) {
+    if (!this.env || !this.env.VOTES) return;
+    const day = new Date(now).toISOString().slice(0, 10);
+    if ((await this.storage.get("copyDay")) === day) return;
+    const jobs = {}, log = [];
+    for (const [k, rec] of await this.storage.list({ prefix: "j:" })) jobs[k.slice(2)] = rec;
+    for (const [k, e] of await this.storage.list({ prefix: "log:" })) log.push({ seq: Number(k.slice(4)), ...e });
+    await this.storage.put("copy:" + day, { at: now, jobs, log });
+    await this.storage.put("copyDay", day);
+    if (!(await this.storage.getAlarm())) await this.storage.setAlarm(now);
+  }
+
+  // The write waits on the other store, so it happens here and never inside a change. Each copy is for one
+  // day and never changes once set aside, so a change that lands meanwhile cannot reach it.
+  async alarm() {
+    if (!this.env || !this.env.VOTES) return;
+    for (const k of (await this.storage.list({ prefix: "copy:" })).keys()) {
+      const day = k.slice(5);
+      try {
+        await this.env.VOTES.put(PLAN_COPY + day, JSON.stringify(await this.storage.get(k)));
+        await this.storage.delete(k);
+      } catch (e) {
+        console.error("house plan: the copy for " + day + " was not written:", (e && e.message) || String(e));
+      }
+    }
+    const left = (await this.storage.list({ prefix: "copy:", limit: 1 })).size > 0;
+    if (left && !(await this.storage.getAlarm())) await this.storage.setAlarm(Date.now() + PLAN_COPY_RETRY_MS);
   }
 
   // How many of the kept log rows carry each name, so a read can tell whether its reader is in the
@@ -505,7 +547,9 @@ export class PlanState {
     const ip = request.headers.get("x-client-ip");
     // Worked out before anything is read: waiting on it later would let another change to the same job in between.
     const allKey = ip ? "alljobs:" + await addressDigest(ip) : "";
-    if (ip) {
+    // A change planRoute has looked up on the plan page comes a second time, and is counted the first time only.
+    const pass = request.headers.get("x-plan-pass");
+    if (ip && pass !== "second") {
       const step = rateStep(await this.storage.get("r:" + ip), now, PLAN_WRITES, IP_WINDOW_MS);
       if (!step.allowed) {
         return new Response(JSON.stringify({ error: "Too many changes from this address. Try again later." }), {
@@ -524,6 +568,7 @@ export class PlanState {
       const state = await this.view(name);
       return json({ ok: true, stale: true, jobs: state.jobs, at: state.at, log: state.log });
     }
+    if (!stored && pass === "first") return json({ unknown: true });
     if (!stored) {
       const { count } = await this.view();
       if (count >= PLAN_MAX_JOBS) return json({ error: "The plan is full." }, 429);
@@ -549,6 +594,7 @@ export class PlanState {
       }
     }
     const from = rec[field] === undefined ? null : rec[field];
+    if (from !== value) await this.setAside(now);
     rec[field] = value;
     rec.sets[field] = set;
     rec.at = now;
@@ -633,8 +679,25 @@ function plan(env) {
   return env.PLAN.get(env.PLAN.idFromName("house-plan"));
 }
 
+// Whether the served plan page shows a job: true or false, or null when the page could not be read or
+// shows no job at all, which says nothing about this one.
+async function planShows(job) {
+  try {
+    const r = await fetch(PLAN_PAGE, { signal: AbortSignal.timeout(PLAN_PAGE_MS) });
+    if (!r.ok) throw new Error("it answered " + r.status);
+    const text = await r.text();
+    if (!text.includes('data-job="')) throw new Error("it shows no job");
+    return text.includes('data-job="' + job + '"');
+  } catch (e) {
+    console.error("house plan: the plan page could not be read for a new job:", (e && e.message) || String(e));
+    return null;
+  }
+}
+
 // The house plan route: GET reads every job's state, POST {job, field, value, name, set} sets one
 // field of one job: field "mark" with value "need" or "want", or field "done" with true or false.
+// The object answers a job it has no record of with unknown, and the page is read here and not there,
+// so nobody else's change waits on it.
 async function planRoute(request, env) {
   if (request.method === "GET") return plan(env).fetch(new Request("https://planstate" + PLAN_ROUTE, { headers: { "x-viewer-name": request.headers.get("x-viewer-name") || "" } }));
   if (request.method !== "POST") return json({ error: "Method not allowed." }, 405);
@@ -658,14 +721,20 @@ async function planRoute(request, env) {
   const now = Date.now();
   // A clock that runs ahead counts as now, or its stamp would hold off everyone else's later tap.
   const set = Number.isFinite(body.set) && body.set > now - 30 * 86400000 ? Math.min(body.set, now) : now;
-  return plan(env).fetch(new Request("https://planstate" + PLAN_ROUTE, {
+  const send = pass => plan(env).fetch(new Request("https://planstate" + PLAN_ROUTE, {
     method: "POST",
     headers: {
       "content-type": "application/json",
       "x-client-ip": callerOf(request.headers.get("cf-connecting-ip")),
+      "x-plan-pass": pass,
     },
     body: JSON.stringify({ job, field: body.field, value, name: cleanName(body.name), set }),
   }));
+  const first = await send("first");
+  if (!first.ok || !(await first.clone().json()).unknown) return first;
+  // The site's cache can answer ten minutes old, so a job row just added may be refused for that long.
+  if ((await planShows(job)) === false) return json({ error: "That job is not on the plan. A new one can take ten minutes to count." }, 400);
+  return send("second");
 }
 
 // Golden's Guzzlers: the beer tasting board, in the BeerBoard Durable Object.
@@ -1325,6 +1394,13 @@ export class BeerBoard {
     }
   }
 
+  // Only the newest pour still in its coozie can be put back, so once the pour is revealed or off the board
+  // the record of who pulled it, which holds a plain address, has no use and goes.
+  async forgetPuller(board) {
+    const by = await this.storage.get("pouredBy");
+    if (by && !board.pours.some(p => p.id === by.pid && !p.revealed)) await this.storage.delete("pouredBy");
+  }
+
   // The photo of a pour that was put back goes with it, and so do the ones it replaced. The spare copy is
   // noted here and deleted by the next scheduled copy.
   async dropPhotos(pid, where, now) {
@@ -1599,6 +1675,8 @@ export class BeerBoard {
         if (!step.allowed) return json({ error: "Too many labels read from this address. Type this one in." }, 429);
         if (await this.dayShare("read", ip, "", now, BEER_LABEL_SHARE)) return json({ error: "Too many labels read from this address today. Type this one in." }, 429);
         await this.storage.put("a:" + ip, step.rec);
+        const old = await this.storage.list({ prefix: "a:" });
+        for (const [k, rec] of old) if (now - rec.start >= IP_WINDOW_MS) await this.storage.delete(k);
       }
       // The snap is kept first, so a picture search still works when the reader cannot help.
       const tail = [...crypto.getRandomValues(new Uint8Array(4))].map(b => "abcdefghijklmnopqrstuvwxyz0123456789"[b % 36]).join("");
@@ -1845,6 +1923,7 @@ export class BeerBoard {
       if (out.archive || out.removed) await this.storage.put("seq", seq);
       await this.storage.put("board:" + m.year, out.board);
       if (op.op === "unpour") await this.pourBack(op.pid);
+      await this.forgetPuller(out.board);
       if (op.op === "unpour" && board.pours.some(p => p.id === op.pid && p.photo)) await this.dropPhotos(op.pid, which, now);
       // The stash, the bring-back marks and the bans follow what a pour turned out to be.
       if (op.op === "reveal" || op.op === "edit" || op.op === "remove" || op.op === "clear") {

@@ -94,7 +94,7 @@ const makeWorld = (iso, extra = {}) => {
       (kids || []).forEach((c) => c && n.appendChild(c));
       return n;
     },
-    setInterval: (fn, ms) => { w.timers.set(w.nextTimer, ms); return w.nextTimer++; },
+    setInterval: (fn, ms) => { w.timers.set(w.nextTimer, { fn, ms }); return w.nextTimer++; },
     clearInterval: (id) => { w.timers.delete(id); },
     ...extra,
   };
@@ -105,7 +105,7 @@ const makeWorld = (iso, extra = {}) => {
   vm.createContext(world);
   return { w, world, run: (code) => vm.runInContext(code, world) };
 };
-const minutes = (w, ms) => [...w.timers.values()].filter((v) => v === ms).length;
+const minutes = (w, ms) => [...w.timers.values()].filter((t) => t.ms === ms).length;
 const daysBack = (key, n) => { const d = new Date(key + "T12:00:00Z"); d.setUTCDate(d.getUTCDate() - n); return d.toISOString().slice(0, 10); };
 
 // 1. Day keys step by calendar day. Taking 24 hour blocks off the clock repeated 2026-11-01 and
@@ -176,8 +176,9 @@ await group("refresh", async () => {
 // 3. One refresh timer, none behind the gate, none while hidden.
 await group("refresh timer", () => {
   const make = () => {
-    const p = makeWorld("2026-12-23T18:00:00Z", { refreshTimer: null, autoTimer: null, clockTimer: null, refreshes: 0, setHash() {}, tickClock() {}, resetAuto() {} });
+    const p = makeWorld("2026-12-23T18:00:00Z", { refreshTimer: null, autoTimer: null, clockTimer: null, refreshes: 0, autos: 0, setHash() {}, tickClock() {} });
     p.world.refresh = () => { p.world.refreshes++; };
+    p.world.resetAuto = () => { p.world.autos++; };
     p.run(cut("refresh-timer")); p.run(cut("boot"));
     p.show = (on) => { p.world.document.hidden = !on; p.w.onDocument.visibilitychange.forEach((fn) => fn()); };
     return p;
@@ -201,6 +202,12 @@ await group("refresh timer", () => {
   check(minutes(background.w, 60000) === 1, "a board opened in a background tab has one timer once shown (" + minutes(background.w, 60000) + ")");
   background.show(false);
   check(background.w.timers.size === 0, "and none once hidden");
+  // the figures are as old as the time away, so the return itself refreshes
+  const before = [background.world.refreshes, background.world.autos], since = () => [background.world.refreshes - before[0], background.world.autos - before[1]].join();
+  background.show(true);
+  check(since() === "1,1", "coming back refreshes once and starts the auto wheel once (" + since() + ")");
+  [...background.w.timers.values()].filter((t) => t.ms === 60000).forEach((t) => t.fn());
+  check(since() === "2,1", "and the minute timer is the one that refreshes (" + since() + ")");
 });
 
 // 4. The data signature moves at midnight Central, and when a probe reading goes out of date.
@@ -214,10 +221,10 @@ await group("data signature", () => {
   const after = at("2026-12-24T06:01:00Z");
   check(after !== before, "midnight Central rebuilds the card and the strip");
   check(at("2026-12-24T09:01:00Z") !== after, "a probe reading past its limit rebuilds the card");
-  // a small file that missed the first load has to redraw the card when it comes
+  // a new collection, and a small file that missed the first load, each have to redraw the card
   let sig = at("2026-12-24T05:58:00Z");
-  for (const [name, stamp] of [["trend", "2026-12-24T03:27:01Z"], ["trend", "2026-12-24T07:27:01Z"], ["backfill", "2026-06-11T20:40:41Z"]]) {
-    LAST[name] = { generatedAt: stamp };
+  for (const [name, stamp] of [["usage", "2026-12-24T05:57:00Z"], ["trend", "2026-12-24T03:27:01Z"], ["trend", "2026-12-24T07:27:01Z"], ["backfill", "2026-06-11T20:40:41Z"]]) {
+    LAST[name] = { ...LAST[name], generatedAt: stamp };
     const next = p.run("dataSig()");
     check(next !== sig, "a " + name + " file made at " + stamp + " rebuilds the card");
     check(p.run("dataSig()") === next, "and the same one again does not");
@@ -233,6 +240,27 @@ await group("data signature", () => {
     ["closed count", (s) => { s.barRaise.actionsClosed = 5; }], ["stale flag", (s) => { s.stale = true; }], ["milestone", (s) => { s.milestone = { name: "one" }; }], ["paused block", (s) => { s.paused = { since: "2026-09-22" }; }]])
     check(withStatus(change) !== plain, "a new " + what + " alone rebuilds the card");
   check(withStatus((s) => { s.barRaise.closedLog.push({ id: "a-02" }); }) === plain, "the log of closed findings, read only by its dialog, does not");
+});
+
+// A new signature draws the card, the strip and the radar again, and the same one leaves them.
+await group("redraw on new data", () => {
+  const drawn = { renderRadar: 0, renderSpotlight: 0, renderStrip: 0 };
+  const p = makeWorld("2026-12-24T05:58:00Z", { LAST: { usage: { projects: { Gnosis: {} } }, statuses: {} }, DATA_SIG: null, dataSig: () => p.world.sig, sig: "one" });
+  for (const name of ["buildFilters", "renderTotals", "renderBand", "renderTicker", "renderCore", "renderLensGrid"]) p.world[name] = () => {};
+  for (const name of Object.keys(drawn)) p.world[name] = () => { drawn[name]++; };
+  // the card's stage is not in the page until the first card is drawn
+  const find = p.world.$;
+  p.world.$ = (id) => (id === "spot-stage" && !drawn.renderSpotlight ? null : find(id));
+  p.run(cut("focus-keep")); p.run(fnText("renderAll"));
+  const counts = () => { p.run("renderAll()"); return Object.values(drawn).join(); };
+  let now = counts();
+  check(now === "1,1,1", "the first load draws the radar, the card, and the strip (" + now + ")");
+  now = counts();
+  check(now === "1,1,1", "the same data draws none of them again (" + now + ")");
+  p.world.sig = "two"; now = counts();
+  check(now === "2,2,2", "new data draws all three again (" + now + ")");
+  now = counts();
+  check(now === "2,2,2", "once (" + now + ")");
 });
 
 // 5. The week is seven calendar days, a streak breaks on a gap, and the titles go where they belong.
@@ -441,6 +469,20 @@ await group("room for a finger", () => {
   check(px(winner([".ptab"], "line-height", 360, true)) >= 30 && px(winner([".ptabs"], "gap", 360, true)) >= 8, "the radar and lenses tabs are 30 pixels tall and 8 apart (" + winner([".ptab"], "line-height", 360, true) + ")");
   check(px(winner([".panel .ptitle"], "margin-bottom", 360, true)) >= 8 && winner(["#panel-radar .ptitle"], "display", 360, true) === "flow-root", "and stand clear of the panel under them, which opens a dialog");
   check(px(row(true)) >= 10, "a row of the first actions has 10 pixels above and below its line (" + row(true) + ")");
+  // the wheel dots, the card's two link arrows, and its chips
+  const dots = winner([".wdots"], "gap", 360, true), reach = (sel) => winner([sel], "inset", 360, true).split(" ").map(px), dot = px(winner([".wdots button"], "width", 360, true)), grown = px(/scale\(([\d.]+)\)/.exec(winner([".wdots button.on"], "transform", 360, true))[1]);
+  const area = (sel, scale) => reach(sel).map((v) => (dot - 2 - 2 * v) * scale); // from inside the dot's one pixel border: tall, wide
+  for (const [name, [tall, wide]] of [["a dot", area(".wdots button::after", 1)], ["the chosen dot", area(".wdots button.on::after", grown)]])
+    check(tall >= 43.9 && wide >= 25.9 && wide <= dot + px(dots) + 0.01, name + " answers a finger 44 pixels tall and as wide as the gap allows with no overlap (" + tall + " by " + wide + ")");
+  check(winner([".wdots button"], "position", 360, true) === "relative" && winner([".wdots button::after"], "position", 360, true) === "absolute" && winner([".wdots button::after"], "content", 360, true) === '""', "and that area is the dot's own");
+  check(px(winner([".wdots"], "padding", 360, true)) >= 15, "with room above and below the row for it");
+  check(winner([".wdots"], "gap", 1300, true) === "12px", "on a wide touch screen too");
+  const arrow = (prop) => winner([".spot-head .name .repo"], prop, 360, true);
+  check(arrow("display") === "inline-block" && arrow("padding") === "12px 14px" && arrow("margin") === "-12px 0", "a link arrow is about 44 by 36 pixels and moves no line of text (" + arrow("padding") + ")");
+  const chip = (prop, touch) => winner([".chip", ".chips .chip"], prop, 360, touch);
+  check(chip("padding", true) === "9px 12px" && chip("padding") === "3px 10px", "a chip on the card is taller for a finger alone (" + chip("padding", true) + ")");
+  check(winner([".chips"], "max-height", 1300, true) === "none", "and no height cap cuts off a second line of them");
+  check(winner([".wdots button::after"], "content", 360) === null && winner([".spot-head .name .repo"], "padding", 360) === null && winner([".wdots"], "padding", 360) === "1px 0 3px", "a mouse sees the dots and arrows as they were");
   check(row() === "1px 0" && winner([".ptab"], "line-height", 1920) === "15px", "a mouse keeps the short ones the one-screen board needs");
 });
 
@@ -543,12 +585,15 @@ await group("a pressed refresh", async () => {
   const answers = { usage: { projects: {} }, statuses: { Gnosis: {} }, constellation: {}, backfill: {}, queue: {}, "health-trend": {} };
   const p = refreshWorld(answers), said = () => p.world.$("said").textContent, btn = p.world.$("refresh-btn"), banner = p.world.$("error-banner");
   btn.focus();
+  const wiring = /^ *\$\("refresh-btn"\)\.addEventListener\("click", .*$/m.exec(html);
+  check(!!wiring, "the page wires its refresh button");
+  if (wiring) p.run(wiring[0]);
   const first = p.run("refresh()");
   check(btn.getAttribute("aria-disabled") === "true" && btn.textContent === "syncing...", "the button says it is busy");
   check(Node.focused === btn, "and keeps focus");
   await first; await settle();
   check(said() === "" && p.world.renders === 1, "a timer refresh says nothing (" + said() + ")");
-  p.run("refresh({ type: 'click' })"); p.run("refresh({ type: 'click' })");
+  btn.press(); btn.press();
   await settle();
   check(p.world.renders === 2, "a second press while one runs starts no other (" + p.world.renders + ")");
   check(/^refreshed /.test(said()), "a press says when it is done (" + said() + ")");
@@ -556,7 +601,7 @@ await group("a pressed refresh", async () => {
   p.world.$("said").textContent = "";
   p.run("refresh()"); p.run("refresh()"); await settle();
   check(p.world.renders === 4 && said() === "", "the timer always starts its own (" + p.world.renders + ")");
-  p.run("refresh()"); p.run("refresh({ type: 'click' })"); await settle();
+  p.run("refresh()"); btn.press(); await settle();
   check(p.world.renders === 5 && /^refreshed /.test(said()), "a press during a timer refresh is answered by it");
   const kept = answers.usage; answers.usage = null;
   await p.run("refresh()"); await settle();
@@ -1061,9 +1106,10 @@ const feedsWorld = () => {
   p.world.renderAll = () => { p.world.renders++; };
   p.world.window.dispatchEvent = () => {};
   p.worker = {}; p.files = {}; p.asked = []; p.calls = [];
-  // an answer is a value, null for a refusal, or "never"; "body never" answers and then stalls
+  // The Worker's feeds go by name, and the site's own files by their whole path, so a wrong folder is
+  // refused. An answer is a value, null for a refusal, or "never"; "body never" answers and then stalls.
   p.world.fetch = (url, opts) => {
-    const name = /([\w-]+)\.json/.exec(url)[1], from = url.startsWith("https://usage.") ? p.worker : p.files, answer = from[name];
+    const name = /([\w-]+)\.json/.exec(url)[1], live = /^https:\/\/usage\.yesandeverything\.com\/([\w-]+)\.json(\?|$)/.test(url), from = live ? p.worker : p.files, answer = from[live ? name : url.split("?")[0]];
     p.asked.push(name); p.calls.push({ name, url, cache: opts.cache, tag: opts.headers && opts.headers["If-None-Match"] });
     if (p.reply && from === p.worker) return Promise.resolve(p.reply(name, opts));
     const never = () => new Promise((_, no) => opts.signal.addEventListener("abort", () => no(new Error("aborted"))));
@@ -1077,17 +1123,23 @@ const feedsWorld = () => {
   return p;
 };
 const usageAt = (generatedAt, n) => ({ generatedAt, projects: { Gnosis: { n } } });
-const small = { backfill: { b: 1 }, constellation: { c: 1 }, "health-trend": { t: 1 } };
+const small = { "data/backfill.json": { b: 1 }, "../status/data/constellation.json": { c: 1 }, "data/health-trend.json": { t: 1 } };
+const copyOf = { usage: "data/usage.json", queue: "data/queue.json", backfill: "data/backfill.json", Gnosis: "../status/data/Gnosis.json" };
 await group("the static copy", async () => {
   const p = feedsWorld();
   p.worker = { usage: usageAt("2026-12-23T20:07:00Z", 2), statuses: { Gnosis: { version: "2" }, Rising: { version: "9" } }, queue: { private: true } };
-  p.files = { ...small, usage: usageAt("2026-12-23T14:23:00Z", 1), Gnosis: { version: "1" } };
+  p.files = { ...small, [copyOf.usage]: usageAt("2026-12-23T14:23:00Z", 1), [copyOf.Gnosis]: { version: "1" } };
   const live = p.worker, held = () => p.world.LAST.usage.projects.Gnosis.n;
   await p.go();
+  check(["backfill", "constellation", "trend"].every((k) => p.world.LAST[k]), "the site's own small files are found in their folders (" + JSON.stringify(p.calls.map((c) => c.url)) + ")");
   check(held() === 2 && p.banner() === "" && /^refreshed /.test(p.stamp()), "a Worker that answers is a good refresh (" + p.banner() + ")");
   p.world.$("last-refreshed").textContent = "earlier";
   p.worker = {};
   await p.go();
+  check(p.world.LAST.statuses.Gnosis.version === "1", "with the Worker out, a project's status comes from its own static file");
+  // the host can hand out an old copy from its cache, so each request for a site file has an address of its own
+  const site = p.calls.filter((c) => !c.url.startsWith("https://usage."));
+  check(site.length === 9 && site.every((c) => c.url.endsWith("?t=" + p.w.now) && c.cache === "no-store"), "every request for a site file carries the time and is kept by no cache (" + JSON.stringify(site) + ")");
   check(held() === 2, "an older static copy does not replace the figures the board holds");
   check(p.world.LAST.statuses.Rising && p.world.LAST.statuses.Rising.version === "9", "a project whose static file fails keeps its held status");
   check(/the live feed did not answer/.test(p.banner()) && /usage is as of Dec 23, /.test(p.banner()) && /project statuses come from the site's own copy/.test(p.banner()), "the banner says so, and when the figures were made (" + p.banner() + ")");
@@ -1096,7 +1148,7 @@ await group("the static copy", async () => {
   p.w.now += 3600000;
   await p.go();
   check(p.world.$("error-banner").kids[0] === alert, "an hour of the same outage reads the banner out once");
-  p.files.usage = usageAt("2026-12-23T21:00:00Z", 3);
+  p.files[copyOf.usage] = usageAt("2026-12-23T21:00:00Z", 3);
   await p.go();
   check(held() === 3, "a static copy later than the held figures is taken");
   p.worker = { ...live, usage: usageAt("2026-12-23T20:30:00Z", 4), statuses: { Gnosis: { version: "3" } } };
@@ -1109,7 +1161,7 @@ await group("the static copy", async () => {
   check(/^Refresh failed: the live feed did not answer, so project statuses come/.test(p.banner()), "one feed on its static copy names that one alone (" + p.banner() + ")");
   // a first visit has nothing to keep, so it draws the copy and says what it is
   const first = feedsWorld();
-  first.files = { ...small, usage: usageAt("2026-12-23T14:23:00Z", 1), Gnosis: { version: "1" } };
+  first.files = { ...small, [copyOf.usage]: usageAt("2026-12-23T14:23:00Z", 1), [copyOf.Gnosis]: { version: "1" } };
   await first.go();
   check(first.world.LAST.usage.projects.Gnosis.n === 1 && /as of Dec 23, /.test(first.banner()) && first.stamp() === "", "a first load on the static copy draws it under the banner (" + first.banner() + ")");
 });
@@ -1119,7 +1171,7 @@ await group("a stalled request", async () => {
   for (const stall of ["never", "body never"]) {
     const p = feedsWorld();
     p.worker = { usage: usageAt("2026-12-23T20:07:00Z", 2), statuses: { Gnosis: {} }, queue: { private: true } };
-    p.files = { ...small, backfill: stall };
+    p.files = { ...small, [copyOf.backfill]: stall };
     p.run("refresh()"); await settle();
     check(p.world.renders === 0 && p.limits.size === 1, "only the stalled request (" + stall + ") still has its limit running (" + p.limits.size + ")");
     check([...p.limits.values()].every((t) => t.ms === 20000), "the limit is twenty seconds");
@@ -1130,7 +1182,7 @@ await group("a stalled request", async () => {
   }
   const p = feedsWorld();
   p.worker = { usage: "never", statuses: { Gnosis: {} }, queue: { private: true } };
-  p.files = { ...small, usage: usageAt("2026-12-23T14:23:00Z", 1) };
+  p.files = { ...small, [copyOf.usage]: usageAt("2026-12-23T14:23:00Z", 1) };
   p.run("refresh()"); await settle();
   [...p.limits.values()].forEach((t) => t.fn()); await settle();
   check(p.world.LAST && p.world.LAST.usage.projects.Gnosis.n === 1 && /did not answer/.test(p.banner()), "a Worker that stalls falls back to the static copy and says so");
@@ -1170,8 +1222,8 @@ await group("whose entity tag", async () => {
   const local = feedsWorld();
   local.world.location = { hostname: "localhost", protocol: "http:" };
   local.worker = { usage: usageAt("2026-12-23T20:07:00Z", 1), statuses: { Gnosis: {} }, queue: { private: true } };
-  local.files = { ...small, queue: { queued: { Gnosis: 2 } } };
-  await local.go(); local.files.queue = { queued: { Gnosis: 5 } }; await local.go();
+  local.files = { ...small, [copyOf.queue]: { queued: { Gnosis: 2 } } };
+  await local.go(); local.files[copyOf.queue] = { queued: { Gnosis: 5 } }; await local.go();
   check(local.world.LAST.queue.queued.Gnosis === 5, "a local copy of the queue is still read at each refresh");
 });
 
@@ -2046,6 +2098,7 @@ await group("lens scores without a pointer", () => {
   p.run("openLensBig()");
   const big = p.world.shown.querySelectorAll(".lg-cell");
   check(big.map((c) => c.textContent).join() === "80,70,100,", "the enlarged grid prints each score, and nothing where there is none (" + big.map((c) => c.textContent).join() + ")");
+  check(big.every((c) => !c.on.click), "none of them takes a click, so a finger on a score leaves the dialog open");
   check(big[0].title === "Gnosis \u00b7 architecture: 80", "and keeps the title (" + big[0].title + ")");
 });
 
@@ -2184,10 +2237,17 @@ await group("rows with nowhere to go", () => {
     check(gone && gone.getAttribute("role") === null && gone.getAttribute("tabindex") === null && !gone.classList.contains(link) && !gone.title && !gone.on.click, open + ": a retired one's is a plain row");
   }
   p.run("var CORE_LENSES = [['architecture', 'architecture']];");
-  for (const name of ["swatch", "lensColor", "lensProjects", "scoresOf", "tensionsOf", "openLensBig"]) p.run(fnText(name));
+  for (const name of ["swatch", "lensColor", "lensProjects", "scoresOf", "tensionsOf", "renderLensGrid", "openLensBig"]) p.run(fnText(name));
   p.run("openLensBig()");
-  const cells = p.world.shown.querySelectorAll(".lg-cell");
-  check(cells.length === 2 && !!cells[0].on.click && !cells[1].on.click, "a retired project's cell in the enlarged lens grid takes no click");
+  const [name, plain] = p.world.shown.querySelectorAll(".lg-lab");
+  jumps.length = 0;
+  check(name.getAttribute("role") === "button" && name.getAttribute("tabindex") === "0" && name.classList.contains("kr-link") && /^Gnosis/.test(name.title), "a live project's name in the enlarged lens grid is a button, and keeps its title (" + name.title + ")");
+  name.press("Enter");
+  check(jumps.join() === "close,2", "which closes the dialog and turns the wheel (" + jumps + ")");
+  check(!plain.on.click && plain.getAttribute("role") === null && !plain.classList.contains("kr-link"), "a retired one's is plain");
+  p.run("renderLensGrid()");
+  const cells = p.world.$("lensgrid").querySelectorAll(".lg-cell");
+  check(cells.length === 2 && !!cells[0].on.click && !cells[1].on.click, "and its cells in the small grid leave a click to the panel, which opens the enlarged one");
 });
 
 // Dollars from 100 up are whole, with a comma at each thousand, from both of the page's formatters.
