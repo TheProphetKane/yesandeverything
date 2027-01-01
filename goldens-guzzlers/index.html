@@ -6,7 +6,7 @@
 <meta name="robots" content="noindex, nofollow">
 <meta name="color-scheme" content="dark">
 <meta name="theme-color" content="#070b17">
-<meta name="gg-build" content="2026-12-31-1512">
+<meta name="gg-build" content="2026-12-31-1940">
 <meta name="description" content="Golden&rsquo;s Guzzlers, the family's annual blind beer tasting: thumbs votes, reveals, standings and awards.">
 <title>Golden&rsquo;s Guzzlers · Beer Tasting Night</title>
 <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
@@ -1265,13 +1265,19 @@ Not quite beer|Hard Kombucha|kombucha
   /* ---------- the shared board ---------- */
   // Each change goes in an outbox, kept on this phone, and is sent one at a time with its own id.
   // The board on the server is the truth: once the outbox is empty, this phone shows what it says.
+  const KEEP_OPEN = 'Not connected. Keep this page open until it reconnects, so no change is lost.';
+  // A full or refused storage keeps nothing, so a waiting change lasts only as long as this page.
+  function notStored() {
+    if (!outbox.length) return false;
+    const stored = new Set(storedOutbox().map(o => o.opId));
+    return outbox.some(o => !stored.has(o.opId));
+  }
   function setSync(state) {
-    const el = $('#sync');
-    // A full or refused storage keeps nothing, so a waiting change lasts only as long as this page.
-    if (state === 'offline' && outbox.length) {
-      const stored = new Set(storedOutbox().map(o => o.opId));
-      if (outbox.some(o => !stored.has(o.opId))) state = 'offline-unsaved';
-    }
+    const el = $('#sync'), card = $('#now-sync');
+    if (state === 'offline' && notStored()) state = 'offline-unsaved';
+    // A tap that is only saving has no answer yet, so it leaves the card's line as it was. A line already
+    // there may say the changes stay on this phone, and it is put right when this one was not stored.
+    if (state === 'saving' && card.textContent && notStored()) card.textContent = KEEP_OPEN;
     if (!el || el.dataset.state === state) return;
     el.dataset.state = state;
     const words = {
@@ -1279,13 +1285,12 @@ Not quite beer|Hard Kombucha|kombucha
       live: 'Live board. Every phone sees the same standings.',
       saving: 'Saving…',
       offline: 'Not connected. Changes stay on this phone until it reconnects.',
-      'offline-unsaved': 'Not connected. Keep this page open until it reconnects, so no change is lost.'
+      'offline-unsaved': KEEP_OPEN
     }[state];
     el.querySelector('span').textContent = words;
     // The pour view covers the line above, and the television view hides it, so each has a line of its own.
     const off = state.startsWith('offline');
-    // A tap that is only saving has no answer yet, so it leaves the card's line as it was.
-    if (state !== 'saving') $('#now-sync').textContent = off ? words : '';
+    if (state !== 'saving') card.textContent = off ? words : '';
     const tv = $('#tv-sync');
     tv.dataset.state = state;
     tv.textContent = off ? (boardRead ? 'Not connected. These standings may be old.' : 'Not connected.') : (state === 'connecting' ? words : '');
@@ -1484,9 +1489,13 @@ Not quite beer|Hard Kombucha|kombucha
         // deleted, and another phone pulled a new one under its number, all before the second try.
         if (res.ok && sent.op === 'pour' && body && body.changed === false) placePour(sent, latest);
         if (!res.ok) {
+          // The changes behind a refused pull are refused too, so the pull's own message names them. A pour
+          // put back or deleted here has nothing to lose.
+          const rest = sent.op === 'pour' ? outbox.filter(o => o.pid === sent.pid) : [];
+          const lost = rest.length > 0 && !rest.some(o => o.op === 'unpour' || o.op === 'remove');
+          const why = (body && body.error) || 'That change was not saved.';
           // The changes to a pour the board never made were named in one message already.
-          if (!LOST.has(sent.pid)) toast((body && body.error) || 'That change was not saved.');
-          // The changes behind a refused pull are refused too, and the pull's own reason stays on screen.
+          if (!LOST.has(sent.pid)) toast(lost ? `${why} The entries for that beer were not saved.` : why, lost ? 6000 : undefined);
           if (sent.op === 'pour') LOST.add(sent.pid);
           // A list change the board turned away comes back from the board's own copy.
           if (LIB_OPS.has(sent.op)) libStale = true;

@@ -2022,7 +2022,8 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
       var share = sum > 0 ? Math.round((r.val / sum) * 100) : 0;
       var word = VIEW === "health" ? findingsWord(p.id) : dayWord(p.id);
       var title = VIEW === "health" ? p.tag + (word === "--" ? ": its status card did not arrive" : word ? " " + word : " share of the open findings")
-        : isWithheld(p.id) ? p.tag + ": daily figures are withheld from the public feed; the all-time total is on the card" : p.tag + " share of the published day";
+        : isWithheld(p.id) ? p.tag + ": daily figures are withheld from the public feed; the all-time total is on the card"
+        : p.tag + (word === "--" ? ": " + dayGap() : " share of the published day");
       var li = el("span", { "data-id": p.id, title: title, className: dim ? "dim" : "" });
       var sw = el("span", { className: "sw" }); sw.style.background = r.hue;
       li.appendChild(sw);
@@ -3260,8 +3261,9 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
     var dayWhy = word === "--" ? dayGap() : "";
     [[0, TIPS.tokensToday], [1, TIPS.costToday], [2, TIPS.vsYesterday], [5, TIPS.burnRate]].forEach(function (d) { tileTitle(d[0], dayWhy || d[1]); });
     setCell(6, actionsOpen == null ? "--" : actionsOpen, function (n) { return String(Math.round(n)); }, actionsOpen == null ? "" : "open", "review actions" + scopeTag);
-    TOT[6].n.parentNode.title = TIPS.reviewActions + uncounted(FILTER) + " \u00b7 click for the detail behind it";
+    TOT[6].n.parentNode.title = (cardGap(FILTER) || TIPS.reviewActions + uncounted(FILTER)) + " \u00b7 click for the detail behind it";
     setCell(7, usage && usage.generatedAt ? fmtAgo(usage.generatedAt) : usage ? "never" : "--", null, "", "last collected");
+    tileTitle(7, noUsage() ? dayGap() : TIPS.lastCollected);
 
     document.title = "dashboard · " + (FILTER === "ALL" ? "" : metaFor(FILTER).tag + " · ") + (word === "--" ? (noUsage() ? "usage did not load" : "today not collected yet") : (word || fmtUSD(tToday.cost)) + " today");
   }
@@ -4135,6 +4137,7 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
     var last7 = tokSeries.slice(7);          // dayKey(6) .. dayKey(0)
     var prev7 = tokSeries.slice(6, 13);      // dayKey(7) .. dayKey(1)
     var prevAvg = prev7.reduce(function (a, b) { return a + b; }, 0) / 7;
+    if (word === "--") [b1, b2, b3].forEach(function (b) { b.title = dayGap(); });
     if (word) n3.textContent = word;
     else if (prevAvg > 0) {
       var pct = Math.round(((tToday.tok - prevAvg) / prevAvg) * 100);
@@ -4227,8 +4230,8 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
       else { n.textContent = value; if (unit) n.appendChild(el("span", { className: "unit", text: unit })); }
       brow.appendChild(d);
     }
-    mini("transcripts logged", none ? "--" : sessions, fmtCount, "", "one for each session and one for each helper run a session started");
-    mini("review actions open", actionsOpen == null ? "--" : actionsOpen, fmtCount, "", TIPS.reviewActions + uncounted(FILTER));
+    mini("transcripts logged", none ? "--" : sessions, fmtCount, "", none ? dayGap() : "one for each session and one for each helper run a session started");
+    mini("review actions open", actionsOpen == null ? "--" : actionsOpen, fmtCount, "", cardGap(FILTER) || TIPS.reviewActions + uncounted(FILTER));
     var closedS = closedFor(FILTER);
     if (closedS != null) mini("findings closed", closedS, fmtCount, "", TIPS.closed + uncounted(FILTER));
     var oldS = oldestOpenFor(FILTER);
@@ -4241,7 +4244,7 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
     else mini("queued", queuedS, fmtCount, "", "work-queue items set for the next sweeps (live)");
     var waitS = waitingFor(FILTER);
     if (waitS) mini("waiting on Kane", waitS, fmtCount, "", TIPS.waiting);
-    mini("last collected", usage && usage.generatedAt ? fmtAgo(usage.generatedAt) : usage ? "never" : "--", null, "", TIPS.lastCollected);
+    mini("last collected", usage && usage.generatedAt ? fmtAgo(usage.generatedAt) : usage ? "never" : "--", null, "", none ? dayGap() : TIPS.lastCollected);
     grid.appendChild(brow);
     openOverlay("portfolio stats" + (FILTER === "ALL" ? "" : " · " + metaFor(FILTER).tag), grid);
   }

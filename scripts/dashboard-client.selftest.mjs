@@ -1318,6 +1318,9 @@ await group("a day not collected yet", () => {
   const tiles = (id) => { p.world.FILTER = id; p.run("renderTotals(LAST.usage, LAST.statuses)"); return [0, 1, 2, 5].map((i) => p.world.TOT[i].n.textContent).join(); };
   const before = tiles("ALL");
   check(/^10\.0ktok,\$3\.00est,.*0%,\$300\.00\/1M$/.test(before), "a collected day has its figures (" + before + ")");
+  const collected = (usage) => { const held = p.world.LAST.usage; p.world.LAST.usage = usage; tiles("ALL"); p.world.LAST.usage = held; return p.world.TOT[7].n.parentNode.title; };
+  const lastTips = [p.world.LAST.usage, null, p.world.LAST.usage].map(collected).join("; ");
+  check(lastTips === [TIP_LIST.lastCollected, "usage did not load", TIP_LIST.lastCollected].map((t) => t + " \u00b7 click for the full stats view").join("; "), "the last collected tile's usual title gives way while no feed is in, and returns with it (" + lastTips + ")");
   p.w.now = Date.parse("2026-12-24T06:10:00Z"); // ten past midnight, over a feed made the noon before
   check(tiles("ALL") === "--,--,--,--" && tiles("Gnosis") === "--,--,--,--", "past midnight the four day tiles print two hyphens (" + tiles("ALL") + ")");
   check(/today not collected yet$/.test(p.world.document.title), "the tab title says why (" + p.world.document.title + ")");
@@ -1335,6 +1338,9 @@ await group("a day not collected yet", () => {
   check(all["tokens this week"] === "60.0ktok" && all["cost this week"] === "$18.00est" && all.sparks === 2, "and keeps the week, which has six days in it already");
   const why = (label) => p.world.shown.all().find((n) => n.className === "blabel" && n.textContent === label).parentNode.title;
   check(why("burn rate today") === "today is not collected yet" && /last 7 days/.test(why("tokens this week")) && /last 7 days/.test(why("cost this week")), "its burn rate's title says why, and the week's titles stay (" + why("burn rate today") + ")");
+  const dayCells = ["tokens today", "cost today", "vs past week"];
+  check(dayCells.every((n) => why(n) === "today is not collected yet"), "the three day cells beside it say why too (" + dayCells.map(why).join("; ") + ")");
+  check(why("last collected") === TIP_LIST.lastCollected && /^one for each session/.test(why("transcripts logged")), "and the cells that count no day keep their own titles (" + why("last collected") + "; " + why("transcripts logged") + ")");
   const bar = p.world.shown.querySelectorAll(".meterrow").filter((n) => /^2026-/.test(n.title)).slice(0, 2).map((n) => n.title + " " + n.querySelector(".mval").textContent);
   check(bar.join("; ") === "2026-12-24 · not collected yet --; 2026-12-23 · 10.0k tok 10.0k", "today's bar says it, and yesterday's keeps its figure (" + bar.join("; ") + ")");
   const card = (id) => cardOf(p, id), top = (id) => card(id).querySelector(".usage-line").textContent;
@@ -1415,7 +1421,7 @@ await group("a first load with nothing in it", () => {
     p.world.FILTER = "ALL"; p.run("renderTotals(LAST.usage, LAST.statuses)");
     const tiles = p.world.TOT.map((c) => c.n.textContent);
     check(tiles.join() === "--,--,--,--,--,--,--,--", "every tile is two hyphens (" + tiles + ")");
-    check([0, 1, 2, 3, 4, 5].every((i) => /^usage did not load \u00b7 click/.test(p.world.TOT[i].n.parentNode.title)), "the titles of the six that count usage say why (" + p.world.TOT.map((c) => c.n.parentNode.title).join("; ") + ")");
+    check([0, 1, 2, 3, 4, 5, 7].every((i) => /^usage did not load \u00b7 click/.test(p.world.TOT[i].n.parentNode.title)), "the titles of the seven that read the usage feed say why (" + p.world.TOT.map((c) => c.n.parentNode.title).join("; ") + ")");
     check(p.world.document.title === "dashboard \u00b7 usage did not load", "and so does the tab title (" + p.world.document.title + ")");
     const card = cardOf(p, "ALL");
     check(card.querySelector(".usage-line").textContent === "today -- / all-time --" && !zero.test(words(card)), "the card prints no zero (" + words(card) + ")");
@@ -1427,7 +1433,8 @@ await group("a first load with nothing in it", () => {
     check(["tokens today", "cost today", "vs past week", "all-time cost", "all-time tokens", "tokens this week", "cost this week", "burn rate today", "transcripts logged", "last collected"].every((n) => stats[n] === "--") && stats.bars === 0 && stats.sparks === 0, "the stats view has no figure, bar, or curve (" + JSON.stringify(stats) + ")");
     check(!zero.test(words(p.world.shown)), "and no title of its own that claims one (" + words(p.world.shown) + ")");
     const why = (label) => p.world.shown.all().find((n) => n.className === "blabel" && n.textContent === label).parentNode.title;
-    check(["tokens this week", "cost this week", "burn rate today"].every((n) => why(n) === "usage did not load"), "the week's titles and the burn rate's say why (" + why("tokens this week") + "; " + why("burn rate today") + ")");
+    const usageCells = ["tokens today", "cost today", "vs past week", "tokens this week", "cost this week", "burn rate today", "transcripts logged", "last collected"];
+    check(usageCells.every((n) => why(n) === "usage did not load"), "the title of every cell that reads the usage feed says why (" + usageCells.map((n) => n + ": " + why(n)).join("; ") + ")");
     p.run("renderStrip()");
     const mini = p.world.STRIP.Gnosis.node;
     check(mini.querySelector(".mtok").textContent === "--" && mini.querySelector(".mtok").title === "usage did not load" && mini.querySelectorAll("path").length === 0, "the strip draws no flat line (" + words(mini) + ")");
@@ -1852,6 +1859,15 @@ await group("the core's centre", () => {
   p.world.VIEW = "flow"; p.world.LAST.usage.generatedAt = "2026-12-23T05:50:00Z";
   const rowOf = (id) => p.world.$("core-legend").kids.find((n) => n.getAttribute("data-id") === id).textContent;
   p.pick("ALL"); check(centre() === "--" && rowOf("Gnosis") === "Gnosis --" && rowOf("Guardian") === "Guardian private", "a day not collected yet is two hyphens in the centre and the legend (" + centre() + "; " + rowOf("Gnosis") + ")");
+  const titleOf = (id) => p.world.$("core-legend").kids.find((n) => n.getAttribute("data-id") === id).title;
+  for (const view of ["flow", "cost", "cache"]) {
+    p.world.VIEW = view; p.pick("ALL");
+    check(titleOf("Gnosis") === "Gnosis: today is not collected yet" && /^Guardian: daily figures are withheld/.test(titleOf("Guardian")), "the entry's title says why in the " + view + " view (" + titleOf("Gnosis") + "; " + titleOf("Guardian") + ")");
+  }
+  const feed = p.world.LAST.usage;
+  p.world.VIEW = "flow"; p.world.LAST.usage = null; p.pick("ALL");
+  check(rowOf("Gnosis") === "Gnosis --" && titleOf("Gnosis") === "Gnosis: usage did not load", "and with no usage feed it says that (" + rowOf("Gnosis") + "; " + titleOf("Gnosis") + ")");
+  p.world.LAST.usage = feed;
   p.world.VIEW = "health"; p.pick("ALL");
   check(centre() === "13" && rowOf("Gnosis") === "Gnosis 9 \u00b7 69%", "and the findings view, which counts no day, keeps its figures (" + centre() + "; " + rowOf("Gnosis") + ")");
   p.world.LAST.usage.generatedAt = "2026-12-23T17:00:00Z";
@@ -1987,11 +2003,24 @@ await group("a status card that did not arrive", () => {
   p.world.LAST.statuses = short;
   check(Object.values(titles("ALL")).every((t) => /; not counting Rising/.test(t)), "every count of all projects names who is left out (" + JSON.stringify(titles("ALL")) + ")");
   check(Object.values(titles("Gnosis")).every((t) => !/not counting/.test(t)), "a project's own counts do not");
+  // a project with no card has no closed count to read, so these two titles are read on their own
+  const counts = (id) => {
+    p.world.FILTER = id; p.run("renderTotals(LAST.usage, LAST.statuses)"); statsOf(p, id);
+    return [p.world.TOT[6].n.parentNode.title, p.world.shown.all().find((n) => n.className === "blabel" && n.textContent === "review actions open").parentNode.title];
+  };
+  const go = " \u00b7 click for the detail behind it", usual = [TIP_LIST.reviewActions + go, TIP_LIST.reviewActions].join("; ");
+  check(counts("Rising").join("; ") === "its status card did not arrive" + go + "; its status card did not arrive", "the review actions of the project left out say why they are two hyphens (" + counts("Rising").join("; ") + ")");
+  check(counts("Gnosis").join("; ") === usual, "a project with its card keeps the usual words (" + counts("Gnosis").join("; ") + ")");
   const own = cardOf(p, "Rising");
   check(own.querySelectorAll(".list-sub").map((n) => n.textContent).join() === "its status card did not arrive", "the project's own card says why it is bare (" + own.textContent + ")");
   p.world.LAST.statuses = all();
   check(Object.values(titles("ALL")).every((t) => !/not counting/.test(t)) && !/did not arrive/.test(cardOf(p, "Rising").textContent), "with every card in, none of it is said");
+  check(["ALL", "Rising"].every((id) => counts(id).join("; ") === usual), "and the review actions have their usual words (" + counts("ALL").join("; ") + ")");
+  const gone = "the project cards did not load. The next refresh asks for them again.";
+  p.world.LAST.statuses = {};
+  check(counts("ALL").join("; ") === gone + go + "; " + gone, "with no card in, the review actions of all projects say so (" + counts("ALL").join("; ") + ")");
   p.world.LAST.statuses = short; p.world.PROJECTS.find((x) => x.id === "Rising").usageOnly = true;
+  check(counts("ALL").join("; ") === usual && counts("Rising").join("; ") === usual, "a project that publishes no card changes no title (" + counts("ALL").join("; ") + "; " + counts("Rising").join("; ") + ")");
   check(p.run("missingCards()").length === 0 && !/did not arrive/.test(cardOf(p, "Rising").textContent), "a project that publishes no card is not missing one");
 });
 

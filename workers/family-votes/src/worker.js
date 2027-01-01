@@ -1029,11 +1029,11 @@ export function beerLibFollow(lib, was, now, op, year, others, byAdmin) {
       const keys = [back.from, back.to];
       // The bans first, since a banned beer takes no star. A ban the admin's own edit moved stays on
       // the other beer too, unless the admin is the one going back. A copied ban comes back only while a
-      // revealed pour is still that beer.
+      // revealed pour is still that beer, and one on a beer no pour is any more goes, whoever made the move.
       for (const key of keys) {
         const ban = back.was[key].ban;
         if (ban && (!ban.copied || poured(key))) marks.banned[key] = ban;
-        else if (byAdmin || !back.byAdmin) delete marks.banned[key];
+        else if (byAdmin || !back.byAdmin || (marks.banned[key] && marks.banned[key].copied && !poured(key))) delete marks.banned[key];
       }
       for (const key of keys) {
         const star = back.was[key].star;

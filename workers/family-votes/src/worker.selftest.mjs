@@ -1746,6 +1746,21 @@ const DAY = 24 * 60 * 60 * 1000;
   }
   check("a copied ban stays while the other pour is still that beer", seen.join(" ") === "Bomb,Stray Bomb,Second");
   check("an edit back brings no copied ban to a beer no pour is any more", (await bans()) === "Bomb");
+  // The same when the admin's own edit was the one that put the second pour on that beer.
+  await rename("twopour1", "Third");
+  await send({ op: "edit", pid: "twopour2", name: "Third", admin: k });
+  await rename("twopour1", "Clear");
+  const shared = await bans();
+  await rename("twopour2", "Clear");
+  check("nor does an edit back from the admin's own edit leave one there", shared === "Bomb,Third" && (await bans()) === "Bomb");
+  // While another pour is still that beer, the copied ban stays there.
+  await send({ op: "pour", pid: "twopour3" });
+  await send({ op: "reveal", pid: "twopour3", name: "Open" });
+  await rename("twopour2", "Open");
+  for (const [pid, name] of [["twopour1", "Bomb"], ["twopour1", "Open"], ["twopour2", "Bomb"], ["twopour3", "Bomb"], ["twopour2", "Dusk"]]) await rename(pid, name);
+  await send({ op: "edit", pid: "twopour2", name: "Open", admin: k });
+  await rename("twopour2", "Dusk");
+  check("but that edit back leaves one on a beer another pour still is", (await bans()) === "Bomb,Open");
 }
 
 // The journal reads back past its newest lines, and a flood of changes deletes no young one.

@@ -264,11 +264,12 @@ const offlinePour = async page => {
   check(server.board.pours.at(-1).id === "bbbb", "pull: undoing a pull here took back another phone's pour");
 }
 
-// A pull the board refuses in words takes the votes behind it along, and its own reason is the one message.
+// A pull the board refuses in words takes the votes behind it along, and one message gives its reason and names them.
 {
   const why = "Too many beers pulled from this address today. The admin can still pull one.";
   const server = makeBoard(night([beer("aaaa", 1)]));
-  const page = await openPage(server);
+  const waits = [];
+  const page = await openPage(server, { tweak: ctx => { ctx.setTimeout = (fn, ms) => { waits.push(ms); return 0; }; } });
   const real = server.post;
   let refuse = true;
   server.post = op => {
@@ -285,7 +286,8 @@ const offlinePour = async page => {
   check(page.gg.outbox.length === 3 && !page.toasts.length, "refused pull: the test could not leave a pull and two votes waiting");
   await page.reconnect();
   check(!page.gg.outbox.length && !page.stored().length, "refused pull: changes are still waiting");
-  check(same(page.toasts, [why]), "refused pull: its reason is not the only message: " + page.toasts.join(" | "));
+  check(same(page.toasts, [why + " The entries for that beer were not saved."]), "refused pull: one message does not give its reason and name the lost entries: " + page.toasts.join(" | "));
+  check(waits.includes(6000), "refused pull: the longer message does not stay up longer");
   check(server.board.pours.length === 1 && page.gg.S.pours.length === 1, "refused pull: the pour is still on a board");
   // The next pull has an id of its own, so a change refused behind it still says why.
   refuse = false;
@@ -294,6 +296,24 @@ const offlinePour = async page => {
   page.gg.send({ op: "vote", pid: page.gg.S.pours.at(-1).id, name: "Nick", v: "sideways" });
   await settle();
   check(server.board.pours.length === 2 && page.toasts.length === 2 && /A vote is up/.test(page.toasts[1]), "refused pull: a later refusal was silenced: " + page.toasts.join(" | "));
+}
+// With no entries to lose, the reason stands alone.
+for (const [behind, op] of [["nothing", ""], ["an unpour", "unpour"], ["a vote and a delete", "remove"]]) {
+  const why = "Too many beers pulled from this address today. The admin can still pull one.";
+  const server = makeBoard(night([beer("aaaa", 1)]));
+  const page = await openPage(server);
+  const real = server.post;
+  server.post = sent => (sent.op === "pour" ? [400, { error: why, ...server.state() }] : real(sent));
+  page.online = false;
+  page.gg.newPour();
+  await settle();
+  const pid = page.gg.S.pours.at(-1).id;
+  if (op === "remove") await page.vote(pid, "Nick", "up");
+  if (op) page.gg.send({ op, pid });
+  await settle();
+  check(page.gg.outbox.length === (op === "remove" ? 3 : op ? 2 : 1) && !page.toasts.length, `refused pull: the test could not leave a pull with ${behind} behind it`);
+  await page.reconnect();
+  check(!page.gg.outbox.length && same(page.toasts, [why]), `refused pull: with ${behind} behind it, the reason does not stand alone: ` + page.toasts.join(" | "));
 }
 
 // The answer to a pour is lost once, so the board marks the second answer as a repeat.
@@ -1648,6 +1668,49 @@ const clockPage = async (server, opts = {}) => {
   await page.pass(16000);
   check(page.gg.outbox.length === 0 && line() === "", "silent tap: the line stays after the board answers: " + line());
   check(same(server.board.pours[0].votes, { Nick: "up", Bill: "down" }), "silent tap: a vote was lost, left " + JSON.stringify(server.board.pours[0].votes));
+}
+
+// A tap the phone's storage would not take is never said to stay on this phone, even before it is given up on.
+{
+  const server = makeBoard(night([pour("aaaa", 1)]));
+  const storage = new Map();
+  const page = await clockPage(server, { storage });
+  const line = () => page.el("#now-sync").textContent;
+  page.gg.setFocus(true);
+  page.line.stall = () => true;
+  page.gg.poll();
+  await page.pass(21000);
+  check(/Changes stay on this phone/.test(line()), "unstored tap: a read given up on did not leave its line on the card: " + line());
+  await page.vote("aaaa", "Nick", "up");
+  check(/Changes stay on this phone/.test(line()), "unstored tap: a vote the phone did keep changed the line: " + line());
+  // The page is saving already, so the next tap changes nothing but the line.
+  storage.set = () => { throw new Error("full"); };
+  await page.vote("aaaa", "Bill", "down");
+  check(page.el("#sync").dataset.state === "saving" && /Keep this page open/.test(line()), "unstored tap: the card still says the change stays on this phone: " + line());
+  page.line.stall = () => false;
+  await page.pass(21000);
+  await page.pass(16000);
+  check(page.gg.outbox.length === 0 && line() === "", "unstored tap: the line stays after the board answers: " + line());
+}
+{
+  const server = makeBoard(night([pour("aaaa", 1)]));
+  const storage = new Map();
+  const page = await clockPage(server, { storage });
+  const line = () => page.el("#now-sync").textContent;
+  page.gg.setFocus(true);
+  storage.set = () => { throw new Error("full"); };
+  page.line.stall = () => true;
+  await page.vote("aaaa", "Nick", "up");
+  check(line() === "", "unstored tap: a page that was connected shows a line while it saves: " + line());
+  page.line.stall = () => false;
+  await page.pass(21000);
+  await page.pass(16000);
+  page.line.stall = () => true;
+  page.gg.poll();
+  await page.pass(21000);
+  check(page.gg.outbox.length === 0 && /Changes stay on this phone/.test(line()), "unstored tap: a read given up on with nothing waiting did not leave its line: " + line());
+  await page.vote("aaaa", "Bill", "down");
+  check(page.el("#sync").dataset.state === "saving" && /Keep this page open/.test(line()), "unstored tap: the first tap after a failed read still says it stays on this phone: " + line());
 }
 
 // A live connection that sends nothing back for two pings is let go and opened again.
