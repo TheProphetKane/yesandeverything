@@ -47,7 +47,7 @@ const settle = async () => { for (let i = 0; i < 8; i++) await new Promise((r) =
 
 // ---------- a fake page ----------
 class Node {
-  constructor(tag, text) { this.tag = tag; this.own = text || ""; this.kids = []; this.attrs = {}; this.style = {}; this.dataset = {}; this.on = {}; this.hidden = false; this.disabled = false; this.className = ""; this.parentNode = null;
+  constructor(tag, text) { this.tag = tag; this.own = text || ""; this.kids = []; this.attrs = {}; this.style = {}; this.dataset = {}; this.on = {}; this.hidden = false; this.disabled = false; this.className = ""; this.parentNode = null; this.offsetWidth = 0;
     const names = () => this.className.split(" ").filter(Boolean);
     this.classList = { add: (...c) => { this.className = [...new Set([...names(), ...c])].join(" "); }, remove: (...c) => { this.className = names().filter((x) => !c.includes(x)).join(" "); },
       contains: (c) => names().includes(c), toggle: (c, on) => { if (on) this.classList.add(c); else this.classList.remove(c); } }; }
@@ -469,7 +469,7 @@ await group("the chart's tip on a phone", () => {
   // it is as wide as its longest line, about 780 pixels, and was centred on the finger in a card that clips
   const tip = (prop, px) => winner([".flow .tip"], prop, px);
   for (const px of [980, 360]) check(tip("white-space", px) === "normal" && tip("max-width", px) === "100%" && tip("left", px) === "0 !important" && tip("transform", px) === "none", "the tip wraps inside the chart at " + px + " pixels (" + ["white-space", "max-width", "left", "transform"].map((k) => tip(k, px)).join(", ") + ")");
-  check(tip("white-space", 1920) === "nowrap" && tip("left", 1920) === null && tip("transform", 1920) === "translate(-50%, 0)", "on a wide screen it is one line a figure, centred on the pointer");
+  for (const px of [1920, 981]) check(tip("white-space", px) === "normal" && tip("width", px) === "max-content" && tip("max-width", px) === "100%" && tip("left", px) === null && tip("transform", px) === "translate(-50%, 0)", "at " + px + " pixels it is centred on the pointer and never wider than the chart (" + ["white-space", "width", "max-width", "left", "transform"].map((k) => tip(k, px)).join(", ") + ")");
 });
 await group("the dialog's head on a phone", () => {
   const head = (prop, px) => winner([".glass-head"], prop, px);
@@ -693,7 +693,15 @@ await group("wheel moves", async () => {
   check(scrolls("jumpTo(2)") === "start", "a card that ends behind the stuck header is out of sight too");
   check(scrolls("advance(1)") === "" && scrolls("turn(-1)") === "", "the auto wheel and the arrows move no page");
   cardAt(-600, 110);
+  check(scrolls("jumpTo(1)") === "start", "ten pixels of its foot under the header are as good as none");
+  cardAt(790, 1500);
+  check(scrolls("jumpTo(2)") === "start", "and so are ten pixels of its top at the window's foot");
+  cardAt(-300, 400);
   check(scrolls("jumpTo(1)") === "", "a card partly in view stays where it is");
+  cardAt(-600, 220);
+  check(scrolls("jumpTo(2)") === "", "with 120 pixels of its foot showing too");
+  cardAt(680, 1500);
+  check(scrolls("jumpTo(1)") === "", "or 120 pixels of its top");
   cardAt(900, 1500); layout.position = "static";
   check(scrolls("jumpTo(2)") === "", "and a wide board never scrolls");
   p.run("jumpTo(0)"); settled();
@@ -1849,6 +1857,26 @@ await group("missing days in the health view", () => {
   check(draw(span(3, 2), {}).edge === "2d of history \u00b7 1 day missing", "yesterday is (" + draw(span(3, 2), {}).edge + ")");
   check(draw(span(60, 40)).edge === "1d of history \u00b7 29 days missing", "a file that stopped before the window leaves all of it missing but today (" + draw(span(60, 40)).edge + ")");
   check(draw(span(60, 40), {}).words === "no health history for this scope in the last 30 days.", "and with no card, the view says so (" + draw(span(60, 40), {}).words + ")");
+});
+
+// The script left room for a tip 140 pixels wide, and the longest line makes it 580 to 770.
+await group("the chart's tip near an edge", () => {
+  const p = boardOf({}, { W: 640, H: 130, MID: 58, AMP: 48 });
+  p.world.window.ResizeObserver = null;
+  p.run(cut("chart-words")); for (const name of ["smoothPath", "dow", "buildFlow"]) p.run(fnText(name));
+  const f = p.run("buildFlow('Gnosis', byDayFor('Gnosis'))"), box = f.querySelector(".tip");
+  Object.assign(f.querySelector("svg"), { getBoundingClientRect: () => ({ left: 0, width: 980, height: 130 }) });
+  // the width is there to read only once the day's lines are in
+  let wide = 580;
+  Object.defineProperty(box, "offsetWidth", { get: () => (box.kids.length ? wide : 0) });
+  const left = (x) => { box.textContent = ""; f.on.mousemove[0]({ clientX: x }); return Math.round(parseFloat(box.style.left)); };
+  check(left(0) === 290, "on the first day a tip 580 wide starts at the chart's left edge (" + left(0) + ")");
+  check(left(980) === 690, "and on the last day it ends at the right one (" + left(980) + ")");
+  check(left(507) === 507, "in the middle it is centred on the day (" + left(507) + ")");
+  wide = 140;
+  check(left(0) === 70 && left(980) === 910, "a narrow tip goes as near the edge as it did (" + left(0) + ", " + left(980) + ")");
+  wide = 1200;
+  check(left(0) === 490 && left(980) === 490, "one as wide as the chart stays in its middle (" + left(0) + ", " + left(980) + ")");
 });
 
 // Every day of use since the classifier started has its cache figures, so an empty one is a day of no use.

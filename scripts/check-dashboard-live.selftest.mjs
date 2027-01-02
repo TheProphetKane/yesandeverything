@@ -168,34 +168,51 @@ try {
   }
 
   // Private rows in the live usage feed: the block is handed the payload and reads the roster from
-  // the guard beside it. Donut is private by the payload's own list, Skylight by the roster alone.
+  // the guard beside it. Donut is private by the payload's own list, Skylight by the roster, and
+  // Quilts by the registry alone. Scheduler is usageOnly too, but the guard names its rows public.
   {
     const day = { d: "2026-12-30", input: 5 };
+    const listed = { projects: [{ id: "Jars" }, { id: "Donut" }, ...["Skylight", "Quilts", "Scheduler"].map((id) => ({ id, usageOnly: true }))] };
+    const guard = readFileSync(join(here, "check-status-json.ps1"), "utf8");
     let n = 0;
-    const feed = (usage, roster = true) => {
+    const feed = (usage, guardText = guard, registry = listed) => {
       const root = join(scratch, "private" + ++n);
       mkdirSync(join(root, "scripts"), { recursive: true });
-      if (roster) copyFileSync(join(here, "check-status-json.ps1"), join(root, "scripts", "check-status-json.ps1"));
+      mkdirSync(join(root, "data"), { recursive: true });
+      if (guardText) writeFileSync(join(root, "scripts", "check-status-json.ps1"), guardText);
+      if (registry) writeFileSync(join(root, "data", "projects.json"), JSON.stringify(registry));
       return block("private", root, [`$usage = ConvertFrom-Json '${JSON.stringify({ dailyCurvesWithheld: ["Donut"], ...usage })}'`]);
     };
     const clean = { Jars: { daily: [day, day] }, Donut: { allTime: { input: 5 } }, Skylight: { daily: [] } };
 
-    let r = feed({ projects: clean, spendAnomalies: [{ project: "Jars" }] });
-    ok(r.fail.length === 0 && r.note.some((x) => /serves no private project's rows/.test(x)), "a feed with no private rows adds a note and no failure", r);
+    let r = feed({ projects: { ...clean, Quilts: { allTime: { input: 5 } }, Scheduler: { daily: [day] } } });
+    ok(r.fail.length === 0 && r.note.some((x) => /serves no private project's rows/.test(x)), "a feed with no private rows adds a note and no failure, and a stopped project's public rows pass", r);
+    r = feed({ projects: { ...clean, Quilts: { daily: [day] } } });
+    ok(r.fail.length === 1 && /serves 1 day row\(s\) of Quilts, /.test(r.fail[0]) && r.note.length === 0, "the rows of a project the registry alone calls private are a failure", r);
     r = feed({ projects: { ...clean, Donut: { daily: [day] } } });
     ok(r.fail.length === 1 && /serves 1 day row\(s\) of Donut, .*fix the collector and run it again/.test(r.fail[0]) && r.note.length === 0,
       "one day row of a project on the withheld list is a failure that says how to replace the payload", r);
     r = feed({ dailyCurvesWithheld: [], projects: { ...clean, Skylight: { daily: [day, day] } } });
     ok(r.fail.length === 1 && /serves 2 day row\(s\) of Skylight, /.test(r.fail[0]), "so are the rows of a project on the guard's roster that the list leaves out", r);
-    r = feed({ projects: clean, spendAnomalies: [{ project: "Jars" }, { project: "Skylight" }] });
-    ok(r.fail.length === 1 && /serves 1 spend anomaly row\(s\) of a private project \(Skylight\)/.test(r.fail[0]), "a spend anomaly of a private project is a failure", r);
-    r = feed({ projects: { ...clean, Donut: { daily: [day] } } }, false);
-    ok(r.fail.length === 2 && /no private roster could be read/.test(r.fail[0]) && /of Donut/.test(r.fail[1]), "a roster that cannot be read is a failure, and the list still counts", r);
+    r = feed({ projects: clean, spendAnomalies: [{ project: "Skylight" }], tasks: [{ name: "jar count" }] });
+    ok(r.fail.length === 1 && /carries spendAnomalies, tasks at the top level/.test(r.fail[0]) && r.note.length === 0, "top-level keys the guard does not name are a failure that names them", r);
+    const lists = ["PrivateRoster", "PublicUsageOnly", "FeedKeys"];
+    r = feed({ projects: { ...clean, Donut: { daily: [day] } } }, null);
+    ok(r.fail.length === 4 && lists.every((l, i) => r.fail[i].includes(`no $${l} list could be read`)) && /of Donut/.test(r.fail[3]),
+      "a guard that cannot be read is a failure for each list, and the payload's own list still counts", r);
+    for (const list of lists) {
+      r = feed({ projects: { ...clean, Scheduler: { daily: [day] } } }, guard.replace(`$${list} = @(`, () => `$${list}Gone = @(`));
+      ok(r.fail.length === 1 && r.fail[0].includes(`no $${list} list could be read`) && r.note.length === 0, `a guard without its ${list} list is one failure and no clean note`, r);
+    }
+    r = feed({ projects: clean }, guard, null);
+    ok(r.fail.length === 1 && /data\/projects\.json could not be read/.test(r.fail[0]) && r.note.length === 0, "a registry that is missing is a failure and no clean note", r);
+    r = feed({ projects: clean }, guard, { projects: [] });
+    ok(r.fail.length === 1 && /data\/projects\.json could not be read.*lists no project/.test(r.fail[0]) && r.note.length === 0, "so is one that lists no project", r);
 
     const sync = readFileSync(join(here, "..", ".github", "workflows", "sync-dashboard-data.yml"), "utf8");
     const errors = sync.split(/\r?\n/).filter((l) => /::error::.*(data guard refused|live usage payload was refused)/.test(l));
-    ok(errors.length === 2 && errors.every((l) => /live feed still serves/.test(l)) && /collector must be fixed and run again/.test(errors[0]),
-      "both errors of a refused sync say the live feed still serves the payload", errors);
+    ok(errors.length === 2 && errors.every((l) => /live feed still serves/.test(l)) && /collector must be fixed and run again/.test(errors[0]) && /names data\/projects\.json, mend that file on main/.test(errors[0]),
+      "both errors of a refused sync say the live feed still serves the payload, and the first sends a registry fault to the registry", errors);
   }
 
   // The live status feed: the block is handed the feed, the registry, and the site's own cards.

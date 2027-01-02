@@ -696,6 +696,7 @@ async function planShows(job) {
 
 // The house plan route: GET reads every job's state, POST {job, field, value, name, set} sets one
 // field of one job: field "mark" with value "need" or "want", or field "done" with true or false.
+// A change sent again adds `sent`, when it left by the same clock as `set`.
 // The object answers a job it has no record of with unknown, and the page is read here and not there,
 // so nobody else's change waits on it.
 async function planRoute(request, env) {
@@ -720,7 +721,12 @@ async function planRoute(request, env) {
   }
   const now = Date.now();
   // A clock that runs ahead counts as now, or its stamp would hold off everyone else's later tap.
-  const set = Number.isFinite(body.set) && body.set > now - 30 * 86400000 ? Math.min(body.set, now) : now;
+  const oldest = now - 30 * 86400000;
+  const stamp = Number.isFinite(body.set) && body.set > oldest ? Math.min(body.set, now) : now;
+  // That alone would put a change sent again after every tap made while it waited. How long it waited is right
+  // on any clock, so it may place the tap earlier, never later.
+  const waited = Number.isFinite(body.sent) && Number.isFinite(body.set) ? body.sent - body.set : 0;
+  const set = waited > 0 ? Math.max(oldest, Math.min(stamp, now - waited)) : stamp;
   const send = pass => plan(env).fetch(new Request("https://planstate" + PLAN_ROUTE, {
     method: "POST",
     headers: {

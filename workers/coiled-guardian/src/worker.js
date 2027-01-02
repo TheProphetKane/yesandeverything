@@ -497,17 +497,22 @@ const handlers = {
     // invited to fewer chapters still gets the link's session.
     //
     // A browser whose link session has run out is given a new one under the slug it had, so its
-    // notes stay one store however long the reader was away.
+    // notes stay one store however long the reader was away. One whose link session is still live
+    // is sent its own slug again, because a cookie set before the gate asked browsers to keep it
+    // longer is dropped on day thirty, and the slug goes with it. That starts the thirty days
+    // over, which grants nothing new: the link has already matched, and it gives the same session
+    // to anyone.
     if (share) {
       if (await matchesShare(share[1], env)) {
         const headers = { ...loginHeaders(), location: BOOK.prefix + "/" };
         const held = await sessionRole(request, BOOK, env);
         const slug = reviewerOf(held);
         const span = reviewerThrough(held, env);
-        const keeps = isAuthor(held) || (slug && slug !== LINK_SLUG
-          && (isLinkSlug(slug) || span === null || span >= shareLink(env).through));
+        const ownLink = isLinkSlug(slug) && slug !== LINK_SLUG;
+        const keeps = isAuthor(held) || (slug && !isLinkSlug(slug)
+          && (span === null || span >= shareLink(env).through));
         if (!keeps) {
-          const back = held ? null : await returningLink(request, BOOK, env);
+          const back = ownLink ? held : (held ? null : await returningLink(request, BOOK, env));
           headers["set-cookie"] = await issueCookie(BOOK, back || newLinkRole(), env, LINK_TTL);
         }
         return html("", 303, headers);

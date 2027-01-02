@@ -313,6 +313,7 @@ const guarded = [...siteMap.matchAll(/class="path"[^>]*>([^<]*)<\/(?:a|span)>((?
   .filter(([, , badges]) => badges.includes(">gated<")).map(([, path]) => path).sort().join(" ");
 if (guarded !== "/brackish-rising/ /hordes/") fail("sitemap/index.html", `the "gated" badge stands on ${guarded || "no row"}, and a server guards /brackish-rising/ and /hordes/ alone`);
 refuse("sitemap/index.html", ["password-protected", "key required"], "the dashboard's phrase keeps nobody from its figures");
+refuse("dashboard/index.html", ["telemetry is private"], "the key is checked in the browser and the figures are public files, as the site map says");
 refuse("sitemap/index.html", [">unlisted<", "Unlisted"], "the homepage links the pages that word was put on");
 const badgeSize = /\n\s*\.badge \{[^}]*font-size:\s*([\d.]+)px/.exec(siteMap);
 if (!badgeSize || Number(badgeSize[1]) < 11) fail("sitemap/index.html", "a badge is under 11 pixels, and nothing else in its row says the same");

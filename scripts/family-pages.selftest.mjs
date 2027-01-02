@@ -84,6 +84,7 @@ const makeBoard = (board, library = null) => {
       // The board as it was before a fix named its rows: it reads only the whole lists.
       if (server.beforeRows) { op = { ...op }; delete op.voteRows; delete op.guessRows; }
       if (op.y !== undefined && op.y !== server.board.year) return [409, { error: "The board has moved on.", ...server.state() }];
+      if (server.board.final && op.op === "edit" && !op.admin) return [409, { error: "This night is final. Only the admin can fix it now.", ...server.state() }];
       const out = beerApply(server.board, op, server.now);
       if (out.error) return [400, { error: out.error, ...server.state() }];
       server.board = out.board;
@@ -213,6 +214,24 @@ const typeDelete = page => {
   };
   return async () => { await settle(); page.document.createElement = make; if (form) await form({ preventDefault() {}, stopPropagation() {} }); await settle(); };
 };
+// What a page needs to shrink a picture. `files` holds every one it opened.
+const camera = (ctx, files = []) => {
+  ctx.URL = class extends URL { static createObjectURL(file) { files.push(file); return "blob:x"; } static revokeObjectURL() {} };
+  ctx.Image = class { constructor() { this.naturalWidth = this.naturalHeight = 10; } set src(v) { queueMicrotask(() => this.onload()); } };
+  const make = ctx.document.createElement;
+  ctx.document.createElement = tag => (tag === "canvas" ? { getContext: () => ({ drawImage() {} }), toBlob: done => done(new Blob(["x"])) } : make(tag));
+};
+// The board takes every photo. `sent` holds the pour each one was for.
+const takesPhotos = (ctx, server, sent) => {
+  const real = ctx.fetch;
+  ctx.fetch = async (url, init = {}) => {
+    const res = real(url, init);
+    if (!String(url).includes("photo=")) return res;
+    sent.push(new URL(String(url), "https://test.invalid").searchParams.get("photo"));
+    await res;
+    return { ok: true, status: 200, json: async () => server.state() };
+  };
+};
 const fields = (p, more = {}) => ({ name: p.name, brewery: p.brewery, style: p.style, provider: p.provider, ...more });
 
 // Fixing a pour leaves alone what landed while the editor was open.
@@ -329,7 +348,8 @@ const offlinePour = async page => {
   const why = "Too many beers pulled from this address today. The admin can still pull one.";
   const server = makeBoard(night([beer("aaaa", 1)]));
   const waits = [];
-  const page = await openPage(server, { tweak: ctx => { ctx.setTimeout = (fn, ms) => { waits.push(ms); return 0; }; } });
+  let page = null;
+  page = await openPage(server, { tweak: ctx => { ctx.setTimeout = (fn, ms) => { waits.push([page?.toasts.at(-1), ms]); return 0; }; } });
   const real = server.post;
   let refuse = true;
   server.post = op => {
@@ -347,7 +367,9 @@ const offlinePour = async page => {
   await page.reconnect();
   check(!page.gg.outbox.length && !page.stored().length, "refused pull: changes are still waiting");
   check(same(page.toasts, [why + " The entries for that beer were not saved."]), "refused pull: one message does not give its reason and name the lost entries: " + page.toasts.join(" | "));
-  check(waits.includes(6000), "refused pull: the longer message does not stay up longer");
+  // The first wait set after a message is the message's own.
+  const stays = (waits.find(([said]) => said === page.toasts[0]) || [])[1];
+  check(stays >= 70 * page.toasts[0].length, `refused pull: a message of ${page.toasts[0].length} letters stays up ${stays} milliseconds, under 70 a letter`);
   check(server.board.pours.length === 1 && page.gg.S.pours.length === 1, "refused pull: the pour is still on a board");
   // The next pull has an id of its own, so a change refused behind it still says why.
   refuse = false;
@@ -356,6 +378,32 @@ const offlinePour = async page => {
   page.gg.send({ op: "vote", pid: page.gg.S.pours.at(-1).id, name: "Nick", v: "sideways" });
   await settle();
   check(server.board.pours.length === 2 && page.toasts.length === 2 && /A vote is up/.test(page.toasts[1]), "refused pull: a later refusal was silenced: " + page.toasts.join(" | "));
+}
+// A photo waiting behind a lost pull is named in the one message that says why, and goes without one of its own.
+for (const folded of [false, true]) {
+  const why = "This night is final. The admin can reopen it to change it.";
+  const server = makeBoard(night([beer("aaaa", 1)]));
+  const sent = [], shown = new Set();
+  const page = await openPage(server, { tweak: ctx => { camera(ctx); takesPhotos(ctx, server, sent); } });
+  const line = Object.assign(element(), { classList: { add: c => shown.add(c), remove: c => shown.delete(c) } });
+  page.find = sel => (sel === "#photo-wait" ? line : undefined);
+  const id = await offlinePour(page);
+  await page.gg.uploadPhoto(id, {});
+  check(shown.has("show") && !page.toasts.length, "lost photo: the test could not leave a photo waiting behind its pull");
+  if (folded) {
+    server.apply({ op: "pour", pid: "bbbb" });
+    server.apply({ op: "reveal", pid: "bbbb", name: "Second", brewery: "", style: "", provider: "" });
+    server.apply({ op: "pour", pid: "cccc" });
+  } else {
+    const real = server.post;
+    server.post = op => (op.op === "pour" ? [400, { error: why, ...server.state() }] : real(op));
+  }
+  sent.length = 0;
+  await page.reconnect();
+  await page.gg.poll();
+  const want = folded ? "Another phone had already pulled a different beer, so the entries and the photo for pour 2 were not saved." : why + " The entries and the photo for that beer were not saved.";
+  check(same(page.toasts, [want]), `lost photo: ${folded ? "another phone's beer" : "a refused pull"} was not told in one message: ` + page.toasts.join(" | "));
+  check(!shown.has("show") && !sent.length && !page.gg.outbox.length, "lost photo: it is still waiting, or was sent again");
 }
 // With no entries to lose, the reason stands alone.
 for (const [behind, op] of [["nothing", ""], ["an unpour", "unpour"], ["a vote and a delete", "remove"]]) {
@@ -1899,10 +1947,8 @@ const clockPage = async (server, opts = {}) => {
   const sent = [];
   let reply = null;
   const page = await clockPage(server, { tweak: ctx => {
-    ctx.URL = class extends URL { static createObjectURL() { return "blob:x"; } static revokeObjectURL() {} };
-    ctx.Image = class { constructor() { this.naturalWidth = this.naturalHeight = 10; } set src(v) { queueMicrotask(() => this.onload()); } };
-    const make = ctx.document.createElement, real = ctx.fetch;
-    ctx.document.createElement = tag => (tag === "canvas" ? { getContext: () => ({ drawImage() {} }), toBlob: done => done(new Blob(["x"])) } : make(tag));
+    camera(ctx);
+    const real = ctx.fetch;
     ctx.fetch = async (url, init = {}) => {
       if (!String(url).includes("photo=")) return real(url, init);
       sent.push(new URL(String(url), "https://test.invalid").searchParams.get("photo"));
@@ -1995,16 +2041,25 @@ const clockPage = async (server, opts = {}) => {
   check(same(sent, [pid, pid]) && !shown.has("show"), "photo: one sent ahead of its pull was not sent again: " + sent);
 }
 
+// A photo taken without signal goes up under the pour the board kept, when another phone pulled the same beer.
+{
+  const server = makeBoard(night([beer("aaaa", 1)])), sent = [];
+  const page = await clockPage(server, { tweak: ctx => { camera(ctx); takesPhotos(ctx, server, sent); } });
+  const pid = await offlinePour(page);
+  await page.gg.uploadPhoto(pid, {});
+  server.apply({ op: "pour", pid: "other" });
+  await page.reconnect();
+  check(same(sent, [pid, "other"]) && same(page.toasts, ["Photo saved."]), `photo: on a folded pour it was sent for ${sent} and ended with: ${page.toasts.join(" | ")}`);
+}
+
 // A label read ends by itself, belongs to the can it was asked for, and offers the picture search only
 // when the board holds that can's picture.
 {
   // Each read is answered by hand: answers[n] holds the resolver of the nth.
   const answers = [];
   const page = await clockPage(makeBoard(night([])), { tweak: ctx => {
-    ctx.URL = class extends URL { static createObjectURL() { return "blob:x"; } static revokeObjectURL() {} };
-    ctx.Image = class { constructor() { this.naturalWidth = this.naturalHeight = 10; } set src(v) { queueMicrotask(() => this.onload()); } };
-    const make = ctx.document.createElement, real = ctx.fetch;
-    ctx.document.createElement = tag => (tag === "canvas" ? { getContext: () => ({ drawImage() {} }), toBlob: done => done(new Blob(["x"])) } : make(tag));
+    camera(ctx);
+    const real = ctx.fetch;
     ctx.fetch = (url, init = {}) => (String(url).includes("read=label") ? new Promise((yes, no) => { answers.push({ yes, no }); }) : real(url, init));
   } });
   const opened = [];
@@ -2077,6 +2132,16 @@ const clockPage = async (server, opts = {}) => {
   await answer(1, 200, { ok: true, snap: "back", label: { brewery: "Maker" } });
   page.gg.searchByPicture(both.form);
   check(both.value("name") === "New Can" && both.value("brewery") === "Maker" && opened[0].includes("snap=first"), "label: the back of the can was not added to the front");
+
+  // What the reader fills in is kept as typed words are, with no key pressed after it.
+  const reveal = openForm();
+  Object.assign(reveal.form, { dataset: { pid: "aaaa" }, matches: sel => sel === ".reveal-form" });
+  Object.defineProperty(reveal.form, "fields", { get: () => ({ name: reveal.value("name"), brewery: reveal.value("brewery"), style: reveal.value("style"), provider: "" }) });
+  answers.length = 0;
+  await snap(reveal);
+  await answer(0, 200, { ...GOOD, label: { name: "New Can", brewery: "Maker" } });
+  const kept = JSON.parse(page.storage.get("goldens-guzzlers-words") || "{}").reveal;
+  check(kept?.name === "New Can" && kept.brewery === "Maker" && kept.pid === "aaaa", "label: what it read was not kept: " + JSON.stringify(kept));
 }
 
 // The admin password form gives its button back when nobody answers, and Cancel means the phone stays locked.
@@ -2283,6 +2348,142 @@ const shows = (page, id, name) => page.el(id).controls().find(c => c.tagName ===
   const third = await treePage(server, { storage });
   check(!third.find("#log-body .stash-form"), "typed: a beer added to the stash opened the form again");
 }
+{
+  // A style picked from the list is kept, with no key pressed after it.
+  const storage = new Map();
+  const page = await treePage(makeBoard(night([pour("bbbb", 1)])), { storage });
+  await page.press('#now [data-act="open-reveal"]');
+  const form = page.find("#now .reveal-form");
+  await typed(page, form, { name: "Lake Fog", style: "pil" });
+  const input = { ...element(), value: "pil", closest: sel => (sel === "form" ? form : null) };
+  Object.defineProperty(form.fields, "style", { get: () => input.value });
+  const row = { ...element(), dataset: { style: "German Pilsner" } };
+  row.closest = sel => (sel === ".sugs li[data-style]" ? row : sel === ".combo" ? { querySelector: () => input } : null);
+  page.events.click.forEach(fn => fn({ target: row }));
+  await settle();
+  check(JSON.parse(storage.get("goldens-guzzlers-words")).reveal?.style === "German Pilsner", "typed: a style picked from the list was not kept: " + storage.get("goldens-guzzlers-words"));
+}
+// Snaps the can in the reveal form: the front, or the back as "snap2".
+const snapCan = async (page, file, name = "photo") => {
+  const form = page.find("#now .reveal-form");
+  const t = { ...element(), name, files: [file], matches: sel => sel === 'input[data-act="snap"]', closest: sel => (sel === "form" ? form : null) };
+  page.events.change.forEach(fn => fn({ target: t }));
+  await settle();
+};
+const submitted = async (page, words) => {
+  const form = page.find("#now .reveal-form");
+  await typed(page, form, words);
+  page.events.submit.forEach(fn => fn({ target: form, preventDefault() {} }));
+  await settle();
+};
+{
+  // The can snapped in the reveal form comes back with the words, and a page opened again asks for a new snap.
+  const PLAIN = "The photo is kept in the beer log, and the label fills in the beer.", AGAIN = "Snap the can again to keep one in the beer log.";
+  const server = makeBoard(night([beer("aaaa", 1), pour("bbbb", 2)])), storage = new Map(), sent = [], files = [];
+  const open = () => treePage(server, { storage, tweak: ctx => { camera(ctx, files); takesPhotos(ctx, server, sent); } });
+  const now = page => page.el("#now-body").innerHTML;
+  const page = await open();
+  await page.press('#now [data-act="open-reveal"]');
+  await typed(page, page.find("#now .reveal-form"), { name: "Lake Fog" });
+  await page.press('#now [data-act="close-reveal"]');
+  await page.press('#now [data-act="open-reveal"]');
+  check(now(page).includes(PLAIN) && !now(page).includes("blob:"), "can: a form with no photo speaks of one");
+  const can = { name: "can.jpg" };
+  await snapCan(page, can);
+  // The back is read for its label only. The front stays the beer's photo.
+  await snapCan(page, { name: "back.jpg" }, "snap2");
+  await typed(page, page.find("#now .reveal-form"), { name: "Lake Fog" });
+  await page.press('#now [data-act="close-reveal"]');
+  check(!now(page).includes("blob:"), "can: Back to the votes left the blind beer's can on screen");
+  await page.press('#now [data-act="open-reveal"]');
+  check(/class="snap-preview" alt="" src="blob:x">/.test(now(page)) && now(page).includes("The photo of the can is still here."), "can: the form came back without its photo");
+
+  const again = await open();
+  check(shows(again, "#now-body", "name") === "Lake Fog" && now(again).includes(AGAIN) && !now(again).includes("blob:"), "can: a page opened again does not say the photo is gone");
+
+  files.length = 0;
+  await submitted(page, { name: "Lake Fog" });
+  check(server.board.pours[1].revealed && same(sent, ["bbbb"]) && files.length === 1 && files[0] === can, `can: the beer was revealed with ${sent.length} photos, not the one snapped`);
+  await page.press('#now [data-act="new-pour"]');
+  await page.press('#now [data-act="open-reveal"]');
+  check(now(page).includes(PLAIN) && !now(page).includes("blob:"), "can: the next beer's form shows the last can");
+}
+{
+  // A pull put back with no signal keeps its can to itself: the next beer's form does not show it.
+  const page = await treePage(makeBoard(night([])), { tweak: ctx => camera(ctx) });
+  page.online = false;
+  await page.press('#now [data-act="new-pour"]');
+  await page.press('#now [data-act="open-reveal"]');
+  await snapCan(page, {});
+  await page.press('#now [data-act="close-reveal"]');
+  await page.press('#now [data-act="undo-pull"]');
+  await page.press('#now [data-act="new-pour"]');
+  await page.press('#now [data-act="open-reveal"]');
+  check(!!page.find("#now .reveal-form") && !page.el("#now-body").innerHTML.includes("blob:"), "can: a pull put back left its can in the next beer's form");
+}
+{
+  // The words and the can follow the pour when the board folds it into another phone's.
+  const server = makeBoard(night([beer("aaaa", 1)])), storage = new Map(), sent = [];
+  const page = await treePage(server, { storage, tweak: ctx => { camera(ctx); takesPhotos(ctx, server, sent); } });
+  page.online = false;
+  await page.press('#now [data-act="new-pour"]');
+  await page.press('#now [data-act="open-reveal"]');
+  await snapCan(page, {});
+  await typed(page, page.find("#now .reveal-form"), { name: "Lake Fog" });
+  server.apply({ op: "pour", pid: "other" });
+  await page.reconnect();
+  const kept = JSON.parse(storage.get("goldens-guzzlers-words")).reveal;
+  check(page.gg.S.pours.at(-1).id === "other" && kept?.pid === "other" && kept.name === "Lake Fog", "typed: the words did not follow a folded pour: " + JSON.stringify(kept));
+  await page.press('#now [data-act="open-reveal"]');
+  check(shows(page, "#now-body", "name") === "Lake Fog" && page.el("#now-body").innerHTML.includes('src="blob:x"'), "can: the photo did not follow a folded pour");
+  await submitted(page, { name: "Lake Fog" });
+  check(same(sent, ["other"]), "can: on a folded pour the photo was sent for " + sent);
+}
+{
+  // A stash form the page opens by itself does not hold the list back until somebody touches it.
+  const KEY = "goldens-guzzlers-words";
+  const server = makeBoard(night([beer("aaaa", 1)])), storage = new Map();
+  const add = name => { const { lib } = beerLibApply(server.library, { op: "stash-add", sid: name.toLowerCase(), name, brewery: "", style: "", who: "" }, server.now); server.library = { ...server.library, ...lib }; server.libRev++; };
+  const first = await treePage(server, { storage });
+  await first.press('#log-body [data-act="tab"][data-tab="stash"]');
+  await first.press('#log-body [data-act="stash-open"]');
+  await typed(first, first.find("#log-body .stash-form"), { name: "Lake Fog" });
+  add("Newcomer");
+  server.now += 50 * 60000;
+  const page = await treePage(server, { storage });
+  const log = () => page.el("#log-body").innerHTML;
+  check(shows(page, "#log-body", "name") === "Lake Fog" && log().includes("Newcomer"), "stash form: one opened by the page holds the list at what the phone last kept");
+  // Words waiting in the search box are not drawn over the form.
+  page.events.input.forEach(fn => fn({ target: { ...element(), id: "log-q", value: "Beer" } }));
+  await page.gg.loadLibrary();
+  check(!!page.find("#log-body .stash-form"), "stash form: a search typed beside it took it away");
+  page.events.input.forEach(fn => fn({ target: { ...element(), id: "log-q", value: "" } }));
+  add("Second");
+  await page.gg.loadLibrary();
+  check(log().includes("Second"), "stash form: the list stopped following the board before anybody touched the form");
+  const form = page.find("#log-body .stash-form");
+  page.events.pointerdown.forEach(fn => fn({ target: { ...element(), closest: sel => (sel === ".stash-form" ? form : null) } }));
+  add("Third");
+  await page.gg.loadLibrary();
+  check(form.isConnected && !log().includes("Third"), "stash form: one somebody had touched was drawn over");
+
+  // Words from an earlier day, or with no time, wait for the press that opens the form.
+  const words = JSON.parse(storage.get(KEY));
+  for (const at of [words.stash.at, undefined]) {
+    server.now += 11 * 60000;
+    storage.set(KEY, JSON.stringify({ stash: { ...words.stash, at } }));
+    const late = await treePage(server, { storage });
+    check(!late.find("#log-body .stash-form") && late.gg.LOG.tab === "all", `stash form: words ${at ? "over an hour old" : "with no time"} opened it`);
+    await late.press('#log-body [data-act="tab"][data-tab="stash"]');
+    await late.press('#log-body [data-act="stash-open"]');
+    check(shows(late, "#log-body", "name") === "Lake Fog", "stash form: older words were lost");
+  }
+  // A name brought from the search box wins over them.
+  const late = await treePage(server, { storage });
+  late.events.input.forEach(fn => fn({ target: { ...element(), id: "log-q", value: "Nothing like it" } }));
+  await late.press('#log-body [data-act="stash-open"]');
+  check(shows(late, "#log-body", "name") === "Nothing like it", "stash form: older words took the place of a searched name: " + shows(late, "#log-body", "name"));
+}
 // Words kept in a shape this page does not know, or for a pour that is gone, do not stop the board opening.
 for (const junk of ["[1]", "7", '"x"', "{", '{"reveal":{"pid":"gone","name":"Old"}}']) {
   const page = await treePage(makeBoard(night([pour("bbbb", 1)])), { storage: new Map([["goldens-guzzlers-words", junk]]) });
@@ -2385,6 +2586,17 @@ for (const junk of ["[1]", "7", '"x"', "{", '{"reveal":{"pid":"gone","name":"Old
   check(server.library.boards[2026]?.pours.length === 1 && page.gg.isAdmin() && !page.gg.outbox.length, "admin: the year before was lost, or the page took a refusal");
 }
 
+// On a final night a fix from the admin's phone carries the key, and the board refuses one without it.
+for (const admin of [true, false]) {
+  const server = makeBoard(night([beer("aaaa", 1)], { final: 1 }));
+  const page = await openPage(server, { storage: new Map(admin ? [["goldens-guzzlers-admin", "1900000000000." + "a".repeat(64)]] : []) });
+  page.gg.saveLogEdit({ dataset: { pid: "aaaa" }, fields: fields(page.gg.S.pours[0], { name: "Fixed" }) });
+  await settle();
+  const sent = server.posts.find(o => o.op === "edit") || {};
+  check(("admin" in sent) === admin && server.board.pours[0].name === (admin ? "Fixed" : "Beer 1") && !page.gg.outbox.length,
+    `final night: a fix ${admin ? "from the admin's phone" : "without the key"} left the board at ${server.board.pours[0].name}: ` + page.toasts.join(" | "));
+}
+
 // A double tap on a thumb is one vote. A later tap on it still clears the vote.
 for (const where of ["card", "editor"]) {
   const server = makeBoard(night([where === "card" ? pour("aaaa", 1) : beer("aaaa", 1)]));
@@ -2472,7 +2684,8 @@ for (const where of ["card", "editor"]) {
 // page without one names it nowhere, so a practice pour never reaches the real standings.
 for (const [search, test] of [["", false], ["?board=test", true]]) {
   const storage = new Map(), lines = [], which = test ? "test" : "real";
-  const page = await openPage(makeBoard(night([pour("aaaa", 1)])), { search, storage, tweak: ctx => {
+  const page = await openPage(makeBoard(night([beer("bbbb", 1, { photo: 5 }), pour("aaaa", 2)])), { search, storage, tweak: ctx => {
+    camera(ctx);
     ctx.WebSocket = ctx.window.WebSocket = class { constructor(url) { this.readyState = 1; lines.push(String(url)); } send() {} close() {} };
   } });
   const ask = async (what, go) => {
@@ -2486,14 +2699,22 @@ for (const [search, test] of [["", false], ["?board=test", true]]) {
   check((await ask("vote", () => page.vote("aaaa", "Nick", "up"))).some(a => a.method === "POST"), `which board: the ${which} board's vote was not posted`);
   await ask("poll", () => page.gg.poll());
   check((await ask("library read", () => page.gg.loadLibrary())).some(a => a.url.includes("view=library")), `which board: the ${which} board's library was not read`);
-  const all = [...page.asked.map(a => a.url), ...lines];
+  check((await ask("photo", () => page.gg.uploadPhoto("bbbb", {}))).some(a => a.url.includes("photo=bbbb")), `which board: the ${which} board's photo was not sent`);
+  // The pictures the page shows, and the one the picture search is handed.
+  const pictures = [...page.logBody.innerHTML.matchAll(/<img[^>]* src="([^"]*photo=[^"]*)"/g)].map(m => m[1].replace(/&amp;/g, "&"));
+  check(pictures.length > 0, `which board: the ${which} board drew no photo`);
+  page.window.open = url => { pictures.push(new URL(url).searchParams.get("url")); };
+  page.gg.searchByPicture({ _snap: "first" });
+  check(/snap=first/.test(pictures.at(-1)), `which board: the ${which} board's picture search opened ${pictures.at(-1)}`);
+  const all = [...page.asked.map(a => a.url), ...lines, ...pictures];
   check(lines.length > 0, `which board: the ${which} board opened no live connection`);
   const wrong = all.filter(u => new URL(u, "https://test.invalid").searchParams.get("board") !== (test ? "test" : null));
   check(!wrong.length, `which board: the ${which} board asked for ${wrong.join(" | ")}`);
+  await typed(page, { className: "stash-form", dataset: {} }, { name: "Lake Fog" });
   // With the line down a vote waits in storage.
   page.online = false;
   await page.vote("aaaa", "Bill", "down");
-  const names = ["board", "outbox", "library"].map(n => "goldens-guzzlers-" + n);
+  const names = ["board", "outbox", "library", "words"].map(n => "goldens-guzzlers-" + n);
   check(names.every(n => storage.has(n + (test ? "-test" : "")) && !storage.has(n + (test ? "" : "-test"))), `which board: the ${which} board stored under ${[...storage.keys()].join(", ")}`);
 }
 

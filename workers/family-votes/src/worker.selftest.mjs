@@ -1393,6 +1393,32 @@ const DAY = 24 * 60 * 60 * 1000;
   await send({ job: "job-d-d-room", field: "done", value: false, name: "Zed", set: Date.now() + 240000 }, "203.0.113.30");
   let x = await send({ job: "job-d-d-room", field: "done", value: true, name: "Jane", set: Date.now() }, "198.51.100.30");
   check("a change stamped four minutes ahead does not hold off the next person's tap", x.status === 200 && !x.j.stale && x.j.jobs["job-d-d-room"].done === true);
+  // A laptop ten minutes fast ticks a job, somebody unticks it four minutes later, and the laptop sends its
+  // tick again two minutes after that. `sent` is when it left, by the laptop's own clock.
+  const MIN = 60000, tap = Date.now(), fast = tap + 10 * MIN;
+  const tick = { job: "job-office", field: "done", value: true, name: "Jane", set: fast };
+  await send(tick, "198.51.100.30");
+  await later(4 * MIN, () => send({ job: "job-office", field: "done", value: false, name: "Zed", set: tap + 4 * MIN }, "203.0.113.30"));
+  x = await later(6 * MIN, () => send({ ...tick, sent: fast + 6 * MIN }, "198.51.100.30"));
+  check("a change sent again from a clock that runs ahead cannot undo a tap made while it waited", x.status === 200 && x.j.stale === true && x.j.jobs["job-office"].done === false);
+  x = await later(20 * MIN, () => send({ ...tick, set: fast + 18 * MIN, sent: fast + 20 * MIN }, "198.51.100.30"));
+  check("one tapped after that change is kept when it is sent again", !x.j.stale && x.j.jobs["job-office"].done === true);
+  // A slow clock: the wait never makes a change newer than its own stamp, or the same laptop's next tap,
+  // stamped by the same clock, would be refused.
+  const slow = tap - 10 * MIN, again = { job: "job-deck-rebuild", field: "done", name: "Jane" };
+  await later(2 * MIN, () => send({ ...again, value: true, set: slow, sent: slow + 2 * MIN }, "198.51.100.30"));
+  x = await later(3 * MIN, () => send({ ...again, value: false, set: slow + 3 * MIN }, "198.51.100.30"));
+  check("a change sent again from a slow clock does not hold off that device's next tap", !x.j.stale && x.j.jobs["job-deck-rebuild"].done === false);
+  // A sent time that is no number, or before the tap, says nothing about the wait.
+  for (const [what, sent] of [["that is no number", "later"], ["written as text", String(tap + 9 * MIN)], ["before the tap", tap - MIN]]) {
+    x = await later(4 * MIN, () => send({ ...again, value: true, set: tap + 4 * MIN, sent }, "198.51.100.30"));
+    check(`a sent time ${what} leaves the stamp as it was`, !x.j.stale && x.j.jobs["job-deck-rebuild"].done === true);
+    x = await later(4 * MIN, () => send({ ...again, value: false, set: tap + 3 * MIN }, "203.0.113.30"));
+    check(`and a tap from before it is refused, with a sent time ${what}`, x.j.stale === true && x.j.jobs["job-deck-rebuild"].done === true);
+    await later(4 * MIN, () => send({ ...again, value: false, set: tap + 4 * MIN }, "198.51.100.30"));
+  }
+  x = await later(5 * MIN, () => send({ ...again, value: true, set: null, sent: tap + 5 * MIN }, "198.51.100.30"));
+  check("a sent time with no time of the tap leaves it counted as now", !x.j.stale && x.j.jobs["job-deck-rebuild"].done === true);
   const mark = poster(env, HOUSE_ROUTE);
   await mark({ slug: "2-sample-dr", mark: "no", name: "Jane", set: Date.now() + 240000 });
   x = await mark({ slug: "2-sample-dr", mark: "view", name: "Jane", set: Date.now() });

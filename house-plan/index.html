@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex, nofollow">
 <meta name="description" content="The family&#x27;s plan for the new house: every job still to do, priced as the family does it.">
-<meta name="house-plan-build" content="ff914aff88f1805a">
+<meta name="house-plan-build" content="26aebd004ce418f4">
 <title>The house plan</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2306080b'/%3E%3Ctext x='16' y='22' text-anchor='middle' font-family='monospace' font-size='18' font-weight='600' fill='%23ff00ff'%3E%26%3C/text%3E%3C/svg%3E" />
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -142,7 +142,8 @@ input.done-box { width: 1.15rem; height: 1.15rem; accent-color: var(--pass); cur
 .list-done { display: inline-flex; align-items: center; justify-content: center; min-width: 24px; min-height: 24px; vertical-align: middle; margin-right: 0.5rem; cursor: pointer; }
 .who-bar { color: var(--muted); font-size: 0.9rem; }
 button.linkish { font: inherit; background: none; border: 0; padding: 0; color: var(--sea); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
-.plan-foot { position: fixed; left: 50%; bottom: 1rem; transform: translateX(-50%); width: min(92vw, 640px); z-index: 5; display: grid; gap: 0.5rem; }
+.plan-foot { position: fixed; left: 50%; bottom: 1rem; transform: translateX(-50%); width: min(92vw, 640px); z-index: 5; display: grid; gap: 0.5rem; pointer-events: none; }
+.plan-foot > * { pointer-events: auto; }
 .plan-note, .plan-saving { color: var(--ink); border-radius: 10px; padding: 0.6rem 0.9rem; max-width: none; }
 .plan-note { background: var(--rose-soft); border: 1px solid var(--rose); white-space: pre-line; max-height: 40vh; overflow-y: auto; }
 .plan-saving { background: var(--raise); border: 1px solid var(--line); }
@@ -405,14 +406,16 @@ details.changes ol { margin: 0.6rem 0 0; padding-left: 1.2rem; display: grid; ga
     catch (err) { return n.length <= 40 && /^[A-Za-z][A-Za-z '.-]*$/.test(n) ? n : ''; }
   }
   // Each message has an owner, so one job's save cannot clear another's failure. Every one shows on its
-  // own line, and the failed read shows only when nothing else is standing. A message about a change
-  // keeps that change, so take() can drop it once the shared plan holds the value it asked for.
+  // own line. The failed read shows only when nothing else is standing, but before the first good read it
+  // comes first, since it says why there is nothing to tap. A message about a change keeps that change, so
+  // take() can drop it once the shared plan holds the value it asked for.
   function warn(owner, msg, about) {
     notes.delete(owner);
     if (msg) notes.set(owner, { msg, about });
     if (!note) return;
-    const own = [...notes].filter(([k, n]) => k !== 'load' && n.msg).map(([, n]) => n.msg).join('\n');
-    const text = own || (notes.get('load') || {}).msg || '';
+    const own = [...notes].filter(([k]) => k !== 'load').map(([, n]) => n.msg).join('\n');
+    const read = (notes.get('load') || {}).msg || '';
+    const text = loaded ? own || read : [read, own].filter(Boolean).join('\n');
     if (note.textContent !== text) note.textContent = text;
     note.hidden = !text;
     if (noteClose) noteClose.hidden = !own;
@@ -424,10 +427,14 @@ details.changes ol { margin: 0.6rem 0 0; padding-left: 1.2rem; display: grid; ga
     const shown = [note, saving].some(el => el && !el.hidden);
     wrap.style.paddingBottom = shown ? 'calc(' + foot.offsetHeight + 'px + 5rem)' : '';
   }
-  // Close takes the words away and keeps each change on record, so a later read can still settle it. The
-  // failed read's message stays until a read works.
+  // Close takes each message away and drops the kept copy of its change, so the next page does not send a
+  // change the reader has let go. The failed read's message stays until a read works.
   if (noteClose) noteClose.addEventListener('click', () => {
-    notes.forEach((n, k) => { if (k !== 'load') n.msg = ''; });
+    [...notes].forEach(([k, { about }]) => {
+      if (k === 'load') return;
+      notes.delete(k);
+      if (about) forget(about);
+    });
     warn('name', '');
   });
   function render() {
@@ -601,7 +608,10 @@ details.changes ol { margin: 0.6rem 0 0; padding-left: 1.2rem; display: grid; ga
     keep([...unsent().filter(e => !(e.job === id && e.field === field)), entry]);
     post(entry);
   }
-  function post(entry) {
+  // A change sent again also says when it left, by the clock that stamped the tap, so the Worker can tell how
+  // long it waited even when that clock runs ahead. A new tap does not: its wait holds the time on the line,
+  // which could make it look older than the tap before it.
+  function post(entry, resent) {
     const { job: id, field, value } = entry;
     const mine = { id, field, value, set: entry.set }, owner = id + ' ' + field;
     const settle = () => { waiting = waiting.filter(w => w !== mine); draw(); };
@@ -610,8 +620,8 @@ details.changes ol { margin: 0.6rem 0 0; padding-left: 1.2rem; display: grid; ga
     warn(owner, '');
     waiting.push(mine);
     draw();
-    const body = JSON.stringify(entry);
-    queue = queue.then(() => ask({ method: 'POST', headers: { 'content-type': 'application/json' }, body })
+    const body = () => JSON.stringify(resent ? Object.assign({}, entry, { sent: Date.now() }) : entry);
+    queue = queue.then(() => ask({ method: 'POST', headers: { 'content-type': 'application/json' }, body: body() })
       .then(({ ok, j }) => {
         if (!ok && j && typeof j.error === 'string' && j.error) {
           forget(mine);
@@ -629,10 +639,12 @@ details.changes ol { margin: 0.6rem 0 0; padding-left: 1.2rem; display: grid; ga
       .catch(() => {
         // Only a refusal in the Worker's own words says the change was not stored. After any other failure
         // it may have been, so the message says so and the shared state is read again. The phone keeps the
-        // change, and the next page sends it under its first time, which cannot undo a later tap.
+        // change until Close drops it, and the next page sends it under its first time, so the Worker can
+        // keep a later tap over it.
         unsure = true;
         settle();
-        warn(owner, 'No answer came for ' + what + ', so that change may not have saved. Check it, and tap again if it did not.', mine);
+        warn(owner, 'No answer came for ' + what + ', so that change may not have saved. Check it, and tap again if it did not. '
+          + 'This page sends it again the next time it opens, unless you press Close.', mine);
       })
       // A page that opened with kept changes put its first read off, and the controls wait on that read.
       .then(() => { if ((unsure || !loaded) && !waiting.length) { unsure = false; load(); } }));
@@ -742,7 +754,7 @@ details.changes ol { margin: 0.6rem 0 0; padding-left: 1.2rem; display: grid; ga
   if (typeof fetch === 'function') {
     const left = unsent().filter(resendable);
     if (unsent().length) keep(left);
-    left.forEach(post);
+    left.forEach(e => post(e, true));
     load();
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState !== 'visible') { clearTimeout(retry); return; }

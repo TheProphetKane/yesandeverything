@@ -22,8 +22,9 @@
 #   1. usage.json is reachable and parses
 #   2. its generatedAt stamp is younger than -MaxAgeHours
 #   3. the newest day present in it is today or yesterday, so a fresh stamp on an
-#      empty payload cannot pass. Day rows or spend anomaly rows of a private project in it fail
-#      too: the sync workflow keeps them out of the repository, and the Worker still serves them
+#      empty payload cannot pass. Day rows of a private project in it fail too, and so does a
+#      top-level key the data guard does not name: the sync workflow keeps them out of the
+#      repository, and the Worker still serves them
 #   4. statuses.json is reachable, parses, and holds exactly the cards data/projects.json calls
 #      public: every id without usageOnly, and no other name. A card whose lastReleaseAt is older
 #      than the one the site itself serves fails too, once that release is more than -MaxAgeHours
@@ -135,39 +136,58 @@ if ($usage) {
 }
 
 # The sync workflow refuses a payload with a private project's rows, but that protects only the
-# committed copy. The Worker serves whatever the collector last published. The roster is read from
-# the guard the workflow runs, so there is no second list to keep in step.
+# committed copy. The Worker serves whatever the collector last published. The guard the workflow
+# runs decides what is private from two typed lists and the project registry, and a third list names
+# the top-level keys the feed may hold. All are read from there, so there is no second list to keep
+# in step, and one that cannot be read is a failure.
 # scripts/check-dashboard-live.selftest.mjs runs the lines between the two markers alone.
 # block:private:begin
 if ($usage) {
-  $privateNames = @()
-  try {
-    $guardText = Get-Content -LiteralPath (Join-Path $PSScriptRoot "check-status-json.ps1") -Raw -Encoding UTF8 -ErrorAction Stop
-    if ($guardText -match '(?m)^\$PrivateRoster = @\(([^)]*)\)') {
-      $privateNames = @([regex]::Matches($Matches[1], '"([^"]+)"') | ForEach-Object { $_.Groups[1].Value })
+  $guardLists = @{ PrivateRoster = @(); PublicUsageOnly = @(); FeedKeys = @() }
+  $privateUnread = 0
+  $guardText = ""
+  try { $guardText = Get-Content -LiteralPath (Join-Path $PSScriptRoot "check-status-json.ps1") -Raw -Encoding UTF8 -ErrorAction Stop } catch { }
+  foreach ($listName in @("PrivateRoster", "PublicUsageOnly", "FeedKeys")) {
+    if ($guardText -match ('(?m)^\$' + $listName + ' = @\(([^)]*)\)')) {
+      $guardLists[$listName] = @([regex]::Matches($Matches[1], '"([^"]+)"') | ForEach-Object { $_.Groups[1].Value })
     }
-  } catch { }
-  if ($privateNames.Count -eq 0) {
-    $fail += "no private roster could be read from scripts/check-status-json.ps1, so the live usage.json was held to its own withheld list alone"
+    if ($guardLists[$listName].Count -eq 0) {
+      $privateUnread++
+      $fail += "no `$$listName list could be read from scripts/check-status-json.ps1, so the live usage.json was not held to it"
+    }
   }
-  $privateNames += @($usage.dailyCurvesWithheld | Where-Object { $_ })
-  $privateFix = "anyone can read them, so fix the collector and run it again to replace the live payload"
+  $usageOnlyIds = @()
+  try {
+    $privateRegistry = Get-Content -LiteralPath (Join-Path $PSScriptRoot "..\data\projects.json") -Raw -Encoding UTF8 -ErrorAction Stop | ConvertFrom-Json
+    $registered = @($privateRegistry.projects | Where-Object { $_ -and $_.id })
+    if ($registered.Count -eq 0) { throw "it lists no project" }
+    $usageOnlyIds = @($registered | Where-Object { $_.usageOnly } | ForEach-Object { $_.id })
+  } catch {
+    $privateUnread++
+    $fail += "data/projects.json could not be read, so a project private by the registry alone may have rows in the live usage.json: $($_.Exception.Message)"
+  }
+  $privateNames = @($guardLists.PrivateRoster) + @($usage.dailyCurvesWithheld | Where-Object { $_ })
+  # With that list unread, a stopped project whose rows are public would be called private.
+  if ($guardLists.PublicUsageOnly.Count -gt 0) {
+    $privateNames += @($usageOnlyIds | Where-Object { $guardLists.PublicUsageOnly -notcontains $_ })
+  }
+  $privateFix = "fix the collector and run it again to replace the live payload"
   $privateLeaks = 0
   if ($usage.projects) {
     foreach ($p in $usage.projects.PSObject.Properties) {
       $privateRows = @($p.Value.daily | Where-Object { $_ }).Count
       if ($privateRows -eq 0 -or $privateNames -notcontains $p.Name) { continue }
       $privateLeaks++
-      $fail += "the live usage.json serves $privateRows day row(s) of $($p.Name), a private project; $privateFix"
+      $fail += "the live usage.json serves $privateRows day row(s) of $($p.Name), a private project; anyone can read them, so $privateFix"
     }
   }
-  $privateSpikes = @($usage.spendAnomalies | Where-Object { $_.project -and $privateNames -contains $_.project })
-  if ($privateSpikes.Count -gt 0) {
+  # Case counts, as it does in the guard.
+  $extraKeys = @($usage.PSObject.Properties | ForEach-Object { $_.Name } | Where-Object { $guardLists.FeedKeys -cnotcontains $_ })
+  if ($guardLists.FeedKeys.Count -gt 0 -and $extraKeys.Count -gt 0) {
     $privateLeaks++
-    $spikeNames = @($privateSpikes | ForEach-Object { $_.project } | Sort-Object -Unique) -join ", "
-    $fail += "the live usage.json serves $($privateSpikes.Count) spend anomaly row(s) of a private project ($spikeNames); $privateFix"
+    $fail += "the live usage.json carries $($extraKeys -join ', ') at the top level, which the public feed does not hold; anyone can read it, so $privateFix, or name a harmless key in scripts/check-status-json.ps1"
   }
-  if ($privateLeaks -eq 0) { $note += "the live usage.json serves no private project's rows" }
+  if ($privateLeaks -eq 0 -and $privateUnread -eq 0) { $note += "the live usage.json serves no private project's rows" }
 }
 # block:private:end
 

@@ -327,7 +327,10 @@ await worker.fetch(new Request(BASE + "/api/notes", {
 is((await get("/api/notes", ra)).body.includes("reader a's note"), true, "a reader reads their own note");
 is((await get("/api/notes", rb)).body.includes("reader a's note"), false, "and no other link reader does");
 const again = await worker.fetch(new Request(BASE + "/r/" + TOKEN, { headers: { cookie: ra } }), env);
-is(setCookies(again).length, 0, "reopening the link keeps the browser's own slug, and its notes with it");
+is(setCookies(again).length, 1, "reopening the link with a live session sends its cookie once more");
+is(roleOf((setCookies(again)[0] || "=..").split(";")[0]), roleOf(ra), "under the browser's own slug, so its notes stay with it");
+is(/;\s*Max-Age=34560000(;|$)/.test(setCookies(again)[0] || ""), true,
+   "kept four hundred days, so a cookie first set for thirty is not dropped with its slug");
 await worker.fetch(new Request(BASE + "/api/notes", {
   method: "POST", headers: { cookie: ra },
   body: JSON.stringify([{ id: "k1", text: "the author's note, from a phone on the link" },

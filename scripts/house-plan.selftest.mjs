@@ -53,7 +53,7 @@ const FIRST = LOAD + " The Done boxes and switches will show when they do, and t
 // What a message calls a change: the job's name, then the control that was pressed.
 const label = (id, field = "Done") => (/data-name="([^"]*)"/.exec(cardTags.find(t => t.includes(`data-job="${id}"`))) || [])[1] + ` (${field})`;
 const STALE = id => `Somebody changed ${label(id)} more recently. Check it and tap again.`;
-const LATE = (id, field) => `No answer came for ${label(id, field)}, so that change may not have saved. Check it, and tap again if it did not.`;
+const LATE = (id, field) => `No answer came for ${label(id, field)}, so that change may not have saved. Check it, and tap again if it did not. This page sends it again the next time it opens, unless you press Close.`;
 const FULL = { error: "The plan is full." };
 const REFUSED = (id, field) => `Not saved: ${label(id, field)}. ${FULL.error} Try it again.`;
 // The address the Worker answers for the plan, read from its source.
@@ -980,7 +980,9 @@ for (const [how, lose] of [
 }
 
 // 28. A change the page was still waiting on when the phone dropped it goes out the next time the page opens,
-// under its first time and name, and the phone forgets it once it is answered.
+// under its first time and name, and the phone forgets it once it is answered. It also says when it left, so
+// the Worker can tell how long it waited.
+const resent = (r, body, sent) => r.post && JSON.stringify(r.body) === JSON.stringify({ ...body, sent });
 {
   const KEPT = "house-plan-unsent", store = new Map(), kept = () => JSON.parse(store.get(KEPT) || "[]");
   const first = open({ store });
@@ -991,10 +993,12 @@ for (const [how, lose] of [
   const body = first.asked[1].body;
   const p = open({ store, storedName: "Princess", at: 1e12 + 3600000 });
   await settle();
-  check(p.asked.length === 1 && p.asked[0].post && JSON.stringify(p.asked[0].body) === JSON.stringify(body), "a dropped change is sent again as it was first sent");
+  check(p.asked.length === 1 && resent(p.asked[0], body, 1e12 + 3600000), "a dropped change is sent again as it was first sent, with the time it left");
   check(p.boxes[A].checked && p.saving.textContent === "Saving 2 changes. Keep this page open.", "a dropped change is drawn and counted while it waits");
   check(p.controls.hidden, "the controls wait for the shared plan");
+  p.clock.now += 9000;
   await p.asked[0].answer(plan({ [A]: { done: true } }));
+  check(p.asked[1]?.body?.sent === 1e12 + 3609000 && p.asked[1].body.set === 1e12 && kept().every(e => !("sent" in e)), "a change that waits its turn takes the time it leaves, and the phone keeps the tap's own time");
   check(p.asked.length === 2 && p.asked[1].body?.job === B && p.asked[1].body.field === "mark" && p.asked[1].body.value === "want" && kept().length === 1, "the next one follows and the answered one is forgotten");
   await p.asked[1]?.answer(plan({ [A]: { done: true }, [B]: { mark: "want" } }));
   check(kept().length === 0 && p.saving.hidden, "the phone keeps nothing once every change is answered");
@@ -1022,7 +1026,7 @@ for (const [how, lose] of [
   check(kept().length === 1, "a change whose request was cut off stays on the phone");
   const next = open({ store });
   await settle();
-  check(next.asked.length === 1 && next.asked[0].post && JSON.stringify(next.asked[0].body) === JSON.stringify(p.asked[1].body), "the next page sends it again as it was first sent");
+  check(next.asked.length === 1 && resent(next.asked[0], p.asked[1].body, 1e12), "the next page sends it again as it was first sent");
   // The change had landed after all: the read that shows it clears the copy.
   await p.asked[2].answer(plan({ [A]: { done: true } }));
   check(kept().length === 0, "a read that shows the change saved drops the copy");
@@ -1086,16 +1090,44 @@ for (const [how, lose] of [
   check(p.note.textContent === LOAD && !p.note.hidden && p.noteClose.hidden, "the failed read's message survives Close");
   check(/<p [^>]*id="plan-note"[^>]*><\/p><button type="button" class="switch" id="plan-note-close" hidden>Close<\/button><\/div>/.test(page), "Close is built hidden, outside the message");
 }
-// A closed message still settles: the read that shows the change saved drops the phone's copy.
-{
+// Close lets the change go: the next page does not send it. Left standing, the message keeps its promise and
+// the next page does.
+for (const closes of [true, false]) {
   const store = new Map(), p = open({ store });
   await p.asked[0].answer(plan());
   await p.tick(A, true);
   await p.asked[1].fail();
-  await p.close();
-  await p.asked[2].answer(plan({ [A]: { done: true } }));
-  check(JSON.parse(store.get("house-plan-unsent")).length === 0 && p.note.hidden, "a read that shows a closed message's change saved drops the phone's copy");
+  await p.asked[2].answer(plan());
+  check(p.note.textContent === LATE(A) && !p.boxes[A].checked, "a read without the change leaves its message standing");
+  if (closes) await p.close();
+  const next = open({ store });
+  await settle();
+  check(next.asked.length === 1 && next.asked[0].post === !closes, closes ? "a change whose message was closed is not sent again" : "a change whose message was left standing is sent again");
 }
+// Close drops only the changes it showed, so one still on its way stays on the phone.
+{
+  const store = new Map(), p = open({ store });
+  await p.asked[0].answer(plan());
+  await p.tick(A, true);
+  await p.tick(B, true);
+  await p.asked[1].fail();
+  await p.close();
+  check(JSON.parse(store.get("house-plan-unsent")).map(e => e.job).join() === B, "Close keeps the copy of a change still on its way");
+}
+// Before the first good read there is nothing to tap, so the message that says why comes first.
+{
+  const store = new Map([["house-plan-unsent", JSON.stringify([{ job: A, field: "done", value: true, name: "Jane", set: 1e12 - 1000 }])]]);
+  const p = open({ store });
+  await settle();
+  await p.asked[0].fail();
+  await p.asked[1]?.fail();
+  check(p.controls.hidden && p.note.textContent === FIRST + "\n" + LATE(A) && !p.noteClose.hidden, "with no good read yet the failed read's message comes before a change's");
+  await p.close();
+  check(p.note.textContent === FIRST && !p.note.hidden && p.noteClose.hidden, "Close then leaves the failed read's message alone");
+}
+// The strip is clear beside its button, so a tap there goes to the page below, and what it holds takes its own.
+check(/\n\.plan-foot \{[^}]*pointer-events: none;[^}]*\}/.test(page), "the strip itself takes no taps");
+check(/\n\.plan-foot > \* \{ pointer-events: auto; \}/.test(page), "the messages and the button in the strip take theirs");
 
 // 30. The first good read shows every control at once. What the reader was looking at stays where it was, and
 // a later read moves nothing.

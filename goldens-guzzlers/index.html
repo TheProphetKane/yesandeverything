@@ -6,7 +6,7 @@
 <meta name="robots" content="noindex, nofollow">
 <meta name="color-scheme" content="dark">
 <meta name="theme-color" content="#070b17">
-<meta name="gg-build" content="2027-01-01-0800">
+<meta name="gg-build" content="2027-01-02-0130">
 <meta name="description" content="Golden&rsquo;s Guzzlers, the family's annual blind beer tasting: thumbs votes, reveals, standings and awards.">
 <title>Golden&rsquo;s Guzzlers · Beer Tasting Night</title>
 <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
@@ -1181,12 +1181,19 @@ Not quite beer|Hard Kombucha|kombucha
   const META = { year: S.year, years: [S.year], libRev: -1 };
   // A past year being looked at, read only: {year, board}. Null shows this year's night.
   let VIEW = null;
-  // `told` is true once the search box has said that an open form holds the list still.
-  const LOG = { q: '', tab: 'all', adding: false, prefill: '', editing: null, opened: null, told: false };
+  // `told` is true once the search box has said that an open form holds the list still. `reopened` is true
+  // for a stash form the page opened by itself and nobody has touched.
+  const LOG = { q: '', tab: 'all', adding: false, prefill: '', editing: null, opened: null, told: false, reopened: false };
   // What is typed in the reveal form and the stash form: { reveal: { pid, name, ... }, stash: { name, ... } }.
   // It stays on this phone until it is saved, because a phone can drop the page while the camera is open.
   let TYPED = readJSON(WORDS_KEY, null);
   if (!TYPED || typeof TYPED !== 'object' || Array.isArray(TYPED)) TYPED = {};
+  // The can snapped in the reveal form: { pid, file, url }. It lasts while the page is open, so the form
+  // drawn again still has it. A page opened again has only the words, and its form says so.
+  let CAN = null;
+  let wordsOnly = !!TYPED.reveal;
+  // A stash form left with words in it opens again by itself for this long. After that the words wait for a press.
+  const STASH_MS = 60 * 60 * 1000;
   // Folding (Kane, 2026-11-26): a section folds to its heading, the standings and the beer log show
   // ten until all are asked for, and a profile's tables open on a tap. Kept on this phone.
   const FOLD_KEY = 'goldens-guzzlers-folds';
@@ -1429,6 +1436,8 @@ Not quite beer|Hard Kombucha|kombucha
     });
     return gone;
   }
+  // What goes with a pour the board did not take. Its photo is let go later without a message of its own.
+  const lostWords = pid => (shots.some(s => shotPour(s) === pid) ? 'the entries and the photo' : 'the entries');
   // The board makes one pour of two pulls, so a pour started here can come back without a place on it.
   // The same number means the same beer, and what is waiting moves to the pour the board kept.
   function placePour(sent, board) {
@@ -1446,7 +1455,7 @@ Not quite beer|Hard Kombucha|kombucha
       return;
     }
     LOST.add(sent.pid);
-    if (!undone && rest.length) toast(`Another phone had already pulled a different beer, so the entries for ${n ? 'pour ' + n : 'the pour started here'} were not saved.`);
+    if (!undone && rest.length) toast(`Another phone had already pulled a different beer, so ${lostWords(sent.pid)} for ${n ? 'pour ' + n : 'the pour started here'} were not saved.`);
   }
   // One request to the board, given up on after ANSWER_MS so it cannot hold every later change. The limit
   // covers reading the answer too. Sending again is safe, because the board knows each change by its id.
@@ -1518,7 +1527,7 @@ Not quite beer|Hard Kombucha|kombucha
           const lost = rest.length > 0 && !rest.some(o => o.op === 'unpour' || o.op === 'remove');
           const why = (body && body.error) || 'That change was not saved.';
           // The changes to a pour the board never made were named in one message already.
-          if (!LOST.has(sent.pid)) toast(lost ? `${why} The entries for that beer were not saved.` : why, lost ? 6000 : undefined);
+          if (!LOST.has(sent.pid)) toast(lost ? `${why} ${lostWords(sent.pid).replace('the', 'The')} for that beer were not saved.` : why);
           if (sent.op === 'pour') LOST.add(sent.pid);
           // A list change the board turned away comes back from the board's own copy.
           if (LIB_OPS.has(sent.op)) libStale = true;
@@ -1700,7 +1709,7 @@ Not quite beer|Hard Kombucha|kombucha
     renderFinalButtons();
     if (!UI.editing) renderBoard(list);
     if (!revealOpen() && !nowHeld()) renderNow();
-    if (!logBusy()) renderLog();
+    drawLog();
     renderProfiles();
     renderTV();
   }
@@ -1729,9 +1738,15 @@ Not quite beer|Hard Kombucha|kombucha
   // It looks for the form itself: LOG.editing can stay set after a tab change with no form showing.
   const logBusy = () => busyIn('#log-body') || !!$('#log-body .log-edit, #log-body .stash-form');
 
+  // A stash form the page opened by itself lets the log be drawn again around it until somebody touches it.
+  function drawLog() {
+    if (!logBusy() || (LOG.reopened && !LOG.q && !busyIn('#log-body'))) renderLog();
+  }
+
   /* ---------- words typed and not saved yet ---------- */
   function setWords(kind, words) {
     if (!words && !TYPED[kind]) return;
+    if (!words && kind === 'reveal') wordsOnly = false;
     if (words) TYPED[kind] = words; else delete TYPED[kind];
     writeJSON(WORDS_KEY, TYPED);
   }
@@ -1740,12 +1755,23 @@ Not quite beer|Hard Kombucha|kombucha
     const kind = form.matches('.reveal-form') ? 'reveal' : form.matches('.stash-form') ? 'stash' : '';
     if (!kind) return;
     const f = readFields(form);
-    setWords(kind, f.name || f.brewery || f.style || f.provider ? { ...f, pid: form.dataset.pid || '' } : null);
+    setWords(kind, f.name || f.brewery || f.style || f.provider ? { ...f, pid: form.dataset.pid || '', at: Date.now() } : null);
   }
   const revealWords = p => (TYPED.reveal && TYPED.reveal.pid === p.id ? TYPED.reveal : null);
-  // The reveal's words follow a pour the board folded into another phone's, and go once their pour is
-  // revealed or deleted.
+  const stashRecent = () => { const age = TYPED.stash ? Date.now() - TYPED.stash.at : -1; return age >= 0 && age < STASH_MS; };
+  function holdCan(pid, file) {
+    if (CAN) URL.revokeObjectURL(CAN.url);
+    CAN = file ? { pid, file, url: URL.createObjectURL(file) } : null;
+  }
+  const heldCan = p => (CAN && CAN.pid === p.id ? CAN : null);
+  // The reveal's words and its can follow a pour the board folded into another phone's, and go once their
+  // pour is revealed or deleted.
   function sweepWords() {
+    if (CAN) {
+      CAN.pid = MOVED.get(CAN.pid) || CAN.pid;
+      const on = byId(CAN.pid);
+      if (!on || on.revealed) holdCan();
+    }
     const w = TYPED.reveal;
     if (!w) return;
     if (MOVED.has(w.pid)) setWords('reveal', { ...w, pid: MOVED.get(w.pid) });
@@ -1965,9 +1991,13 @@ Not quite beer|Hard Kombucha|kombucha
       <fieldset class="fld"><legend>Brought by <i>the name on the bottom</i></legend>${providerChips(p.provider)}</fieldset>`;
   }
   function revealFormHTML(p) {
+    const can = heldCan(p);
+    const note = can ? 'The photo of the can is still here. It goes in the beer log with the beer.'
+      : wordsOnly && revealWords(p) ? 'The words are back, but a photo is lost when the page closes. Snap the can again to keep one in the beer log.'
+      : 'The photo is kept in the beer log, and the label fills in the beer.';
     return `<form class="reveal-form" data-pid="${p.id}" autocomplete="off">
       <div class="reveal-top">${canSVG('revealing')}<div><p class="eyebrow">Pour ${p.n}</p><h3 class="mystery gold-text">The big reveal</h3><p class="sub">Snap the can and the page reads the label. Then flip it for the name on the bottom.</p></div></div>
-      ${snapHTML('photo', 'The photo is kept in the beer log, and the label fills in the beer.')}
+      ${snapHTML('photo', note, can ? can.url : '')}
       ${fieldsHTML({ ...p, ...revealWords(p) }, 'r')}
       <div class="actions"><button type="submit" class="btn-gold">Put it on the board</button><button type="button" class="btn-ghost" data-act="close-reveal">Back to the votes</button></div>
     </form>`;
@@ -2281,7 +2311,7 @@ Not quite beer|Hard Kombucha|kombucha
     renderStyles(list);
     renderFinalButtons();
     renderProfiles();
-    if (!logBusy()) renderLog();
+    drawLog();
     renderTV();
   }
   // The styles (Kane, 2026-11-26): every family ranked by points a beer, the lagers against the rest,
@@ -2718,7 +2748,8 @@ Not quite beer|Hard Kombucha|kombucha
     const f = readFields(form);
     if (!f.name) return;
     const pic = form.querySelector('input[name="photo"]');
-    const file = pic && pic.files && pic.files[0];
+    const can = heldCan(p);
+    const file = (pic && pic.files && pic.files[0]) || (can && can.file);
     Object.assign(p, f);
     p.revealed = true;
     UI.mode = 'vote'; UI.justRevealed = p.id; UI.flash = p.id; UI.guessOpen = false;
@@ -2860,7 +2891,7 @@ Not quite beer|Hard Kombucha|kombucha
       writeJSON(LIB_KEY, LIB);
       keepFocus(() => {
         renderYears();
-        if (!logBusy()) renderLog();
+        drawLog();
         renderProfiles();
         if (!UI.editing) renderBoard(ranked());
       });
@@ -3002,12 +3033,13 @@ Not quite beer|Hard Kombucha|kombucha
   }
   // Snap the can: the camera opens, the photo is read for the beer's name, brewery and style, and
   // the answers fill in whatever is still blank, for a check before saving.
-  function snapHTML(field, note) {
-    return `<div class="snap"><label class="btn-gold snap-btn">&#128247; Snap the can<input class="sr" type="file" name="${field}" accept="image/*" capture="environment" data-act="snap"></label><img class="snap-preview" alt="" hidden><p class="snap-note" aria-live="polite">${note}</p>
+  function snapHTML(field, note, src) {
+    return `<div class="snap"><label class="btn-gold snap-btn">&#128247; Snap the can<input class="sr" type="file" name="${field}" accept="image/*" capture="environment" data-act="snap"></label><img class="snap-preview" alt=""${src ? ` src="${esc(src)}"` : ' hidden'}><p class="snap-note" aria-live="polite">${note}</p>
       <div class="snap-more" hidden><label class="btn-ghost sm photo-btn">&#128247; Snap the back<input class="sr" type="file" name="snap2" accept="image/*" capture="environment" data-act="snap"></label><button type="button" class="btn-ghost sm" data-act="lens">&#128269; Search by picture</button><button type="button" class="btn-ghost sm" data-act="web-search">Search the web</button></div></div>`;
   }
   function stashFormHTML() {
-    const w = TYPED.stash || { name: LOG.prefill, brewery: '', style: '' };
+    // A name brought from the search box wins over words left from before.
+    const w = (!LOG.prefill && TYPED.stash) || { name: LOG.prefill, brewery: '', style: '' };
     return `<form class="stash-form" autocomplete="off">
       ${snapHTML('snap', 'Snap a beer you picked up, and the page fills it in and checks it against every year.')}
       <div class="two">
@@ -3677,7 +3709,9 @@ Not quite beer|Hard Kombucha|kombucha
   function retryShots() {
     if (outbox.length) return;
     shots.filter(s => !s.sending).forEach(s => {
-      if (LOST.has(s.pid) || !byId(shotPour(s))) {
+      // The message for a lost pull has already named its photo.
+      if (LOST.has(s.pid)) dropShot(s);
+      else if (!byId(shotPour(s))) {
         dropShot(s);
         toast('The photo was not saved, because its pour is no longer on the board.');
       } else if (s.fails < 2 || Date.now() - s.at >= PHOTO_GAP_MS) sendShot(s);
@@ -4040,7 +4074,7 @@ Not quite beer|Hard Kombucha|kombucha
         LOG.tab = b.dataset.tab; LOG.adding = false; renderLog(); break;
       case 'stash-open':
         if (logBusy()) { toast('Save or cancel the open form first.'); break; }
-        LOG.tab = 'stash'; LOG.adding = true; LOG.prefill = b.dataset.prefill || '';
+        LOG.tab = 'stash'; LOG.adding = true; LOG.reopened = false; LOG.prefill = b.dataset.prefill || '';
         if (LOG.q) { LOG.q = ''; $('#log-q').value = ''; }
         renderLog();
         break;
@@ -4099,6 +4133,10 @@ Not quite beer|Hard Kombucha|kombucha
     const next = names[at + 1] && form.querySelector(`input[name="${names[at + 1]}"]`);
     if (next) next.focus(); else t.blur();
   }
+  // Once the reopened stash form is touched, nothing draws over it.
+  ['focusin', 'pointerdown', 'click', 'input', 'change'].forEach(type => document.addEventListener(type, e => {
+    if (LOG.reopened && e.target.closest && e.target.closest('.stash-form')) LOG.reopened = false;
+  }));
   // A list that kept the focus is opened again with no focus event, so a press or a key on it counts too.
   ['focusin', 'pointerdown', 'keydown'].forEach(type => document.addEventListener(type, noteList));
   document.addEventListener('focusout', e => {
@@ -4132,6 +4170,7 @@ Not quite beer|Hard Kombucha|kombucha
       });
     } else if (t.matches('input[data-act="snap"]')) {
       const file = t.files && t.files[0];
+      if (file && t.name === 'photo') holdCan(t.closest('form').dataset.pid, file);
       if (file) readLabel(t.closest('form'), file, t.name !== 'snap2');
     } else if (t.matches('input[data-act="photo"]')) {
       const file = t.files && t.files[0];
@@ -4183,8 +4222,8 @@ Not quite beer|Hard Kombucha|kombucha
   $('#tv-link').href = './?tv' + (TEST ? '&board=test' : '');
   renderBrand();
   renderAdmin();
-  // A form this phone dropped with words in it opens again.
-  if (TYPED.stash && !TV) { LOG.tab = 'stash'; LOG.adding = true; }
+  // A form this phone dropped with words in it opens again, the stash form only while its words are recent.
+  if (stashRecent() && !TV) { LOG.tab = 'stash'; LOG.adding = true; LOG.reopened = true; }
   renderAll();
   const words = !TV && current() && revealWords(current());
   if (words && !words.shut) { UI.mode = 'reveal'; renderNow(); }

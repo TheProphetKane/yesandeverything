@@ -490,7 +490,7 @@
     position: absolute; pointer-events: none; opacity: 0; z-index: 3;
     background: var(--ink-2); border: 1px solid var(--ink-4); border-radius: 4px;
     padding: 7px 11px; font-size: 12px; line-height: 1.5; color: var(--fg-1);
-    white-space: nowrap; transform: translate(-50%, 0);
+    width: max-content; max-width: 100%; white-space: normal; transform: translate(-50%, 0);
     box-shadow: 0 4px 18px rgba(0, 0, 0, 0.5);
   }
   .flow .tip .d { color: var(--fg-3); }
@@ -1058,7 +1058,7 @@
 <div class="gate" id="gate" hidden>
   <div class="gcard">
     <h2>/ restricted</h2>
-    <p>build telemetry is private. enter the key to continue.</p>
+    <p>this page asks for a key. the figures it draws are public files.</p>
     <input type="password" id="gate-input" autocomplete="off" aria-label="access key" placeholder="access key">
     <button type="button" id="gate-btn">unlock</button>
     <div class="gerr" id="gate-err" role="alert"></div>
@@ -3104,7 +3104,9 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
       tip.appendChild(el("div", { className: "d", text: dow(r.d) + " " + r.d + (ago === 0 ? " · today" : " · " + ago + "d ago") + (r.est ? " · estimated (gap-filled)" : "") }));
       if (r.missing) tip.appendChild(el("div", { className: "d", text: "not collected yet" }));
       else dayFigures(r);
-      tip.style.left = Math.min(rect.width - 70, Math.max(70, px)) + "px";
+      // centred on the day, and held inside the chart by half its own width, because the card clips
+      var half = Math.min(tip.offsetWidth, rect.width) / 2;
+      tip.style.left = Math.min(rect.width - half, Math.max(half, px)) + "px";
       tip.style.top = "8px";
       tip.style.opacity = "1";
     }
@@ -4945,12 +4947,12 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
     sayCard(was);
   }
   // In one column the card can be a screen or more away from the row that was pressed. The stuck
-  // header marks that layout, and a card hidden behind it counts as out of sight.
+  // header marks that layout, and a card with under 120 pixels showing counts as out of sight.
   function showCard() {
     var h = document.querySelector("header.page"), card = $("spotlight");
     if (getComputedStyle(h).position !== "sticky") return;
-    var box = card.getBoundingClientRect();
-    if (box.bottom <= h.offsetHeight || box.top >= window.innerHeight) card.scrollIntoView({ block: "start" });
+    var box = card.getBoundingClientRect(), least = 120;
+    if (box.bottom < h.offsetHeight + least || box.top > window.innerHeight - least) card.scrollIntoView({ block: "start" });
   }
   function jumpTo(target) {
     if (target < 0) return;
@@ -5357,7 +5359,7 @@ Local session logs via <code>collect-usage.ps1</code> on a schedule &middot; cos
   buildWatch();
   window.buildHeld = function () { return !$("overlay").hidden; };
 
-  /* ---------- Gate: build telemetry is private ---------- */
+  /* ---------- Gate: the key is checked here in the browser, and the figures are public files ---------- */
   function sha256Hex(str) {
     var data = new TextEncoder().encode(str);
     return crypto.subtle.digest("SHA-256", data).then(function (buf) {
