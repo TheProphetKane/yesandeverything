@@ -124,7 +124,7 @@ jobs:
         run: |
           & ./scripts/check-status-json.ps1 -UsageOnly
           if ($LASTEXITCODE -ne 0) {
-            Write-Host "::error::the data guard refused the live payload, so the usage files stay as they were; its reasons are printed above. The live feed still serves this payload to everybody. When a reason names data/projects.json, mend that file on main and the next sync takes the payload; for any other reason the collector must be fixed and run again to replace it"
+            Write-Host "::error::the data guard refused the live payload, so the usage files stay as they were; its reasons are printed above. The live feed still serves this payload to everybody. When a reason names data/projects.json, mend that file on main and the next sync takes the payload, unless the project it names is private: then mark it usageOnly there, and fix the collector and run it again as well. For any other reason the collector must be fixed and run again to replace it"
             exit 1
           }
 

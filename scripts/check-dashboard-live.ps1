@@ -22,7 +22,8 @@
 #   1. usage.json is reachable and parses
 #   2. its generatedAt stamp is younger than -MaxAgeHours
 #   3. the newest day present in it is today or yesterday, so a fresh stamp on an
-#      empty payload cannot pass. Day rows of a private project in it fail too, and so does a
+#      empty payload cannot pass. Day rows of a private project in it fail too, and so do its
+#      lifetime figures with no asOf date, a project data/projects.json does not hold, and a
 #      top-level key the data guard does not name: the sync workflow keeps them out of the
 #      repository, and the Worker still serves them
 #   4. statuses.json is reachable, parses, and holds exactly the cards data/projects.json calls
@@ -157,10 +158,12 @@ if ($usage) {
     }
   }
   $usageOnlyIds = @()
+  $registeredIds = @()
   try {
     $privateRegistry = Get-Content -LiteralPath (Join-Path $PSScriptRoot "..\data\projects.json") -Raw -Encoding UTF8 -ErrorAction Stop | ConvertFrom-Json
     $registered = @($privateRegistry.projects | Where-Object { $_ -and $_.id })
     if ($registered.Count -eq 0) { throw "it lists no project" }
+    $registeredIds = @($registered | ForEach-Object { $_.id })
     $usageOnlyIds = @($registered | Where-Object { $_.usageOnly } | ForEach-Object { $_.id })
   } catch {
     $privateUnread++
@@ -175,10 +178,27 @@ if ($usage) {
   $privateLeaks = 0
   if ($usage.projects) {
     foreach ($p in $usage.projects.PSObject.Properties) {
+      # Nothing here can tell whether a project the registry lacks is private. Case counts.
+      if ($registeredIds.Count -gt 0 -and $registeredIds -cnotcontains $p.Name) {
+        $privateLeaks++
+        $fail += "the live usage.json names $($p.Name), which data/projects.json does not hold; anyone can read its figures, so register it there, and when its daily spend is private also mark it usageOnly there, set the private flag in its canonical status card, and run the collector again"
+      }
+      if ($privateNames -notcontains $p.Name) { continue }
       $privateRows = @($p.Value.daily | Where-Object { $_ }).Count
-      if ($privateRows -eq 0 -or $privateNames -notcontains $p.Name) { continue }
-      $privateLeaks++
-      $fail += "the live usage.json serves $privateRows day row(s) of $($p.Name), a private project; anyone can read them, so $privateFix"
+      if ($privateRows -gt 0) {
+        $privateLeaks++
+        $fail += "the live usage.json serves $privateRows day row(s) of $($p.Name), a private project; anyone can read them, so $privateFix"
+      }
+      # Lifetime figures with no date are not known to be the monthly snapshot, and two reads of
+      # figures that move give the spend between them. Newer PowerShell may hand back a date.
+      if ($null -eq $p.Value.allTime -and $null -eq $p.Value.sessions -and $null -eq $p.Value.models) { continue }
+      $asOf = $p.Value.asOf
+      if ($asOf -is [DateTime]) { $asOf = $asOf.ToString("yyyy-MM-dd", [Globalization.CultureInfo]::InvariantCulture) }
+      $asOfDay = [DateTime]::MinValue
+      if (-not [DateTime]::TryParseExact([string]$asOf, "yyyy-MM-dd", [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::None, [ref]$asOfDay)) {
+        $privateLeaks++
+        $fail += "the live usage.json serves lifetime figures of $($p.Name), a private project, with no readable asOf date; anyone can read them, so $privateFix"
+      }
     }
   }
   # Case counts, as it does in the guard.

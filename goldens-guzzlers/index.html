@@ -6,7 +6,7 @@
 <meta name="robots" content="noindex, nofollow">
 <meta name="color-scheme" content="dark">
 <meta name="theme-color" content="#070b17">
-<meta name="gg-build" content="2027-01-02-0130">
+<meta name="gg-build" content="2027-01-02-0700">
 <meta name="description" content="Golden&rsquo;s Guzzlers, the family's annual blind beer tasting: thumbs votes, reveals, standings and awards.">
 <title>Golden&rsquo;s Guzzlers · Beer Tasting Night</title>
 <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
@@ -1188,8 +1188,9 @@ Not quite beer|Hard Kombucha|kombucha
   // It stays on this phone until it is saved, because a phone can drop the page while the camera is open.
   let TYPED = readJSON(WORDS_KEY, null);
   if (!TYPED || typeof TYPED !== 'object' || Array.isArray(TYPED)) TYPED = {};
-  // The can snapped in the reveal form: { pid, file, url }. It lasts while the page is open, so the form
-  // drawn again still has it. A page opened again has only the words, and its form says so.
+  // The can snapped in the reveal form: { pid, file, url, asks, snap }. It lasts while the page is open, so
+  // the form drawn again still has it. A page opened again has only the words, and its form says so.
+  // asks holds each label read no form has taken yet, and snap names the can's picture on the board.
   let CAN = null;
   let wordsOnly = !!TYPED.reveal;
   // A stash form left with words in it opens again by itself for this long. After that the words wait for a press.
@@ -1203,7 +1204,8 @@ Not quite beer|Hard Kombucha|kombucha
   const SHORT_LIST = 10;
   let serverBoard = null, seenRev = -1, libStale = false;
   // Pours started here that the board folded into another phone's pour, and those it could not place.
-  const MOVED = new Map(), LOST = new Set();
+  // Each lost pour keeps the changes, by id, and the photos that need no message any more.
+  const MOVED = new Map(), LOST = new Map();
   // A vote or a guess older than this is checked against the board before it is sent.
   const LATE_MS = 5000;
   // A change with no answer after this long is let go and sent again.
@@ -1436,8 +1438,18 @@ Not quite beer|Hard Kombucha|kombucha
     });
     return gone;
   }
-  // What goes with a pour the board did not take. Its photo is let go later without a message of its own.
-  const lostWords = pid => (shots.some(s => shotPour(s) === pid) ? 'the entries and the photo' : 'the entries');
+  const settled = (pid, what) => LOST.has(pid) && LOST.get(pid).has(what);
+  // What goes with a pour the board did not take. A photo named here is let go later without a message of its own.
+  const lostWords = pid => (shots.some(s => shotPour(s) === pid && !settled(pid, s)) ? 'the entries and the photo' : 'the entries');
+  // A pour put back or deleted here has nothing to lose.
+  const undoes = o => o.op === 'unpour' || o.op === 'remove';
+  // Everything waiting for a lost pour now needs no message after this. What is entered later still does.
+  function losePour(pid) {
+    const told = LOST.get(pid) || new Set();
+    outbox.forEach(o => { if (o.pid === pid) told.add(o.opId); });
+    shots.forEach(s => { if (shotPour(s) === pid) told.add(s); });
+    LOST.set(pid, told);
+  }
   // The board makes one pour of two pulls, so a pour started here can come back without a place on it.
   // The same number means the same beer, and what is waiting moves to the pour the board kept.
   function placePour(sent, board) {
@@ -1447,15 +1459,15 @@ Not quite beer|Hard Kombucha|kombucha
     const rest = outbox.filter(o => o.pid === sent.pid);
     const n = sent.held && sent.held.n;
     // A pour put back or deleted here has nothing to move.
-    const undone = rest.some(o => o.op === 'unpour' || o.op === 'remove');
+    const undone = rest.some(undoes);
     if (!undone && n === last.n) {
       MOVED.set(sent.pid, last.id);
       rest.forEach(o => { o.pid = last.id; });
       keepOutbox();
       return;
     }
-    LOST.add(sent.pid);
     if (!undone && rest.length) toast(`Another phone had already pulled a different beer, so ${lostWords(sent.pid)} for ${n ? 'pour ' + n : 'the pour started here'} were not saved.`);
+    losePour(sent.pid);
   }
   // One request to the board, given up on after ANSWER_MS so it cannot hold every later change. The limit
   // covers reading the answer too. Sending again is safe, because the board knows each change by its id.
@@ -1521,14 +1533,20 @@ Not quite beer|Hard Kombucha|kombucha
         // deleted, and another phone pulled a new one under its number, all before the second try.
         if (res.ok && sent.op === 'pour' && body && body.changed === false) placePour(sent, latest);
         if (!res.ok) {
-          // The changes behind a refused pull are refused too, so the pull's own message names them. A pour
-          // put back or deleted here has nothing to lose.
-          const rest = sent.op === 'pour' ? outbox.filter(o => o.pid === sent.pid) : [];
-          const lost = rest.length > 0 && !rest.some(o => o.op === 'unpour' || o.op === 'remove');
+          // The changes behind a refused pull are refused too, so the pull's own message names them.
+          const rest = outbox.filter(o => o.pid === sent.pid);
+          const undone = [sent, ...rest].some(undoes);
+          const theLost = () => `${lostWords(sent.pid).replace('the', 'The')} for that beer were not saved`;
           const why = (body && body.error) || 'That change was not saved.';
-          // The changes to a pour the board never made were named in one message already.
-          if (!LOST.has(sent.pid)) toast(lost ? `${why} ${lostWords(sent.pid).replace('the', 'The')} for that beer were not saved.` : why);
-          if (sent.op === 'pour') LOST.add(sent.pid);
+          if (!LOST.has(sent.pid)) {
+            toast(sent.op === 'pour' && rest.length && !undone ? `${why} ${theLost()}.` : why);
+            if (sent.op === 'pour') losePour(sent.pid);
+          } else if (!settled(sent.pid, sent.opId)) {
+            // Entered after that message, while the card still showed the pour, so one more message names
+            // all of it.
+            if (!undone) toast(`${theLost()}, because its pour is not on the board.`);
+            losePour(sent.pid);
+          }
           // A list change the board turned away comes back from the board's own copy.
           if (LIB_OPS.has(sent.op)) libStale = true;
           // A key the board no longer takes is dropped, and the delete buttons go with it.
@@ -1718,8 +1736,8 @@ Not quite beer|Hard Kombucha|kombucha
     return !!(a && a.closest && a.closest(sel) && /^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName));
   }
 
-  // The reveal form stays on screen only while it is for the pour still in its coozie. Drawn again, it
-  // would come back empty.
+  // The reveal form stays on screen only while it is for the pour still in its coozie. Drawn again, it has
+  // its words, its can, and the label's answer, but the field somebody is typing in would be taken away.
   function revealOpen() {
     const cur = current(), form = $('#now .reveal-form');
     if (UI.mode === 'reveal' && (!cur || !form || form.dataset.pid !== cur.id)) UI.mode = 'vote';
@@ -1761,7 +1779,7 @@ Not quite beer|Hard Kombucha|kombucha
   const stashRecent = () => { const age = TYPED.stash ? Date.now() - TYPED.stash.at : -1; return age >= 0 && age < STASH_MS; };
   function holdCan(pid, file) {
     if (CAN) URL.revokeObjectURL(CAN.url);
-    CAN = file ? { pid, file, url: URL.createObjectURL(file) } : null;
+    CAN = file ? { pid, file, url: URL.createObjectURL(file), asks: [], snap: '' } : null;
   }
   const heldCan = p => (CAN && CAN.pid === p.id ? CAN : null);
   // The reveal's words and its can follow a pour the board folded into another phone's, and go once their
@@ -2194,6 +2212,7 @@ Not quite beer|Hard Kombucha|kombucha
     // The reveal form takes the place of the reveal button, so nothing above it moves.
     el.innerHTML = `<div class="pour-head">${capSVG(p.n)}<div class="pour-copy"><p class="eyebrow">Pour ${p.n} · blind</p><h3 class="mystery gold-text">Mystery beer</h3><p class="sub">Pulled by ${tally(p).cast ? `<b>${esc(p.puller)}</b>` : `<button type="button" class="puller" data-act="cycle-puller" aria-label="${esc(p.puller)} pulled it. Tap to change.">${esc(p.puller)}</button>`}. Still in the coozie.</p></div>${canSVG('mystery')}</div>
       ${UI.mode === 'reveal' ? `<p class="hint">${tally(p).cast} of 6 thumbs in.</p>${revealFormHTML(p)}` : `${votesHTML(p)}${guessesHTML(p, UI.guessOpen)}<div class="reveal-bar">${revealBarInner(p)}</div>`}`;
+    if (UI.mode === 'reveal') resumeRead();
   }
   function saveFold() { FOLD.keep = [...KEEP]; writeJSON(FOLD_KEY, FOLD); }
   function applyFolds() {
@@ -3556,11 +3575,43 @@ Not quite beer|Hard Kombucha|kombucha
     if (g) return { brewery: g.latest.p.brewery, style: g.latest.p.style, from: 'the beer log' };
     return null;
   }
-  // Snap the can, or its back. The blanks fill in this order: what the label prints, then a match in
-  // the stash or the beer log, then what the reader recognizes from the can's look, marked a guess.
+  // The web search is there from the start. The back and the picture search wait for the can's answer.
+  function offerMore(form, ready) {
+    const more = form.querySelector('.snap-more');
+    if (!more) return;
+    more.hidden = false;
+    more.querySelector('.photo-btn').hidden = !ready;
+    more.querySelector('[data-act="lens"]').hidden = !ready || !form._snap;
+  }
+  const readingNote = front => (front ? 'Reading the can…' : 'Reading the back…');
+  const heldForm = () => { const form = CAN && $('#now .reveal-form'); return form && form.dataset.pid === CAN.pid ? form : null; };
+  // The reveal form on screen takes every answer for its can. One that comes while the form is closed
+  // waits on the can.
+  function takeReads() {
+    const form = heldForm();
+    if (!form) return;
+    const done = CAN.asks.filter(a => a.body);
+    CAN.asks = CAN.asks.filter(a => !a.body);
+    done.forEach(a => {
+      form._snap = form._snap || CAN.snap;
+      fillLabel(form, a.body, a.front);
+      CAN.snap = form._snap;
+    });
+  }
+  // The reveal form was drawn again: it takes what came without it, and says when a read is still out.
+  function resumeRead() {
+    takeReads();
+    const form = heldForm(), out = form && CAN.asks[CAN.asks.length - 1];
+    if (!out) return;
+    form._snap = CAN.snap;
+    offerMore(form, !out.front);
+    form.querySelector('.snap-note').textContent = readingNote(out.front);
+  }
+  // Snap the can, or its back.
   async function readLabel(form, file, front) {
     if (!form || !file) return;
-    const note = form.querySelector('.snap-note'), more = form.querySelector('.snap-more');
+    const held = CAN && CAN.pid === form.dataset.pid ? CAN : null, ask = { front, body: null };
+    if (held) held.asks.push(ask);
     if (front) {
       // A new can: the last one's picture is no longer the one to search by, and an answer still on its
       // way for that can is ignored.
@@ -3574,15 +3625,8 @@ Not quite beer|Hard Kombucha|kombucha
       }
     }
     const can = form._can;
-    // The web search is there from the start. The back and the picture search wait for the can's answer.
-    const offer = ready => {
-      if (!more) return;
-      more.hidden = false;
-      more.querySelector('.photo-btn').hidden = !ready;
-      more.querySelector('[data-act="lens"]').hidden = !ready || !form._snap;
-    };
-    if (front) offer(false);
-    note.textContent = front ? 'Reading the can…' : 'Reading the back…';
+    if (front) offerMore(form, false);
+    form.querySelector('.snap-note').textContent = readingNote(front);
     let res, body = null;
     try {
       const blob = await shrinkPhoto(file, 1024, 0.82);
@@ -3591,11 +3635,20 @@ Not quite beer|Hard Kombucha|kombucha
     } catch (e) {
       body = null;
     }
-    if (!form.isConnected || form._can !== can) return;
     body = body || { error: 'The label could not be read.' };
+    if (held) {
+      // The form may have been drawn again since. A can no longer held has a newer one in its place, or
+      // its pour is done.
+      ask.body = body;
+      if (held === CAN) takeReads();
+    } else if (form.isConnected && form._can === can) fillLabel(form, body, front);
+  }
+  // The blanks fill in this order: what the label prints, then a match in the stash or the beer log, then
+  // what the reader recognizes from the can's look, marked a guess.
+  function fillLabel(form, body, front) {
     // The picture search looks at the front of the can when there is one.
     if (body.snap && (front || !form._snap)) form._snap = body.snap;
-    offer(true);
+    offerMore(form, true);
     const field = n => form.querySelector(`input[name="${n}"]`);
     const blank = n => { const el = field(n); return !!el && !el.value.trim(); };
     const fill = (n, v, guess) => {
@@ -3632,7 +3685,7 @@ Not quite beer|Hard Kombucha|kombucha
     const still = ['name', 'brewery', 'style'].filter(blank);
     if (still.length) parts.push('Still blank: ' + joinNames(still.map(n => words[n])) + '.');
     else parts.push(form.matches('.stash-form') ? 'Check it, then add it to the stash.' : 'Check it, pick who brought it, and put it on the board.');
-    note.textContent = parts.join(' ');
+    form.querySelector('.snap-note').textContent = parts.join(' ');
   }
   // Search by picture: Google's picture search fetches the snap from its own address on the board.
   function searchByPicture(form) {
@@ -3709,8 +3762,8 @@ Not quite beer|Hard Kombucha|kombucha
   function retryShots() {
     if (outbox.length) return;
     shots.filter(s => !s.sending).forEach(s => {
-      // The message for a lost pull has already named its photo.
-      if (LOST.has(s.pid)) dropShot(s);
+      // A message about a lost pour has already named this photo, or the pour was put back or deleted here.
+      if (settled(s.pid, s)) dropShot(s);
       else if (!byId(shotPour(s))) {
         dropShot(s);
         toast('The photo was not saved, because its pour is no longer on the board.');

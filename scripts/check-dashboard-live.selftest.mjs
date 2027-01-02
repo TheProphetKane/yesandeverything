@@ -183,9 +183,9 @@ try {
       if (registry) writeFileSync(join(root, "data", "projects.json"), JSON.stringify(registry));
       return block("private", root, [`$usage = ConvertFrom-Json '${JSON.stringify({ dailyCurvesWithheld: ["Donut"], ...usage })}'`]);
     };
-    const clean = { Jars: { daily: [day, day] }, Donut: { allTime: { input: 5 } }, Skylight: { daily: [] } };
+    const clean = { Jars: { daily: [day, day] }, Donut: { asOf: "2026-12-01", allTime: { input: 5 } }, Skylight: { daily: [] } };
 
-    let r = feed({ projects: { ...clean, Quilts: { allTime: { input: 5 } }, Scheduler: { daily: [day] } } });
+    let r = feed({ projects: { ...clean, Quilts: { asOf: "2026-12-01", allTime: { input: 5 } }, Scheduler: { daily: [day] } } });
     ok(r.fail.length === 0 && r.note.some((x) => /serves no private project's rows/.test(x)), "a feed with no private rows adds a note and no failure, and a stopped project's public rows pass", r);
     r = feed({ projects: { ...clean, Quilts: { daily: [day] } } });
     ok(r.fail.length === 1 && /serves 1 day row\(s\) of Quilts, /.test(r.fail[0]) && r.note.length === 0, "the rows of a project the registry alone calls private are a failure", r);
@@ -194,6 +194,21 @@ try {
       "one day row of a project on the withheld list is a failure that says how to replace the payload", r);
     r = feed({ dailyCurvesWithheld: [], projects: { ...clean, Skylight: { daily: [day, day] } } });
     ok(r.fail.length === 1 && /serves 2 day row\(s\) of Skylight, /.test(r.fail[0]), "so are the rows of a project on the guard's roster that the list leaves out", r);
+    // The second differs from a registered name by case alone.
+    for (const name of ["Ribbons", "jars"]) {
+      r = feed({ projects: { [name]: { daily: [day] }, Donut: clean.Donut } });
+      ok(r.fail.length === 1 && r.fail[0].includes(`names ${name}, which data/projects.json does not hold`) && /usageOnly/.test(r.fail[0]) && r.note.length === 0,
+        `a project the registry does not hold, ${name}, is a failure that says to register it`, r);
+    }
+    for (const [what, entry] of Object.entries({
+      "lifetime figures with no date": { allTime: { input: 5 } }, "a session count with no date": { sessions: 3 },
+      "models with no date": { models: { big: 1 } }, "a date that is no day": { asOf: "2026-13-01", allTime: { input: 5 } },
+    })) {
+      r = feed({ projects: { ...clean, Donut: entry } });
+      ok(r.fail.length === 1 && /serves lifetime figures of Donut, .*no readable asOf date/.test(r.fail[0]) && r.note.length === 0, `a private project with ${what} is a failure`, r);
+    }
+    r = feed({ projects: { ...clean, Jars: { daily: [day], allTime: { input: 5 } } } });
+    ok(r.fail.length === 0 && r.note.length === 1, "a public project's lifetime figures need no date", r);
     r = feed({ projects: clean, spendAnomalies: [{ project: "Skylight" }], tasks: [{ name: "jar count" }] });
     ok(r.fail.length === 1 && /carries spendAnomalies, tasks at the top level/.test(r.fail[0]) && r.note.length === 0, "top-level keys the guard does not name are a failure that names them", r);
     const lists = ["PrivateRoster", "PublicUsageOnly", "FeedKeys"];
@@ -211,8 +226,9 @@ try {
 
     const sync = readFileSync(join(here, "..", ".github", "workflows", "sync-dashboard-data.yml"), "utf8");
     const errors = sync.split(/\r?\n/).filter((l) => /::error::.*(data guard refused|live usage payload was refused)/.test(l));
-    ok(errors.length === 2 && errors.every((l) => /live feed still serves/.test(l)) && /collector must be fixed and run again/.test(errors[0]) && /names data\/projects\.json, mend that file on main/.test(errors[0]),
-      "both errors of a refused sync say the live feed still serves the payload, and the first sends a registry fault to the registry", errors);
+    ok(errors.length === 2 && errors.every((l) => /live feed still serves/.test(l)) && /collector must be fixed and run again/.test(errors[0]) && /names data\/projects\.json, mend that file on main/.test(errors[0])
+      && /private: then mark it usageOnly there, and fix the collector and run it again as well/.test(errors[0]),
+      "both errors of a refused sync say the live feed still serves the payload, and the first sends a registry fault to the registry, and a private project to the collector too", errors);
   }
 
   // The live status feed: the block is handed the feed, the registry, and the site's own cards.

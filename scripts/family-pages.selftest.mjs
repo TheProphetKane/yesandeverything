@@ -405,6 +405,88 @@ for (const folded of [false, true]) {
   check(same(page.toasts, [want]), `lost photo: ${folded ? "another phone's beer" : "a refused pull"} was not told in one message: ` + page.toasts.join(" | "));
   check(!shown.has("show") && !sent.length && !page.gg.outbox.length, "lost photo: it is still waiting, or was sent again");
 }
+// The signal drops again right after the pull is refused, so the card still shows the pour, and what is
+// entered then is named in one message of its own.
+{
+  const why = "Too many beers pulled from this address today. The admin can still pull one.";
+  const LATER = "The entries for that beer were not saved, because its pour is not on the board.";
+  const reveal = (page, pid) => {
+    page.gg.S.pours.at(-1).revealed = true;
+    page.gg.send({ op: "reveal", pid, name: "Lake Fog", brewery: "", style: "", provider: "" });
+  };
+  const start = async ({ voted = false, folded = false } = {}) => {
+    const server = makeBoard(night([beer("aaaa", 1)])), sent = [];
+    const page = await openPage(server, { tweak: ctx => { camera(ctx); takesPhotos(ctx, server, sent); } });
+    page.online = false;
+    page.gg.newPour();
+    await settle();
+    const pid = page.gg.S.pours.at(-1).id;
+    if (voted) await page.vote(pid, "Nick", "up");
+    page.gg.send({ op: "puller", name: "AJ" });
+    await settle();
+    if (folded) {
+      server.apply({ op: "pour", pid: "bbbb" });
+      server.apply({ op: "reveal", pid: "bbbb", name: "Second", brewery: "", style: "", provider: "" });
+      server.apply({ op: "pour", pid: "cccc" });
+    }
+    const real = server.post;
+    server.post = op => {
+      if (op.op !== "pour") return real(op);
+      page.online = false;
+      return folded ? real(op) : [400, { error: why, ...server.state() }];
+    };
+    await page.reconnect();
+    check(!page.online && page.gg.outbox.length === (voted ? 2 : 1) && page.gg.S.pours.at(-1).id === pid, "late entries: the test could not drop the signal behind the pull");
+    return { page, pid, sent };
+  };
+  const ends = async (page, want, what) => {
+    await page.reconnect();
+    await page.gg.poll();
+    check(!page.gg.outbox.length && same(page.toasts, want), `late entries: ${what} ended with: ` + page.toasts.join(" | "));
+  };
+  for (const voted of [false, true]) {
+    const { page, pid } = await start({ voted });
+    await page.vote(pid, "Bill", "down");
+    reveal(page, pid);
+    await settle();
+    await ends(page, [voted ? why + " The entries for that beer were not saved." : why, LATER], "thumbs and a reveal " + (voted ? "behind a named vote" : "after the bare reason"));
+  }
+  {
+    // Only what the first message named: nothing more is said.
+    const { page } = await start({ voted: true });
+    await ends(page, [why + " The entries for that beer were not saved."], "a vote already named");
+  }
+  {
+    // The photo goes with the entries in the one message.
+    const { page, pid, sent } = await start();
+    reveal(page, pid);
+    await page.gg.uploadPhoto(pid, {});
+    sent.length = 0;
+    await ends(page, [why, LATER.replace("entries", "entries and the photo")], "a reveal with a photo");
+    check(!sent.length, "late entries: the photo of a lost pour was sent again");
+  }
+  {
+    // A photo added after the message with no entry beside it has a message of its own.
+    const { page, pid } = await start({ voted: true });
+    await page.gg.uploadPhoto(pid, {});
+    await ends(page, [why + " The entries for that beer were not saved.", "The photo was not saved, because its pour is no longer on the board."], "a photo alone");
+  }
+  for (const op of ["unpour", "remove"]) {
+    // A pour put back or deleted here has nothing to lose, its photo included.
+    const { page, pid } = await start();
+    await page.vote(pid, "Bill", "down");
+    await page.gg.uploadPhoto(pid, {});
+    page.gg.send({ op, pid });
+    await settle();
+    await ends(page, [why], `a vote and a photo before an ${op}`);
+  }
+  {
+    // Another phone's different beer took the place, with nothing waiting to name then.
+    const { page, pid } = await start({ folded: true });
+    await page.vote(pid, "Bill", "down");
+    await ends(page, [LATER], "a vote after another phone's beer took the place");
+  }
+}
 // With no entries to lose, the reason stands alone.
 for (const [behind, op] of [["nothing", ""], ["an unpour", "unpour"], ["a vote and a delete", "remove"]]) {
   const why = "Too many beers pulled from this address today. The admin can still pull one.";
@@ -791,7 +873,16 @@ const treePage = async (server, opts) => {
           for (const [, k, val] of rest.matchAll(/([\w-]+)="([^"]*)"/g)) at[k] = val;
           const c = focusable(node(tag, { id: at.id || "", name: at.name || "", type: at.type || "", value: at.value || "", className: at.class || "", parentElement: form || n }));
           for (const k in at) if (k.startsWith("data-")) c.dataset[k.slice(5)] = at[k];
-          if (tag === "form") { form = c; c.within = []; c.querySelector = () => c.within[0] || null; } else if (form) form.within.push(c);
+          if (tag === "form") {
+            form = c; c.within = [];
+            // The note and the buttons under the camera are no controls of this tree, so each form holds stand-ins.
+            const parts = { ".snap-note": element(), ".snap-more": Object.assign(element(), { hidden: true }), ".photo-btn": element(), '[data-act="lens"]': element() };
+            parts[".snap-more"].querySelector = sel => parts[sel];
+            const named = k => c.within.find(i => i.tagName === "INPUT" && i.name === k && i.type !== "radio");
+            c.querySelector = sel => parts[sel] || (/^input\[name=/.test(sel) ? named(/"(.*)"/.exec(sel)[1]) : c.within[0]) || null;
+            c.matches = sel => sel === "." + c.className;
+            c.fields = Object.defineProperties({}, Object.fromEntries(["name", "brewery", "style"].map(k => [k, { get: () => named(k)?.value, enumerable: true }])));
+          } else if (form) form.within.push(c);
           controls.push(c);
         }
       } });
@@ -2407,6 +2498,96 @@ const submitted = async (page, words) => {
   await page.press('#now [data-act="new-pour"]');
   await page.press('#now [data-act="open-reveal"]');
   check(now(page).includes(PLAIN) && !now(page).includes("blob:"), "can: the next beer's form shows the last can");
+}
+{
+  // The label's answer reaches the form however it was drawn since the snap, for one read of the can.
+  const SNAPS = { photo: { ok: true, snap: "front", label: { name: "Lake Fog", brewery: "Bramblewood", style: "Pilsner" } }, snap2: { ok: true, snap: "back", label: { brewery: "Bramblewood" } } };
+  const open = async () => {
+    const server = makeBoard(night([beer("aaaa", 1), pour("bbbb", 2)])), answers = [];
+    const page = await treePage(server, { tweak: ctx => {
+      camera(ctx);
+      const real = ctx.fetch;
+      ctx.fetch = (url, init = {}) => (String(url).includes("read=label") ? new Promise(yes => { answers.push(yes); }) : real(url, init));
+    } });
+    await page.press('#now [data-act="open-reveal"]');
+    const answer = async (n, body, status = 200) => { answers[n]({ ok: status < 400, status, json: async () => body }); await settle(); };
+    const form = () => page.find("#now .reveal-form");
+    const note = () => form().querySelector(".snap-note").textContent;
+    const words = () => ["name", "brewery", "style"].map(n => shows(page, "#now-body", n)).join("/");
+    const redraw = () => page.press('#now [data-act="cycle-puller"]');
+    return { page, server, answers, answer, form, note, words, redraw };
+  };
+  const ALL = "Lake Fog/Bramblewood/Pilsner", READING = "Reading the can\u2026";
+  for (const when of ["while the form is closed", "after it is opened again", "after the form is drawn again in place"]) {
+    const d = await open();
+    await snapCan(d.page, {});
+    check(d.answers.length === 1 && d.note() === READING, "can: the test could not hold a read open: " + d.note());
+    const first = d.form();
+    if (when.endsWith("in place")) await d.redraw();
+    else await d.page.press('#now [data-act="close-reveal"]');
+    if (when.endsWith("closed")) {
+      await d.answer(0, SNAPS.photo);
+      check(!d.form() && !d.page.el("#now-body").innerHTML.includes("Lake Fog"), "can: a label read after Back to the votes showed the blind beer");
+    }
+    if (!when.endsWith("in place")) await d.page.press('#now [data-act="open-reveal"]');
+    check(d.form() !== first, "can: the form was not drawn again, so the test shows nothing");
+    if (!when.endsWith("closed")) {
+      check(d.note() === READING && d.words() === "//", `can: with the answer still out, ${when}, the form says: ${d.note()}`);
+      await d.answer(0, SNAPS.photo);
+    }
+    check(d.words() === ALL && /^Read from the can\./.test(d.note()) && d.answers.length === 1, `can: a label read ${when} left ${d.words()} after ${d.answers.length} reads and said: ${d.note()}`);
+    const more = d.form().querySelector(".snap-more"), lens = d.form().querySelector('[data-act="lens"]');
+    check(!more.hidden && !lens.hidden && d.form()._snap === "front", `can: a label read ${when} left the picture search out`);
+  }
+  {
+    // A read that failed while the form was closed says so, and a word typed first is kept.
+    const d = await open();
+    await snapCan(d.page, {});
+    await d.page.press('#now [data-act="close-reveal"]');
+    await d.answer(0, null, 502);
+    await d.page.press('#now [data-act="open-reveal"]');
+    check(/^The label could not be read\./.test(d.note()), "can: a label that was not read while the form was closed is not named: " + d.note());
+    await snapCan(d.page, {});
+    await d.page.press('#now [data-act="close-reveal"]');
+    await d.page.press('#now [data-act="open-reveal"]');
+    d.form().querySelector('input[name="name"]').value = "Typed";
+    await d.answer(1, SNAPS.photo);
+    check(d.words() === "Typed/Bramblewood/Pilsner", "can: a late answer replaced a typed word: " + d.words());
+  }
+  {
+    // The back's answer waits too, and the picture search keeps the front's picture.
+    const d = await open();
+    await snapCan(d.page, {});
+    await d.answer(0, { ok: true, snap: "front", label: { name: "Lake Fog" } });
+    await snapCan(d.page, {}, "snap2");
+    await d.page.press('#now [data-act="close-reveal"]');
+    await d.answer(1, SNAPS.snap2);
+    await d.page.press('#now [data-act="open-reveal"]');
+    check(d.words() === "Lake Fog/Bramblewood/" && /^Read from the back\./.test(d.note()) && d.form()._snap === "front", `can: the back read while the form was closed left ${d.words()}, ${d.form()._snap}, and said: ${d.note()}`);
+  }
+  {
+    // A can snapped after the form came back takes the place of the one before, whose answer is let go.
+    const d = await open();
+    await snapCan(d.page, {});
+    await d.page.press('#now [data-act="close-reveal"]');
+    await d.page.press('#now [data-act="open-reveal"]');
+    await snapCan(d.page, {});
+    await d.answer(0, { ok: true, snap: "old", label: { name: "Old Can" } });
+    check(d.words() === "//" && d.note() === READING, "can: the answer for an older can filled the form: " + d.words());
+    await d.answer(1, SNAPS.photo);
+    check(d.words() === ALL, "can: the newer can's answer did not fill the form: " + d.words());
+  }
+  {
+    // Another phone's reveal while the read is out: the answer stays off the next beer's form.
+    const d = await open();
+    await snapCan(d.page, {});
+    d.server.apply({ op: "reveal", pid: "bbbb", name: "Theirs", brewery: "", style: "", provider: "" });
+    d.server.apply({ op: "pour", pid: "cccc" });
+    await d.page.gg.poll();
+    await d.page.press('#now [data-act="open-reveal"]');
+    await d.answer(0, SNAPS.photo);
+    check(d.form()?.dataset.pid === "cccc" && d.words() === "//", "can: the last beer's label filled the next beer's form: " + d.words());
+  }
 }
 {
   // A pull put back with no signal keeps its can to itself: the next beer's form does not show it.
