@@ -248,18 +248,20 @@ async function main() {
     // Loads the label another tab saved last, through the same normalizeState
     // as boot. The layout presets follow the saved-label rule: the list here
     // stays and the other tab's can only add to it, so a preset saved in this
-    // tab is not lost with the label it replaces. Returns false when the
-    // stored entry is gone or unreadable.
+    // tab is not lost with the label it replaces. Returns a copy of the label
+    // it replaced, for the status line's Undo, or null when the stored entry
+    // is gone or unreadable.
     // The offers on the status line (Undo, Load that version) last until the
     // label changes. Folding a preview panel changes nothing on it.
     sameLabel,
     onLoadOtherTab: () => {
       const stored = loadState();
-      if (!stored) return false;
+      if (!stored) return null;
+      const before = structuredClone(state.get());
       const next = normalizeState(stored, migrateCtx);
-      next.layoutPresets = migrateMod.mergeLayoutPresets(state.get().layoutPresets, next.layoutPresets);
+      next.layoutPresets = migrateMod.mergeLayoutPresets(before.layoutPresets, next.layoutPresets);
       state.set(next);
-      return true;
+      return before;
     },
   });
 

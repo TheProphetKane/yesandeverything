@@ -464,13 +464,19 @@ export function mountEditor(root, ctx) {
     });
     load.addEventListener('click', () => {
       unsubscribe();
-      const ok = ctx.onLoadOtherTab();
-      statusMsg.textContent = ok ? 'Loaded the label from the other tab.' : 'The other tab\'s label could not be read.';
-      statusMsg.className = ok ? 'status-msg ok' : 'status-msg warn';
+      // The replaced label is in storage nowhere now, so the line offers it
+      // back with the same Undo as Reset and the saved-labels Load.
+      const before = ctx.onLoadOtherTab();
+      const focusLine = () => { statusMsg.tabIndex = -1; statusMsg.focus(); };
+      if (before) {
+        offerUndo('Loaded the label from the other tab.', before, focusLine);
+      } else {
+        statusMsg.textContent = 'The other tab\'s label could not be read.';
+        statusMsg.className = 'status-msg warn';
+      }
       // The button is gone with the old sentence. Focus moves to the line
       // that replaced it, so a keyboard user keeps their place.
-      statusMsg.tabIndex = -1;
-      statusMsg.focus();
+      focusLine();
     });
   });
   const runeChar = [$('r1Char'), $('r2Char'), $('r3Char')];
